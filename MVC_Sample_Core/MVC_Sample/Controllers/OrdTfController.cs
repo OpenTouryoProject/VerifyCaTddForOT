@@ -22,6 +22,7 @@
 //*  2026/11/25  実装役            出荷ダイアログ（EV-ORD-401〜404。Ship・ShipSave・ShipCancel。ダイアログの中身は部分ビュー、結果は JSON の redirect）
 //*  2026/11/26  実装役            Red 用の空の土台（Report。段 2。EV-ORD-501 は段 4 で実装する）
 //*  2026/11/26  実装役            実装（段 4。EV-ORD-501：Report。受注 ID で B層が読み直す。一覧状態は書き換えない）
+//*  2026/11/26  実装役            受注管理の直し（OrdTfRevise）：ページ番号の入力（DEC-CMN-08）、日付の入力の変換（yyyy-MM-dd → yyyy/MM/dd）、編集の商品マスタに無い行（DEC-ORD-76）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -138,7 +139,7 @@ namespace MVC_Sample.Controllers
         /// <returns>再描画（IActionResult）</returns>
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Move(OrdTfViewModel model, string dir)
+        public async Task<IActionResult> Move(OrdTfViewModel model, string dir, string pageNoText)
         {
             await this.BuildChoices(model);
 
@@ -150,9 +151,10 @@ namespace MVC_Sample.Controllers
                 case "prev": target = model.PPageNo - 1; break;
                 case "next": target = model.PPageNo + 1; break;
                 case "last": target = model.PTotalPages; break;
+                case "goto": target = ParsePageNo(pageNoText, model.PPageNo, model.PTotalPages); break;   // ページ番号の入力（DEC-CMN-08）
                 default: target = model.PPageNo; break;
             }
-            if (target < 1 || target > model.PTotalPages) target = model.PPageNo;
+            if (dir != "goto" && (target < 1 || target > model.PTotalPages)) target = model.PPageNo;
 
             // 保持された（最後に実行した検索の）条件で検索する（DEC-ORD-04）。入力欄は入力のまま
             OrdTfReturnValue rv = await this.CallSearch(
@@ -210,6 +212,38 @@ namespace MVC_Sample.Controllers
 
         #region 部品
 
+        /// <summary>
+        /// ページ番号の入力の解釈（DEC-CMN-08）：整数で、総ページ数より大きければ最終ページ、1 未満なら 1 ページ目。
+        /// 空・整数でない値（数値でない・小数）は移らない（今のページ）。整数の範囲は Int32 に限らない（BigInteger で読む）。
+        /// 全角の数字・前後の空白・符号・先頭の 0 の扱いは定めない（DEC-CMN-09）
+        /// </summary>
+        private static int ParsePageNo(string text, int current, int totalPages)
+        {
+            System.Numerics.BigInteger n;
+            if (string.IsNullOrWhiteSpace(text) ||
+                !System.Numerics.BigInteger.TryParse(text.Trim(), System.Globalization.NumberStyles.AllowLeadingSign,
+                    System.Globalization.CultureInfo.InvariantCulture, out n))
+            {
+                return current;
+            }
+            if (n < 1) return 1;
+            if (n > totalPages) return totalPages < 1 ? 1 : totalPages;
+            return (int)n;
+        }
+
+        /// <summary>
+        /// 日付の入力欄（type="date"）の値 yyyy-MM-dd を、B層が受け付ける yyyy/MM/dd に直す。
+        /// yyyy-MM-dd に厳密に合う値だけを直し、合わない値（5 桁以上の年など）は直さずそのまま B層に渡す（B層が形式の違反にする）
+        /// </summary>
+        private static string ToSlashDate(string text)
+        {
+            if (text != null && System.Text.RegularExpressions.Regex.IsMatch(text, @"^[0-9]{4}-[0-9]{2}-[0-9]{2}\z"))
+            {
+                return text.Replace("-", "/");
+            }
+            return text;
+        }
+
         /// <summary>選択肢を構築する（顧客・担当者は B層、出荷状況は固定値）</summary>
         private async Task BuildChoices(OrdTfViewModel model)
         {
@@ -245,8 +279,8 @@ namespace MVC_Sample.Controllers
             pv.CustomerID = customerId;
             int e;
             pv.EmployeeID = int.TryParse(employeeId, out e) ? (int?)e : null;
-            pv.OrderDateFrom = from;
-            pv.OrderDateTo = to;
+            pv.OrderDateFrom = ToSlashDate(from);
+            pv.OrderDateTo = ToSlashDate(to);
             pv.ShippedStatus = status;
             pv.PageNo = pageNo;
             pv.SortColumn = sortColumn;
@@ -528,8 +562,8 @@ namespace MVC_Sample.Controllers
             pv.RowVersion = model.RowVersion;
             pv.CustomerID = model.CustomerID;
             pv.EmployeeIDText = model.EmployeeID;
-            pv.OrderDateText = model.OrderDate;
-            pv.RequiredDateText = model.RequiredDate;
+            pv.OrderDateText = ToSlashDate(model.OrderDate);   // type="date" の yyyy-MM-dd を B層の yyyy/MM/dd に直す（合わない値はそのまま）
+            pv.RequiredDateText = ToSlashDate(model.RequiredDate);
             pv.ShipViaText = model.ShipVia;
             pv.FreightText = model.Freight;
             pv.ShipName = model.ShipName;
@@ -689,7 +723,7 @@ namespace MVC_Sample.Controllers
             if (!isEdit)
             {
                 // 登録モード（手順 2）：受注日は当日、送料は 0、明細は空行 1 行（割引率 0・数量 1。DEC-ORD-39）。その他は未入力
-                m.OrderDate = DateTime.Today.ToString("yyyy/MM/dd", inv);
+                m.OrderDate = DateTime.Today.ToString("yyyy-MM-dd", inv);   // 日付の入力欄（type="date"）の値の形
                 m.Freight = "0";
                 m.CustomerID = m.EmployeeID = m.RequiredDate = m.ShipVia = "";
                 m.ShipName = m.ShipAddress = m.ShipCity = m.ShipRegion = m.ShipPostalCode = m.ShipCountry = "";
@@ -703,8 +737,8 @@ namespace MVC_Sample.Controllers
             m.RowVersion = rv.RowVersion;
             m.CustomerID = rv.EditCustomerID ?? "";
             m.EmployeeID = rv.EditEmployeeID.HasValue ? rv.EditEmployeeID.Value.ToString(inv) : "";
-            m.OrderDate = rv.OrderDate.HasValue ? rv.OrderDate.Value.ToString("yyyy/MM/dd", inv) : "";
-            m.RequiredDate = rv.RequiredDate.HasValue ? rv.RequiredDate.Value.ToString("yyyy/MM/dd", inv) : "";
+            m.OrderDate = rv.OrderDate.HasValue ? rv.OrderDate.Value.ToString("yyyy-MM-dd", inv) : "";   // 日付の入力欄（type="date"）の値の形
+            m.RequiredDate = rv.RequiredDate.HasValue ? rv.RequiredDate.Value.ToString("yyyy-MM-dd", inv) : "";
             m.ShipVia = rv.EditShipVia.HasValue ? rv.EditShipVia.Value.ToString(inv) : "";
             m.Freight = rv.Freight.HasValue ? rv.Freight.Value.ToString("0.00", inv) : "";
             m.ShipName = rv.ShipName;
@@ -728,6 +762,7 @@ namespace MVC_Sample.Controllers
                 r.OrigDiscount = r.Discount;
                 r.OrigQuantity = r.Quantity;
                 r.OrigName = l.ProductName;
+                r.Missing = l.MissingProduct;   // 商品マスタに無い商品の明細（DEC-ORD-76。選択肢にその行だけ足し、警告の対象にする）
                 m.Lines.Add(r);
             }
             if (m.Lines.Count == 0) m.Lines.Add(new OrdTfEditRow());   // 明細が無い受注（DB は妥当性を保証しない）：空行 1 行
@@ -773,6 +808,7 @@ namespace MVC_Sample.Controllers
                 r.OrigDiscount = at("line_origDiscount", i);
                 r.OrigQuantity = at("line_origQty", i);
                 r.OrigName = at("line_origName", i);
+                r.Missing = at("line_missing", i) == "1";
                 m.Lines.Add(r);
             }
             m.Deleted = f["deleted"].ToList();
@@ -860,7 +896,7 @@ namespace MVC_Sample.Controllers
             pv.OrderID = id;
             pv.RowVersion = rowVersion;
             pv.DisplayedShipped = displayedShipped;
-            pv.ShippedDateText = shippedDate;
+            pv.ShippedDateText = ToSlashDate(shippedDate);   // type="date" の yyyy-MM-dd を B層の yyyy/MM/dd に直す（合わない値はそのまま）
             pv.ShipViaText = shipVia;
             pv.FreightText = freight;
             OrdTfReturnValue rv = (OrdTfReturnValue)await new OrdTfBusiness().DoBusinessLogicAsync(pv, Iso);
@@ -967,7 +1003,7 @@ namespace MVC_Sample.Controllers
                 CustomerName = rv.CustomerName,
                 Status = rv.Status,
                 RequiredDate = rv.RequiredDate.HasValue ? rv.RequiredDate.Value.ToString("yyyy/MM/dd", inv) : "",
-                ShippedDate = rv.ShipDate.HasValue ? rv.ShipDate.Value.ToString("yyyy/MM/dd", inv) : "",
+                ShippedDate = rv.ShipDate.HasValue ? rv.ShipDate.Value.ToString("yyyy-MM-dd", inv) : "",   // 日付の入力欄（type="date"）の値の形
                 ShipVia = rv.ShipViaID.HasValue ? rv.ShipViaID.Value.ToString(inv) : "",
                 Freight = rv.Freight.HasValue ? rv.Freight.Value.ToString("0.00", inv) : "",
                 ShipperOptions = rv.ShipperOptions,

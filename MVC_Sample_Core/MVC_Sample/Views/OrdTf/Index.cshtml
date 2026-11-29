@@ -71,13 +71,15 @@
 }
 
 @* 本文レイアウト（RenderBodyに出力されます） *@
-@using (Html.BeginForm("Search", "OrdTf", FormMethod.Post, new { id = "OrdTfForm", onsubmit = "Fx_OnSubmit();" }))
+@using (Html.BeginForm("Search", "OrdTf", FormMethod.Post, new { id = "OrdTfForm", onsubmit = "Fx_OnSubmit();", novalidate = "novalidate" }))
 {
     @Html.AntiForgeryToken()
 
     @* 入力欄で Enter を押したときの暗黙の送信は、文書の順で最初の submit ボタンが受ける。
        検索ボタン（#btnMain1）は @section でフォームの後ろに出るので、先頭に「検索」へ送る見えない submit を置く *@
-    <button type="submit" tabindex="-1" aria-hidden="true" style="display:none" form="OrdTfForm" formaction="@Url.Action("Search")"></button>
+    <button type="submit" id="btnSearchImplicit" tabindex="-1" aria-hidden="true" style="display:none" form="OrdTfForm" formaction="@Url.Action("Search")"></button>
+    @* ページ番号の入力欄で Enter を押したときの送信（DEC-CMN-08）。見えない submit ボタンをスクリプトが押す *@
+    <button type="submit" id="btnPageGo" tabindex="-1" aria-hidden="true" style="display:none" form="OrdTfForm" formaction="@Url.Action("Move")" name="dir" value="goto"></button>
 
     @* 一覧状態の保持（最後に実行した検索の条件・現在ページ） *@
     @Html.HiddenFor(m => m.PCustomerID)
@@ -107,12 +109,12 @@
     <div class="row">
         <div class="form-group col-4">
             <label for="OrderDateFrom">受注日（開始）</label>
-            @Html.TextBoxFor(m => m.OrderDateFrom, new { @class = "form-control", placeholder = "yyyy/MM/dd" })
+            @Html.TextBoxFor(m => m.OrderDateFrom, new { @class = "form-control", type = "date" })
             <span id="OrderDateFromError" class="text-danger">@Model.ErrorFrom</span>
         </div>
         <div class="form-group col-4">
             <label for="OrderDateTo">受注日（終了）</label>
-            @Html.TextBoxFor(m => m.OrderDateTo, new { @class = "form-control", placeholder = "yyyy/MM/dd" })
+            @Html.TextBoxFor(m => m.OrderDateTo, new { @class = "form-control", type = "date" })
             <span id="OrderDateToError" class="text-danger">@Model.ErrorTo</span>
         </div>
         <div class="form-group col-4">
@@ -171,6 +173,8 @@
         }
         <button type="submit" id="btnPageFirst" class="btn btn-outline-primary btn-sm" formaction="@Url.Action("Move")" name="dir" value="first" disabled="@(!hasPrev)">先頭</button>
         <button type="submit" id="btnPagePrev" class="btn btn-outline-primary btn-sm" formaction="@Url.Action("Move")" name="dir" value="prev" disabled="@(!hasPrev)">前へ</button>
+        @* ページ番号の入力（DEC-CMN-08）。今のページ番号を出し、番号を入れて Enter でそのページへ移る。整数でなければ移らず今のページ番号に戻る *@
+        <input type="text" id="pageNo" name="pageNoText" value="@Model.PageNo" size="4" class="form-control form-control-sm d-inline-block w-auto text-end" autocomplete="off" />
         <button type="submit" id="btnPageNext" class="btn btn-outline-primary btn-sm" formaction="@Url.Action("Move")" name="dir" value="next" disabled="@(!hasNext)">次へ</button>
         <button type="submit" id="btnPageLast" class="btn btn-outline-primary btn-sm" formaction="@Url.Action("Move")" name="dir" value="last" disabled="@(!hasNext)">末尾</button>
     </div>
@@ -179,4 +183,33 @@
 @* スクリプト・セクション（RenderSection("FooterScriptsSection", required: true)に出力されます） *@
 @section FooterScriptsSection{
     <script src="~/js/app/ordtf-ship.js" asp-append-version="true"></script>
+    <script>
+    (function () {
+        var form = document.getElementById("OrdTfForm");
+        if (!form) { return; }
+        var MSG = "受注日は yyyy/MM/dd の形式で指定してください。";
+        // 日付の入力途中の値（validity.badInput。ブラウザは空として送る）、または yyyy-MM-dd に合わない値（5 桁以上の年。ブラウザは送らないことがある）は、
+        // 送信を止めて項目の直下に形式の違反として出す（未入力として扱わない）。検索（検索ボタン・入力欄の Enter）だけ。
+        // ページ移動・並べ替え（入力欄を使わない操作）は止めない
+        form.addEventListener("submit", function (e) {
+            var s = e.submitter;
+            if (!s || (s.id !== "btnMain1" && s.id !== "btnSearchImplicit")) { return; }
+            var bad = false;
+            [["OrderDateFrom", "OrderDateFromError"], ["OrderDateTo", "OrderDateToError"]].forEach(function (p) {
+                var input = document.getElementById(p[0]);
+                var isBad = !!(input && ((input.validity && input.validity.badInput) || (input.value !== "" && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(input.value))));
+                document.getElementById(p[1]).textContent = isBad ? MSG : "";
+                if (isBad) { bad = true; }
+            });
+            if (bad) { e.preventDefault(); }
+        });
+        // ページ番号の入力欄の Enter は、ページ移動の送信（btnPageGo）にする
+        var pageNo = document.getElementById("pageNo");
+        if (pageNo) {
+            pageNo.addEventListener("keydown", function (e) {
+                if (e.key === "Enter") { e.preventDefault(); document.getElementById("btnPageGo").click(); }
+            });
+        }
+    })();
+    </script>
 }

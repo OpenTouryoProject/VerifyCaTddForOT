@@ -18,6 +18,7 @@
     //*  2026/11/24  実装役            編集（B01）を EditStart へ（EV-ORD-202）
     //*  2026/11/25  実装役            出荷更新（B03）を追加（EV-ORD-205。出荷ダイアログを開く）
     //*  2026/11/26  実装役            納品書（B04）・請求書（B05）を追加（EV-ORD-204。帳票プレビューへ遷移）
+    //*  2026/11/26  実装役            受注管理の直し（OrdTfRevise）：削除は出荷済で非活性（DEC-ORD-78）、商品マスタに無い明細の警告（DEC-ORD-73）
     //**********************************************************************************
 *@
 
@@ -31,7 +32,14 @@
     ViewBag.Title = "受注詳細";
     CultureInfo inv = CultureInfo.InvariantCulture;
     OrdTfReturnValue d = Model.Data;
+    string msgText = Model.Message;
     string msgClass = string.IsNullOrEmpty(Model.Message) ? "" : (Model.MessageIsError ? "text-danger" : "text-info");
+    // 商品マスタに無い商品の明細があれば警告（DEC-ORD-73）。ほかのメッセージ（保存の完了・エラー）と重なるときの出し方は定めない（DEC-ORD-82 (a)）ので、ほかのメッセージを優先する
+    if (string.IsNullOrEmpty(msgText) && d.Lines.Any(l => l.MissingProduct))
+    {
+        msgText = "商品マスタに無い商品の明細があります。";
+        msgClass = "text-warning";
+    }
 
     // 表示の書式（共通仕様 3・4 節）：日付 yyyy/MM/dd、金額は千区切り＋小数 2 桁（小数第 3 位を四捨五入）、NULL は空
     string Date(DateTime? v) { return v.HasValue ? v.Value.ToString("yyyy/MM/dd", inv) : ""; }
@@ -47,7 +55,7 @@
 @* フッタ部のメインボタン（5 つ）。@section は <form> の外に描画されるので form 属性で紐付ける。
    機能トランザクションを起動するのは削除だけ。編集（画面上部）・一覧へ戻る（画面下部）は遷移だけなのでメインボタンに含めない（決定 4） *@
 @section FooterButtonsSection{
-    <button type="submit" id="btnMain1" class="btn btn-danger" form="OrdTfDeleteForm"
+    <button type="submit" id="btnMain1" class="btn btn-danger" form="OrdTfDeleteForm" disabled="@(!d.CanEdit)"
             onclick="return window.confirm('受注 ID @(d.OrderID) を削除します。よろしいですか？');">削除</button>
     @for (int i = 2; i <= 5; i++)
     {
@@ -62,8 +70,8 @@
     <input type="hidden" name="rowVersion" value="@d.RowVersion" />
 </form>
 
-@* 共通メッセージ領域（エラーは text-danger、情報は text-info） *@
-<div id="messageArea" class="@msgClass">@Model.Message</div>
+@* 共通メッセージ領域（エラーは text-danger、情報は text-info、警告は text-warning） *@
+<div id="messageArea" class="@msgClass">@msgText</div>
 
 @* 編集（B01。画面上部。出荷済のときは非活性。ORD-T4。押すと EV-ORD-202 手順 1 の判定（EditStart）を経て編集の画面へ遷移する） *@
 <div class="mb-2">

@@ -77,6 +77,7 @@
             <input type="hidden" name="line_origDiscount" value="" />
             <input type="hidden" name="line_origQty" value="" />
             <input type="hidden" name="line_origName" value="" />
+            <input type="hidden" name="line_missing" value="" />
             <input type="hidden" name="line_stock" value="" />
         </td>
         <td><input type="text" inputmode="decimal" class="form-control line-unitprice" name="line_price" value="" /><span class="line-unitprice-error text-danger"></span></td>
@@ -90,7 +91,7 @@
 </template>
 
 @* 本文レイアウト（RenderBodyに出力されます） *@
-<form id="OrdTfEditForm" method="post" action="@Url.Action("Save")" data-mode="@Model.Mode" data-orderid="@Model.OrderID"
+<form id="OrdTfEditForm" method="post" action="@Url.Action("Save")" novalidate="novalidate" data-mode="@Model.Mode" data-orderid="@Model.OrderID"
       data-cancel-url="@cancelUrl" data-info-url="@Url.Action("CustomerInfo")" data-product-url="@Url.Action("ProductInfo")"
       data-missing-url="@Url.Action("Missing")"
       data-auto-shipname="@Model.AutoShip.GetValueOrDefault("ShipName", "")" data-auto-shipaddress="@Model.AutoShip.GetValueOrDefault("ShipAddress", "")"
@@ -153,12 +154,12 @@
     <div class="row">
         <div class="form-group col-3">
             <label for="OrderDate">受注日＊</label>
-            <input type="text" id="OrderDate" name="OrderDate" class="form-control" value="@Model.OrderDate" />
+            <input type="date" id="OrderDate" name="OrderDate" class="form-control" value="@Model.OrderDate" />
             <span id="OrderDateError" class="text-danger">@Model.Error("OrderDate")</span>
         </div>
         <div class="form-group col-3">
             <label for="RequiredDate">要求納期</label>
-            <input type="text" id="RequiredDate" name="RequiredDate" class="form-control" value="@Model.RequiredDate" />
+            <input type="date" id="RequiredDate" name="RequiredDate" class="form-control" value="@Model.RequiredDate" />
             <span id="RequiredDateError" class="text-danger">@Model.Error("RequiredDate")</span>
         </div>
         <div class="form-group col-3">
@@ -250,6 +251,7 @@
                         <input type="hidden" name="line_origDiscount" value="@r.OrigDiscount" />
                         <input type="hidden" name="line_origQty" value="@r.OrigQuantity" />
                         <input type="hidden" name="line_origName" value="@r.OrigName" />
+                        <input type="hidden" name="line_missing" value="@(r.Missing ? "1" : "")" />
                         <input type="hidden" name="line_stock" value="@r.Stock" />
                     </td>
                     <td><input type="text" inputmode="decimal" class="form-control line-unitprice" name="line_price" value="@r.UnitPrice" /><span class="line-unitprice-error text-danger">@Model.Error(key + "UnitPrice")</span></td>
@@ -285,6 +287,8 @@
         var msg = document.getElementById('messageArea');
         var isNew = form.dataset.mode !== 'edit';
         var MSG_STOCK = '在庫数を超えています。';
+        var MSG_MISSING = '商品マスタに無い商品の明細があります。';
+        var MSG_DATE = '日付は yyyy/MM/dd の形式で指定してください。';
         var MSG_DUP = 'この商品は既に明細に存在します。数量を変更してください。';
         var MSG_CANCEL = '入力内容は保存されません。よろしいですか？';
         var MSG_OVERWRITE = '入力済みの出荷先を、選択した顧客の住所で上書きします。よろしいですか？';
@@ -361,15 +365,26 @@
             fieldError(row, cls, ok ? '' : text);
             return ok;
         }
-        function checkStock(row) {
-            var stock = q(row, 'line-stock').textContent.trim();
-            var n = parseInt1(q(row, 'line-quantity').value);
-            if (stock !== '' && n !== null && n > Number(stock)) { setMsg(MSG_STOCK, 'text-warning'); }
+        // 警告は 1 つで、全行で判定する（DEC-ORD-44：数量が在庫を超える行が 1 行でも残る間は消さない。在庫が空の行は数えない。
+        // DEC-ORD-73・82：商品マスタに無い商品の行〔読み込み時から商品が変わっていない行〕が残る間は消さない。重なったときは在庫超過を出す〔重なりは定めない＝DEC-ORD-82 (c)〕）
+        function isMissingRow(row) {
+            var m = row.querySelector('[name=line_missing]');
+            return !!m && m.value === '1' && q(row, 'line-product').value === row.querySelector('[name=line_origProduct]').value;
+        }
+        function refreshWarning() {
+            var exceed = rows().some(function (r) {
+                var stock = q(r, 'line-stock').textContent.trim();
+                var n = parseInt1(q(r, 'line-quantity').value);
+                return stock !== '' && n !== null && n > Number(stock);
+            });
+            var missing = rows().some(isMissingRow);
+            if (exceed) { setMsg(MSG_STOCK, 'text-warning'); }
+            else if (missing) { setMsg(MSG_MISSING, 'text-warning'); }
             else if (msg.classList.contains('text-warning')) { setMsg('', ''); }
         }
         function onRowInput(row, cls) {
             if (checkRowField(row, cls)) { recalcRow(row); updateTotals(); }
-            if (cls === 'line-quantity') checkStock(row);
+            if (cls === 'line-quantity') refreshWarning();
         }
         function checkFreight() {
             var t = byId('Freight').value.trim(), el = byId('FreightError');
@@ -412,11 +427,21 @@
                 q(row, 'line-unitprice').value = ''; q(row, 'line-stock').textContent = '';
                 row.querySelector('[name=line_stock]').value = '';
                 sel.dataset.prev = '';
-                recalcRow(row); updateTotals();
+                recalcRow(row); updateTotals(); refreshWarning();
                 return;
             }
             var dup = rows().some(function (r) { return r !== row && q(r, 'line-product').value === pid; });
             if (dup) { sel.value = prev; setMsg(MSG_DUP, 'text-danger'); return; }
+            // DEC-ORD-83：読み込み時から商品マスタに無い行の商品（その行の選択肢に足した「（商品マスタに無い：ID n）」）を選び直したら、
+            // 読み込み時の行に戻す。商品の情報は取りに行かず（取れない）、単価・割引率・数量は今の入力のまま、在庫は空にする。警告は DEC-ORD-82 (b) のとおり再び出す
+            if (isMissingRow(row)) {
+                q(row, 'line-stock').textContent = '';
+                row.querySelector('[name=line_stock]').value = '';
+                sel.dataset.prev = pid;
+                fieldError(row, 'line-product', '');
+                recalcRow(row); updateTotals(); refreshWarning();
+                return;
+            }
             fetch(form.dataset.productUrl + '?id=' + encodeURIComponent(pid), { credentials: 'same-origin' })
                 .then(function (r) { return r.json(); })
                 .then(function (j) {
@@ -427,7 +452,7 @@
                     q(row, 'line-stock').textContent = j.stock;
                     row.querySelector('[name=line_stock]').value = j.stock;
                     checkRowField(row, 'line-unitprice');
-                    recalcRow(row); updateTotals(); checkStock(row);
+                    recalcRow(row); updateTotals(); refreshWarning();
                 });
         }
 
@@ -466,7 +491,7 @@
                 byId('deletedMarks').appendChild(h);
             }
             row.parentNode.removeChild(row);
-            updateRemoveButtons(); updateTotals();
+            updateRemoveButtons(); updateTotals(); refreshWarning();
         });
         byId('btnAddLine').addEventListener('click', function () {
             var row = tpl.content.querySelector('tr').cloneNode(true);
@@ -479,10 +504,25 @@
             location.href = form.dataset.cancelUrl;
         });
 
+        // 日付の入力途中の値（validity.badInput。ブラウザは空として送る）、または yyyy-MM-dd に合わない値（5 桁以上の年）は、
+        // 送信を止めて項目の直下に形式の違反として出す（未入力として扱わない）
+        form.addEventListener('submit', function (e) {
+            var bad = false;
+            [['OrderDate', 'OrderDateError'], ['RequiredDate', 'RequiredDateError']].forEach(function (p) {
+                var v = byId(p[0]);
+                var isBad = !!v.validity.badInput || (v.value !== '' && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v.value));
+                byId(p[1]).textContent = isBad ? MSG_DATE : '';
+                if (isBad) { bad = true; }
+            });
+            if (bad) { e.preventDefault(); }
+        });
+
         // ---- 初期表示 ----
         rows().forEach(function (r) { recalcRow(r); });
         checkFreight();
         updateTotals();
+        // 読み込み時の警告（DEC-ORD-44・73）。サーバが出したメッセージ（エラー・競合など）は上書きしない
+        if (msg.textContent.trim() === '' || msg.classList.contains('text-warning')) { refreshWarning(); }
         if (!initial) { initial = snapshot(); form.elements['InitialSnapshot'].value = initial; }
     })();
     </script>

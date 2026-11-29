@@ -68,6 +68,13 @@
         e.preventDefault();
 
         if (btn.id === 'shipMain1') {
+            // 出荷日の入力途中の値（validity.badInput。ブラウザは空として送る）、または yyyy-MM-dd に合わない値（5 桁以上の年）は、送信を止めて項目の直下に形式の違反として出す（未入力として扱わない）
+            var dateInput = document.getElementById('shipShippedDate');
+            var dateError = document.getElementById('shipShippedDateError');
+            if (dateInput && dateInput.validity && (dateInput.validity.badInput || (dateInput.value !== '' && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(dateInput.value)))) {
+                if (dateError) { dateError.textContent = '出荷日は yyyy/MM/dd の形式で指定してください。'; }
+                return;
+            }
             post(form, form.getAttribute('data-save-url'));          // 出荷確定・出荷情報を更新（確認は出さない）
         } else if (btn.id === 'shipMain2') {
             if (window.confirm(MSG_CANCEL)) {                         // 出荷取消（EV-ORD-403 手順 1）

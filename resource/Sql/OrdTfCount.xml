@@ -14,7 +14,7 @@
       <SELECT name="ShippedStatus">
         <CASE value="NOTSHIPPED">AND o.ShippedDate IS NULL</CASE>
         <CASE value="SHIPPED">AND o.ShippedDate IS NOT NULL</CASE>
-        <CASE value="LATE">AND o.RequiredDate IS NOT NULL AND ((o.ShippedDate IS NULL AND o.RequiredDate &lt; @Today) OR (o.ShippedDate IS NOT NULL AND o.ShippedDate &gt; o.RequiredDate))</CASE>
+        <CASE value="LATE">AND o.RequiredDate IS NOT NULL AND ((o.ShippedDate IS NULL AND o.RequiredDate &lt; @Today) OR (o.ShippedDate IS NOT NULL AND CAST(o.ShippedDate AS date) &gt; CAST(o.RequiredDate AS date)))</CASE>
       </SELECT>
   </WHERE>
 </ROOT>

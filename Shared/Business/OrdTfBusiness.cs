@@ -24,6 +24,7 @@
 //*  2026/11/25  実装役            読み込み時から存在する行は DB で決める（OriginalProductID を信じない。DEC-ORD-49）。削除の印と残す行の食い違い（ORD-T5）
 //*  2026/11/26  実装役            EV-ORD-501（OrdTfReport）の空の UOC（テスト先行の Red 用）
 //*  2026/11/26  実装役            実装（Green）：EV-ORD-501 の帳票の読み込み。明細の読み込みを FillLines に切り出して受注詳細と共用（振る舞いは変えない）
+//*  2026/11/26  実装役            受注管理の直し（OrdTfRevise）：商品マスタに無い明細（DEC-ORD-24・66・73〜77）、出荷済の受注は削除できない（DEC-ORD-78）、状況は日付の単位（DEC-ORD-27）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -121,6 +122,15 @@ namespace WSServer_sample.Business
 
         /// <summary>メッセージ ID（DEC-CMN-01）</summary>
         public const string MsgIdShort = "ORDTF007";
+
+        /// <summary>メッセージ ID：出荷済の受注は削除できない（ERR-BIZ。DEC-ORD-78）</summary>
+        public const string MsgIdDeleteShipped = "ORDTF009";
+
+        /// <summary>出荷済の受注は削除できない（DEC-ORD-78）</summary>
+        public const string MsgDeleteShipped = "出荷済の受注は削除できません。";
+
+        /// <summary>商品マスタに無い商品の明細の商品名（詳細・編集・出荷の内訳。n は ProductID。DEC-ORD-73）</summary>
+        private static string MissingProductName(int productId) { return "（商品マスタに無い：ID " + productId + "）"; }
 
         /// <summary>メッセージ ID（DEC-CMN-01）</summary>
         public const string MsgIdNotShipped = "ORDTF008";
@@ -318,6 +328,18 @@ namespace WSServer_sample.Business
 
             // ↓業務処理-----------------------------------------------------
 
+            // 出荷済の受注は削除できない（DEC-ORD-78）：同じトランザクションの中で DB の ShippedDate を更新ロック付きで読む。
+            // 画面の活性・画面が送る値は根拠にしない。受注が無ければ（0 件）従来どおり下の手順で ERR-NOTFOUND になる
+            CmnDao chk = new CmnDao(this.GetDam());
+            chk.SQLFileName = "OrdTfLockOrderShipped.sql";
+            chk.SetParameter("OrderID", pv.OrderID);
+            DataTable dtShipped = new DataTable();
+            chk.ExecSelectFill_DT(dtShipped);
+            if (dtShipped.Rows.Count > 0 && dtShipped.Rows[0]["ShippedDate"] != DBNull.Value)
+            {
+                throw new BusinessApplicationException(MsgIdDeleteShipped, MsgDeleteShipped, "");
+            }
+
             // 手順 3：明細をすべて削除（ORD-T8：明細 → 受注の順）
             CmnDao dao = new CmnDao(this.GetDam());
             dao.SQLFileName = "OrdTfDeleteDetails.sql";
@@ -393,10 +415,11 @@ namespace WSServer_sample.Business
             rv.ShipDate = DateTime.Today;
 
             // 手順 5-4：在庫引落の内訳（Products は内部結合）。Quantity > UnitsInStock の行は強調（Short）。在庫が NULL の行の Short は定めない（DEC-ORD-62）
-            foreach (DataRow dr in this.ReadShipLines(pv.OrderID).Rows)
+            // 商品マスタに無い明細も内訳に出す（DEC-ORD-77。在庫の検査・引き落とし・戻しは ReadShipLines＝内部結合で、対象外）
+            foreach (DataRow dr in this.ReadShipDisplayLines(pv.OrderID).Rows)
             {
                 OrdTfShipStockLine line = new OrdTfShipStockLine();
-                line.ProductName = ToText(dr["ProductName"]);
+                line.ProductName = Convert.ToInt32(dr["Missing"]) == 1 ? MissingProductName(Convert.ToInt32(dr["ProductID"])) : ToText(dr["ProductName"]);
                 line.Quantity = Convert.ToInt32(dr["Quantity"]);
                 line.UnitsInStock = dr["UnitsInStock"] == DBNull.Value ? (int?)null : Convert.ToInt32(dr["UnitsInStock"]);
                 line.Short = line.UnitsInStock.HasValue && line.Quantity > line.UnitsInStock.Value;
@@ -537,7 +560,18 @@ namespace WSServer_sample.Business
             return dt;
         }
 
-        /// <summary>受注の明細（商品名・数量・在庫。Products は内部結合。商品 ID の昇順）を読む</summary>
+        /// <summary>出荷ダイアログの内訳の明細（Products は外部結合。商品名の昇順、商品マスタに無い明細は最後に商品 ID の昇順。DEC-ORD-75・77）を読む</summary>
+        private DataTable ReadShipDisplayLines(int orderId)
+        {
+            CmnDao dao = new CmnDao(this.GetDam());
+            dao.SQLFileName = "OrdTfShipDisplayLines.sql";
+            dao.SetParameter("OrderID", orderId);
+            DataTable dt = new DataTable();
+            dao.ExecSelectFill_DT(dt);
+            return dt;
+        }
+
+        /// <summary>受注の明細（商品名・数量・在庫。Products は内部結合＝在庫の検査・引き落とし・戻しの対象。商品 ID の昇順）を読む</summary>
         private DataTable ReadShipLines(int orderId)
         {
             CmnDao dao = new CmnDao(this.GetDam());
@@ -684,8 +718,9 @@ namespace WSServer_sample.Business
             {
                 OrdTfEditLine line = new OrdTfEditLine();
                 line.ProductID = Convert.ToInt32(dr["ProductID"]);
-                line.ProductName = ToText(dr["ProductName"]);
-                line.Discontinued = Convert.ToBoolean(dr["Discontinued"]);
+                line.MissingProduct = Convert.ToInt32(dr["Missing"]) == 1;   // 商品マスタに無い明細も出す（DEC-ORD-76）
+                line.ProductName = line.MissingProduct ? MissingProductName(line.ProductID) : ToText(dr["ProductName"]);
+                line.Discontinued = !line.MissingProduct && Convert.ToBoolean(dr["Discontinued"]);
                 line.UnitPrice = Convert.ToDecimal(dr["UnitPrice"]);
                 line.Discount = Convert.ToDecimal(dr["Discount"]);
                 line.Quantity = Convert.ToInt32(dr["Quantity"]);
@@ -1000,14 +1035,15 @@ namespace WSServer_sample.Business
             if (!shipped.HasValue)
             {
                 // 未出荷：要求納期が当日より前なら納期遅延（要求納期が NULL なら遅延としない）
-                return (required.HasValue && required.Value < today) ? "納期遅延" : "未出荷";
+                // DEC-ORD-27：日付の単位で比べる
+                return (required.HasValue && required.Value.Date < today.Date) ? "納期遅延" : "未出荷";
             }
 
-            // 出荷済：出荷日 > 要求納期なら納期遅延
-            return (required.HasValue && shipped.Value > required.Value) ? "納期遅延" : "出荷済";
+            // 出荷済：出荷日の日付 > 要求納期の日付なら納期遅延（同じ日は時刻に関係なく遅延にしない。DEC-ORD-27）
+            return (required.HasValue && shipped.Value.Date > required.Value.Date) ? "納期遅延" : "出荷済";
         }
 
-        /// <summary>明細（商品名の昇順。Products は内部結合＝商品マスタに無い明細は含めない。DEC-ORD-24・DEC-ORD-66）を読み、小計・合計を求める（受注詳細・帳票で共用）</summary>
+        /// <summary>明細（商品名の昇順。Products は外部結合＝商品マスタに無い明細も含める。DEC-ORD-24・DEC-ORD-66・DEC-ORD-75）を読み、小計・合計を求める（受注詳細・帳票で共用）</summary>
         /// <param name="rv">戻り値クラス（Freight を設定済みであること。Lines・Subtotal・Total を設定する）</param>
         /// <param name="orderId">受注 ID</param>
         /// <param name="markDiscontinued">廃番商品の商品名に「（廃番）」を付記するか（受注詳細は true、帳票は false＝DEC-ORD-67）</param>
@@ -1024,7 +1060,17 @@ namespace WSServer_sample.Business
             foreach (DataRow dr in dtLines.Rows)
             {
                 OrdTfDetailLine line = new OrdTfDetailLine();
-                line.ProductName = ToText(dr["ProductName"]) + (markDiscontinued && Convert.ToBoolean(dr["Discontinued"]) ? DiscontinuedMark : "");   // 手順 6
+                // 商品マスタに無い明細も出す（DEC-ORD-24・66）。商品名の欄は、受注詳細は「（商品マスタに無い：ID n）」（DEC-ORD-73）、帳票は商品 ID だけ（DEC-ORD-74）
+                line.MissingProduct = Convert.ToInt32(dr["Missing"]) == 1;
+                if (line.MissingProduct)
+                {
+                    int missingId = Convert.ToInt32(dr["ProductID"]);
+                    line.ProductName = markDiscontinued ? MissingProductName(missingId) : missingId.ToString();
+                }
+                else
+                {
+                    line.ProductName = ToText(dr["ProductName"]) + (markDiscontinued && Convert.ToBoolean(dr["Discontinued"]) ? DiscontinuedMark : "");   // 手順 6
+                }
                 line.UnitPrice = Convert.ToDecimal(dr["UnitPrice"]);
                 line.Discount = Convert.ToDecimal(dr["Discount"]);   // real は SQL 側で 10 進数へ変換済み
                 line.Price = line.UnitPrice * (1m - line.Discount);   // 丸めない
@@ -1232,7 +1278,16 @@ namespace WSServer_sample.Business
                     dao.SetParameter("ProductID", productId);
                     DataTable dt = new DataTable();
                     dao.ExecSelectFill_DT(dt);
-                    if (dt.Rows.Count == 0) { AddFieldError(rv, key + "ProductID", "指定された商品は存在しません。"); ok = false; }
+                    if (dt.Rows.Count == 0)
+                    {
+                        // 商品マスタに無い商品。読み込み時から存在し、商品を変えていない行（DB の Order Details で確かめた origins）には当てない（DEC-ORD-76）
+                        if (origins[i].HasValue && origins[i].Value == productId)
+                        {
+                            lv.ProductID = productId;
+                            if (!seen.Add(productId)) duplicated = true;   // VAL-DUP（OD-T1）
+                        }
+                        else { AddFieldError(rv, key + "ProductID", "指定された商品は存在しません。"); ok = false; }
+                    }
                     else
                     {
                         lv.ProductID = productId;
