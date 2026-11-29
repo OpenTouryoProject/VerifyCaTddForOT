@@ -5017,5 +5017,33 @@ namespace WSServer_sample.Tests
             Assert.That(Ids(rv), Is.EquivalentTo(expectedKeys.Select(ch => m[ch])));
             Assert.That(rv.TotalCount, Is.EqualTo(expectedKeys.Length), "TotalCount（OrdTfCount.xml の条件）も同じ");
         }
+
+        [Test, Basis("DEC-ORD-83"), Basis("DEC-ORD-76"), Basis("EV-ORD-308")]
+        public void OrdTfSave_編集で商品マスタに無い明細の単価と割引率と数量を変えて保存できる()
+        {
+            Ctx c = NewCtx();
+            Ln a, lz; int z;
+            int o = NewEditOrderWithMissing(c, out a, out lz, out z);   // Z：50.00・割引 0・数量 2
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a, lz }, pv =>
+            {
+                OrdTfSaveLine s = Same(lz);   // OriginalProductID = Z・ProductIDText = Z のまま
+                s.UnitPriceText = "15.00";
+                s.DiscountText = "0.25";
+                s.QuantityText = "5";
+                pv.SaveLines = new List<OrdTfSaveLine> { Same(a), s };
+            });
+
+            Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage + string.Join(",", rv.ErrorFields));
+            Assert.That(rv.ErrorFields, Is.Empty);
+            List<TestData.DetailRow> ds = TestData.GetDetails(o);
+            TestData.DetailRow dz = ds.Single(d => d.ProductID == z);
+            Assert.That(dz.UnitPrice, Is.EqualTo(15.00m));
+            Assert.That(dz.Discount, Is.EqualTo(0.25m));
+            Assert.That(dz.Quantity, Is.EqualTo(5));
+            Assert.That(dz.RowVersion, Is.EqualTo(2));
+            Assert.That(ds.Single(d => d.ProductID == a.P).RowVersion, Is.EqualTo(1), "A は変えない");
+            Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(2));
+        }
     }
 }

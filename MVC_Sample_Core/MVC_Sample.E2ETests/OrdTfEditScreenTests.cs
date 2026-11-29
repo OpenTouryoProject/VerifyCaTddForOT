@@ -1395,5 +1395,83 @@ namespace MVC_Sample.E2ETests
             await QuietAsync();
             await ExpectNoWarningAsync();
         }
+
+        // ================================================================ DEC-ORD-83（編集で付け替えた後に商品マスタに無い商品を選び直したとき）
+        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md（NorthwindDbSampleSpec@2388fa0）の 3.2。
+
+        /// <summary>受注 1 件（Ctx の K・E・S）に、存在する商品 A（在庫 20・単価 10.00・数量 2）と、消した商品 Za（単価 100.00・割引 0・数量 3）の明細を入れる。存在する商品 N（単価 15.00・在庫 20）も作る。Za を先に作る</summary>
+        private int[] NewSwapOrder(Ctx c)
+        {
+            int za = data.NewProduct(mark: 'Z', unitsInStock: 5);
+            int pa = data.NewProduct(mark: 'A', unitPrice: 10.00m, unitsInStock: 20);
+            int n = data.NewProduct(mark: 'N', unitPrice: 15.00m, unitsInStock: 20);
+            int o = NewEditOrder(c);
+            data.NewDetail(o, pa, 10.00m, 2, 0f);
+            data.NewDetail(o, za, 100.00m, 3, 0f);
+            data.DeleteProduct(za);
+            return new[] { o, pa, za, n };
+        }
+
+        /// <summary>Za の行（行 2）を N に変え、N の情報が反映されるのを待つ（応答の単価は 15.00 なので NumRe で比べる）</summary>
+        private async Task SwapToNAsync(int n)
+        {
+            await Expect(Lines).ToHaveCountAsync(2);
+            await LineSelectAsync(1, n);
+            await Expect(Row(1).Locator(".line-stock")).ToHaveTextAsync("20");
+            await Expect(Row(1).Locator(".line-unitprice")).ToHaveValueAsync(NumRe(15m));
+        }
+
+        [Test, Basis("DEC-ORD-83"), Basis("DEC-ORD-82"), Basis("DEC-ORD-76"), Basis("EV-ORD-301")]
+        public async Task 編集_付け替えた行を商品マスタに無い商品に選び直すと読み込み時の行に戻る()
+        {
+            Ctx c = NewCtx();
+            int[] ids = NewSwapOrder(c);
+            int o = ids[0], za = ids[2], n = ids[3];
+            await OpenEditAsync(o);
+            await SwapToNAsync(n);
+            List<string> requests = new List<string>();
+            page.Request += (_, r) => requests.Add(r.Url);   // 選び直しの後の要求を記録する
+
+            await LineSelectAsync(1, za);   // 「（商品マスタに無い：ID n）」を選び直す
+            await QuietAsync();
+
+            // 編集の画面に留まり、読み込み時の行に戻る（商品の情報は取りに行かない）
+            await ExpectWarningAsync(MsgMissing);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await Expect(Loc("#orderList")).ToHaveCountAsync(0);
+            await Expect(Row(1).Locator(".line-product")).ToHaveValueAsync(za.ToString());
+            await Expect(Row(1).Locator(".line-unitprice")).ToHaveValueAsync(NumRe(15m));   // 今の入力のまま（読み込み時の 100 に戻らない）
+            await Expect(Row(1).Locator(".line-discount")).ToHaveValueAsync(NumRe(0m));
+            await Expect(Row(1).Locator(".line-quantity")).ToHaveValueAsync("3");
+            await Expect(Row(1).Locator(".line-stock")).ToHaveTextAsync(Empty);
+            Assert.That(requests.Where(u => u.Contains("/OrdTf/ProductInfo")).ToList(), Is.Empty, "商品の情報を取りに行かない");
+        }
+
+        [Test, Basis("DEC-ORD-83"), Basis("DEC-ORD-76"), Basis("EV-ORD-308")]
+        public async Task 編集_付け替えた行を商品マスタに無い商品に選び直した後も保存できる()
+        {
+            Ctx c = NewCtx();
+            int[] ids = NewSwapOrder(c);
+            int o = ids[0], pa = ids[1], za = ids[2], n = ids[3];
+            await OpenEditAsync(o);
+            await SwapToNAsync(n);
+            await LineSelectAsync(1, za);   // 選び直す
+            await QuietAsync();
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());   // 編集の画面に留まる
+            await LineSetAsync(1, "line-unitprice", "12.50");
+            await LineSetAsync(1, "line-quantity", "4");
+
+            await ClickAsync("#btnMain1");
+
+            await Expect(Loc("#detailList")).ToBeVisibleAsync();   // 保存の後の #messageArea は期待にしない（DEC-ORD-82 (a)）
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await Expect(DetailRows).ToHaveCountAsync(2);
+            List<TestData.DetailRow> ds = TestData.GetDetails(o);
+            Assert.That(ds.Select(d => d.ProductID).OrderBy(x => x).ToArray(), Is.EqualTo(new[] { pa, za }.OrderBy(x => x).ToArray()), "N の明細は無い");
+            TestData.DetailRow dz = ds.Single(d => d.ProductID == za);
+            Assert.That(dz.UnitPrice, Is.EqualTo(12.50m));
+            Assert.That(dz.Quantity, Is.EqualTo(4));
+            Assert.That(dz.RowVersion, Is.EqualTo(2));
+        }
     }
 }
