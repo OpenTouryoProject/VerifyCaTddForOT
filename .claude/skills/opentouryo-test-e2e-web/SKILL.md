@@ -75,6 +75,8 @@ Edge の無い環境（Linux の CI など）だけ、`Channel` を外し、ビ�
 - **待ち時間を短くするなら、操作とナビゲーションを分ける**：`page.SetDefaultTimeout(5000)` は `GotoAsync` などのナビゲーションにも効き、
   初回のビューのコンパイル（再ビルドの直後）で 5 秒を超えて落ちる（実測 MVC net48）。**`page.SetDefaultNavigationTimeout(60000)` を合わせて置く。**
 - 送信は、画面のボタンを押す（`ClickAsync("#btnMain1")`）。URL へ直接 POST しない（画面の振る舞いを確かめていない）。
+- **送信を止める操作（画面の script の検証）と、処理中ダイアログ・二重送信の防止（`Fx_OnSubmit`）が効く送信**は、時間（2000 ms）を過ぎた後の状態と、その後の操作まで確かめる
+  （時間の内の文言だけだと、ダイアログが残って以後の送信が止まる不具合を見落とす。実測）。書き方は `references/submit-guard.md`。
 
 **Web Forms の画面**（実測。テスト仕様で id を決めるときから守る）：
 - コンテンツページのコントロールの id には、既定で `ctl00_ContentPlaceHolder_A_` のような接頭辞が付く。決めた id は、**`<%@ Page %>` に `ClientIDMode="Static"`** を付けてそのまま描画させる
