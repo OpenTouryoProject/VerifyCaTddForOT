@@ -14,6 +14,7 @@
     //*  日時        更新者            内容
     //*  ----------  ----------------  -------------------------------------------------
     //*  2026/11/13  実装役            新規作成
+    //*  2026/12/01  実装役            共通メッセージ領域を 1 件 1 行にし、検証エラーと 0 件の知らせを両方出す（OrdTfMessagesCase13）。二重送信の防止に return を付けた
     //**********************************************************************************
 *@
 
@@ -26,7 +27,6 @@
     // ページタイトル
     ViewBag.Title = "受注一覧";
     CultureInfo inv = CultureInfo.InvariantCulture;
-    string msgClass = string.IsNullOrEmpty(Model.Message) ? "" : (Model.MessageIsError ? "text-danger" : "text-info");
 }
 
 @* スクリプト・セクション（RenderSection("HeaderScriptsSection", required: true)に出力されます） *@
@@ -45,7 +45,7 @@
 }
 
 @* 本文レイアウト（RenderBodyに出力されます） *@
-@using (Html.BeginForm("Search", "OrdTf", FormMethod.Post, new { id = "OrdTfForm", onsubmit = "Fx_OnSubmit();" }))
+@using (Html.BeginForm("Search", "OrdTf", FormMethod.Post, new { id = "OrdTfForm", onsubmit = "return Fx_OnSubmit();" }))
 {
     @Html.AntiForgeryToken()
 
@@ -62,8 +62,9 @@
     @Html.HiddenFor(m => m.PPageNo)
     @Html.HiddenFor(m => m.PTotalPages)
 
-    @* 共通メッセージ領域（エラーは text-danger、情報は text-info） *@
-    <div id="messageArea" class="@msgClass">@Model.Message</div>
+    @* 共通メッセージ領域：同時に当たるメッセージをすべて出す。1 件 1 行、種類は行ごとの class
+       （エラー text-danger・情報 text-info）。並びはエラー → 情報。領域自身は class を持たない *@
+    <div id="messageArea">@foreach (string m in Model.ErrorMessages){<div class="text-danger">@m</div>}@foreach (string m in Model.InfoMessages){<div class="text-info">@m</div>}</div>
 
     @* 検索条件（SC-ORD-01-I01〜I05） *@
     <div class="row">

@@ -13,6 +13,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/13  実装役            新規作成
+//*  2026/12/01  実装役            共通メッセージ領域を 1 件 1 行にし、検証エラーと 0 件の知らせを両方出す（OrdTfMessagesCase13）。二重送信の防止に return を付けた
 //**********************************************************************************
 
 using System;
@@ -94,11 +95,11 @@ namespace MVC_Sample.Models.ViewModels
         /// <summary>総ページ数（I08）</summary>
         public int TotalPages { get; set; }
 
-        /// <summary>共通メッセージ領域の文言</summary>
-        public string Message { get; set; }
+        /// <summary>共通メッセージ領域のエラー（1 件 1 行。同じ文言は重ねない）</summary>
+        public List<string> ErrorMessages { get; set; }
 
-        /// <summary>共通メッセージ領域がエラーか（false は情報）</summary>
-        public bool MessageIsError { get; set; }
+        /// <summary>共通メッセージ領域の情報（1 件 1 行。同じ文言は重ねない）</summary>
+        public List<string> InfoMessages { get; set; }
 
         /// <summary>受注日（開始）の項目単位のエラー（直下に表示）</summary>
         public string ErrorFrom { get; set; }
@@ -112,6 +113,8 @@ namespace MVC_Sample.Models.ViewModels
         public OrdTfViewModel()
         {
             this.Rows = new List<OrdTfRow>();
+            this.ErrorMessages = new List<string>();
+            this.InfoMessages = new List<string>();
             this.CustomerItems = new List<SelectListItem>();
             this.EmployeeItems = new List<SelectListItem>();
             this.StatusItems = new List<SelectListItem>();

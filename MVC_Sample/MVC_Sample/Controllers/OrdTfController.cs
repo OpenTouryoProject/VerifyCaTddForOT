@@ -13,6 +13,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/13  実装役            新規作成
+//*  2026/12/01  実装役            共通メッセージ領域を 1 件 1 行にし、検証エラーと 0 件の知らせを両方出す（OrdTfMessagesCase13）。二重送信の防止に return を付けた
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -209,7 +210,7 @@ namespace MVC_Sample.Controllers
             model.PTotalPages = rv.TotalPages;
         }
 
-        /// <summary>一覧・総件数・ページ情報を表示する。0 件なら知らせ（情報）を出す</summary>
+        /// <summary>一覧・総件数・ページ情報を表示する。0 件なら知らせ（情報）を足す</summary>
         private void ShowList(OrdTfViewModel model, OrdTfReturnValue rv)
         {
             model.Rows = rv.Rows;
@@ -217,10 +218,10 @@ namespace MVC_Sample.Controllers
             model.PageNo = rv.PageNo;
             model.TotalPages = rv.TotalPages;
 
-            if (!rv.ErrorFlag && rv.TotalCount == 0 && model.Message == null)
+            // 検証エラーのときも、直前の一覧が 0 件なら残す（DEC-CMN-10・DEC-CMN-11。同時に当たるメッセージをすべて出す）
+            if (!rv.ErrorFlag && rv.TotalCount == 0 && !model.InfoMessages.Contains(MsgNone))
             {
-                model.Message = MsgNone;
-                model.MessageIsError = false;
+                model.InfoMessages.Add(MsgNone);
             }
         }
 
@@ -234,8 +235,7 @@ namespace MVC_Sample.Controllers
             }
             else
             {
-                model.Message = rv.ErrorMessage;
-                model.MessageIsError = true;
+                if (!model.ErrorMessages.Contains(rv.ErrorMessage)) model.ErrorMessages.Add(rv.ErrorMessage);
             }
         }
 
