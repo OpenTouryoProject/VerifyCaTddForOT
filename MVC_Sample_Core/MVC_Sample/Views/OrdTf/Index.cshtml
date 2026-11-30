@@ -18,6 +18,7 @@
     //*  2026/11/24  実装役            受注 ID を詳細へのリンクにし、新規登録（#btnNew）を足した（EV-ORD-106・107。決定 4）
     //*  2026/11/25  実装役            「操作」列と各行の出荷更新（B04）を追加（EV-ORD-108。出荷ダイアログを開く）
     //*  2026/11/30  実装役            共通メッセージ領域を部分ビュー（1 件 1 行）に（受注管理のメッセージの重なり）
+    //*  2026/11/30  実装役            送信を止めたときに Fx_OnSubmit を呼ばない（onsubmit の属性をやめ、画面の script の検証の後に呼ぶ。受注一覧の送信の止め方の直し）
     //**********************************************************************************
 *@
 
@@ -71,7 +72,7 @@
 }
 
 @* 本文レイアウト（RenderBodyに出力されます） *@
-@using (Html.BeginForm("Search", "OrdTf", FormMethod.Post, new { id = "OrdTfForm", onsubmit = "Fx_OnSubmit();", novalidate = "novalidate" }))
+@using (Html.BeginForm("Search", "OrdTf", FormMethod.Post, new { id = "OrdTfForm", novalidate = "novalidate" }))
 {
     @Html.AntiForgeryToken()
 
@@ -193,7 +194,8 @@
         // ページ移動・並べ替え（入力欄を使わない操作）は止めない
         form.addEventListener("submit", function (e) {
             var s = e.submitter;
-            if (!s || (s.id !== "btnMain1" && s.id !== "btnSearchImplicit")) { return; }
+            // 検索以外の送信（ページ移動・並べ替え・ページ番号の Enter）は止めない。フレームワークの送信の処理（二重送信の防止・処理中ダイアログ）を呼ぶ
+            if (!s || (s.id !== "btnMain1" && s.id !== "btnSearchImplicit")) { Fx_OnSubmit(); return; }
             var bad = false;
             [["OrderDateFrom", "OrderDateFromError"], ["OrderDateTo", "OrderDateToError"]].forEach(function (p) {
                 var input = document.getElementById(p[0]);
@@ -201,7 +203,10 @@
                 document.getElementById(p[1]).textContent = isBad ? MSG : "";
                 if (isBad) { bad = true; }
             });
-            if (bad) { e.preventDefault(); }
+            // 止めたときは、フレームワークの送信の処理（Fx_OnSubmit）を呼ばない（呼ぶと送信済みの印と処理中ダイアログが残り、以後の送信もできない）。
+            // 止めないときは、検証の後に呼ぶ（以前はフォームの onsubmit の属性が検証より先に動いていた）
+            if (bad) { e.preventDefault(); return; }
+            Fx_OnSubmit();
         });
         // ページ番号の入力欄の Enter は、ページ移動の送信（btnPageGo）にする
         var pageNo = document.getElementById("pageNo");
