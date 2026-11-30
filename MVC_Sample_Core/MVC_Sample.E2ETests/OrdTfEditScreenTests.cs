@@ -1112,6 +1112,25 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(0));
         }
 
+        [Test, Basis("規約：送信を止めたら送信の処理を呼ばない"), Basis("VAL-DATE"), Basis("DEC-CMN-05"), Basis("DEC-ORD-30")]
+        public async Task 保存_形式違反で止めても処理中ダイアログは出ない()
+        {
+            Ctx c = NewCtx();
+            await OpenNewAsync();
+            await SelectAsync("#CustomerID", c.K);
+            await SelectAsync("#EmployeeID", c.E.ToString());
+            await LineSelectAsync(0, c.P1);
+            await DateInput.TypePartialAsync(page, "#OrderDate");   // 入力途中の値
+            List<string> posts = DateInput.RecordPosts(page);
+
+            await ClickAsync("#btnMain1");
+
+            await Expect(Loc("#OrderDateError")).ToHaveTextAsync(NonEmpty);
+            await SubmitGuard.ExpectNoProgressDialogAsync(page);
+            await DateInput.ExpectNoPostAsync(page, posts);
+            Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(0));
+        }
+
         [Test, Basis("規約：日付の入力（未入力として扱わない）"), Basis("VAL-DATE"), Basis("DEC-ORD-29")]
         public async Task 保存_要求納期の入力途中は形式の違反として扱い保存しない()
         {

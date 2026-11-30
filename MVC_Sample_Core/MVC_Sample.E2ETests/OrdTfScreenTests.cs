@@ -933,6 +933,155 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 2 件");
         }
 
+        // ================================================================ 送信の止め方（規約：送信を止めたら送信の処理を呼ばない）
+        // 仕様：docs/spec/test3-testfirst-OrdTfSubmitGuard-mvc-core-tests.md
+
+        private async Task SearchByAsync(string via, string enterSelector, bool noWait)
+        {
+            if (via == "button")
+            {
+                await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+                await page.ClickAsync("#btnMain1", new PageClickOptions { NoWaitAfter = noWait });
+            }
+            else
+            {
+                await Expect(Loc(enterSelector)).ToBeVisibleAsync();
+                await page.PressAsync(enterSelector, "Enter", new PagePressOptions { NoWaitAfter = noWait });
+            }
+        }
+
+        [TestCase("#OrderDateFrom", "button")]
+        [TestCase("#OrderDateTo", "button")]
+        [TestCase("#OrderDateFrom", "enter")]
+        [TestCase("#OrderDateTo", "enter")]
+        [Basis("規約：送信を止めたら送信の処理を呼ばない"), Basis("VAL-DATE"), Basis("ERR-VALIDATION"), Basis("DEC-CMN-05"), Basis("DEC-ORD-09")]
+        public async Task 検索_形式違反で止めたら処理中ダイアログは出ない(string field, string via)
+        {
+            string k = data.NewCustomer('K');
+            data.NewOrdersSequence(k, 2, Start2198);
+            await OpenAsync();
+            await SelectAsync("#CustomerID", k);
+            await DateInput.TypePartialAsync(page, field);
+            List<string> posts = DateInput.RecordPosts(page);
+
+            await SearchByAsync(via, field, false);
+
+            bool from = field == "#OrderDateFrom";
+            await Expect(Loc(from ? "#OrderDateFromError" : "#OrderDateToError")).ToHaveTextAsync(MsgFormat);
+            await Expect(Loc(from ? "#OrderDateToError" : "#OrderDateFromError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+            await SubmitGuard.ExpectNoProgressDialogAsync(page);
+            await DateInput.ExpectNoPostAsync(page, posts);
+            Assert.That(await DateInput.IsBadInputAsync(page, field), Is.True, "入力途中のまま");
+        }
+
+        [Test, Basis("規約：送信を止めたら送信の処理を呼ばない"), Basis("VAL-DATE"), Basis("DEC-ORD-09")]
+        public async Task 検索_5桁の年の形式違反で止めたら処理中ダイアログは出ない()
+        {
+            string k = data.NewCustomer('K');
+            data.NewOrdersSequence(k, 2, Start2198);
+            await OpenAsync();
+            await SelectAsync("#CustomerID", k);
+            await Expect(Loc("#OrderDateFrom")).ToBeVisibleAsync();
+            try { await page.FillAsync("#OrderDateFrom", "12345-01-02"); }
+            catch (PlaywrightException)
+            {
+                await page.EvalOnSelectorAsync("#OrderDateFrom",
+                    "e => { e.value = '12345-01-02'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }");
+            }
+            Assert.That(await page.InputValueAsync("#OrderDateFrom"), Is.EqualTo("12345-01-02"), "前提：5 桁の年が値になっている");
+
+            await SearchAsync();
+
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(MsgFormat);
+            await SubmitGuard.ExpectNoProgressDialogAsync(page);
+        }
+
+        [TestCase("fix", "button")]
+        [TestCase("empty", "button")]
+        [TestCase("fix", "enter")]
+        [TestCase("empty", "enter")]
+        [Basis("規約：送信を止めたら送信の処理を呼ばない"), Basis("VAL-DATE"), Basis("ERR-VALIDATION"), Basis("EV-ORD-102"), Basis("DEC-CMN-05")]
+        public async Task 検索_形式違反で止めた後に直して検索すると送信され結果が出る(string how, string via)
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 2, Start2198);
+            await OpenAsync();
+            await SelectAsync("#CustomerID", k);
+            await DateInput.TypePartialAsync(page, "#OrderDateFrom");
+            await SearchAsync();
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(MsgFormat);
+            await SubmitGuard.ExpectNoProgressDialogAsync(page);   // 止めた後の状態（ダイアログとマスクが無い）を、直す操作の前に確かめる
+
+            List<string> posts = DateInput.RecordPosts(page);
+            await FillAsync("#OrderDateFrom", how == "fix" ? "2000-01-01" : "");
+            await SearchByAsync(via, "#OrderDateFrom", false);
+
+            await ExpectListAsync(Range(ids, 2, 1));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 2 件");
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+            Assert.That(posts.Count, Is.EqualTo(1), "検索が送られている（POST：" + string.Join(", ", posts) + "）");
+        }
+
+        [TestCase("button")]
+        [TestCase("enter")]
+        [Basis("規約：送信を止めないときは送信の処理を呼ぶ（二重送信の防止を外さない）"), Basis("EV-ORD-102")]
+        public async Task 検索_正しい入力は送信され処理中ダイアログが出る(string via)
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 2, Start2198);
+            await OpenAsync();
+            await SelectAsync("#CustomerID", k);
+            await FillAsync("#OrderDateFrom", "2000-01-01");
+            await SubmitGuard.HoldPostsAsync(page, SubmitGuard.HoldMs);
+            Task<bool> dialog = await SubmitGuard.WatchProgressDialogAsync(page);
+
+            await SearchByAsync(via, "#OrderDateFrom", true);
+
+            await SubmitGuard.ExpectProgressDialogAsync(dialog);
+            await ExpectListAsync(Range(ids, 2, 1));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 2 件");
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
+        }
+
+        [Test, Basis("規約：送信を止めないときは送信の処理を呼ぶ"), Basis("EV-ORD-104")]
+        public async Task ページ移動_正しい操作は送信され処理中ダイアログが出る()
+        {
+            string k = data.NewCustomer('K');
+            data.NewOrdersSequence(k, 21, Start2198);
+            await OpenAndSearchAsync(k);
+            await Expect(Rows).ToHaveCountAsync(20);
+            await SubmitGuard.HoldPostsAsync(page, SubmitGuard.HoldMs);
+            Task<bool> dialog = await SubmitGuard.WatchProgressDialogAsync(page);
+
+            await Expect(Loc("#btnPageNext")).ToBeEnabledAsync();
+            await page.ClickAsync("#btnPageNext", new PageClickOptions { NoWaitAfter = true });
+
+            await SubmitGuard.ExpectProgressDialogAsync(dialog);
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 2 ページ");
+            await Expect(Rows).ToHaveCountAsync(1);
+        }
+
+        [Test, Basis("規約：送信を止めないときは送信の処理を呼ぶ"), Basis("EV-ORD-105")]
+        public async Task 並べ替え_正しい操作は送信され処理中ダイアログが出る()
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 2, Start2198);
+            await OpenAndSearchAsync(k);
+            await Expect(Rows).ToHaveCountAsync(2);
+            await SubmitGuard.HoldPostsAsync(page, SubmitGuard.HoldMs);
+            Task<bool> dialog = await SubmitGuard.WatchProgressDialogAsync(page);
+
+            await Expect(Loc("#sortOrderID")).ToBeEnabledAsync();
+            await page.ClickAsync("#sortOrderID", new PageClickOptions { NoWaitAfter = true });
+
+            await SubmitGuard.ExpectProgressDialogAsync(dialog);
+            await Expect(Loc("#orderList th:has(#sortOrderID)")).ToHaveAttributeAsync("aria-sort", "ascending");
+            await ExpectListAsync(new List<int> { ids[0], ids[1] });
+        }
+
         // ================================================================ ページ番号の入力（DEC-CMN-08）
 
         private async Task EnterPageNoAsync(string text)
