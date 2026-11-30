@@ -22,8 +22,6 @@ namespace WebForms_Sample.E2ETests
         /// <summary>E2E の受注日は 2198 年（B層のテストは 2199 年）</summary>
         private static readonly DateTime Start2198 = new DateTime(2198, 1, 1);
 
-        private static readonly Regex Danger = new Regex(@"\btext-danger\b");
-        private static readonly Regex Info = new Regex(@"\btext-info\b");
         private static readonly Regex RowDanger = new Regex(@"\btable-danger\b");
         private static readonly Regex Empty = new Regex(@"^\s*$");
 
@@ -319,7 +317,7 @@ namespace WebForms_Sample.E2ETests
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 1 件");
         }
 
-        [Test, Basis("EV-ORD-101"), Basis("EV-ORD-102"), Basis("DEC-ORD-02")]
+        [Test, Basis("EV-ORD-101"), Basis("EV-ORD-102"), Basis("DEC-ORD-02"), Basis("規約：同時に当たるメッセージ")]
         public async Task 検索_0件の知らせ_エラーにしない()
         {
             string k = data.NewCustomer('K');   // 受注の無い顧客
@@ -327,9 +325,7 @@ namespace WebForms_Sample.E2ETests
             await OpenAndSearchAsync(k);
 
             await Expect(Rows).ToHaveCountAsync(0);
-            await Expect(Loc("#messageArea")).ToHaveTextAsync(MsgNone);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Info);
-            await Expect(Loc("#messageArea")).Not.ToHaveClassAsync(Danger);
+            await MessageRows.ExpectRowsAsync(Loc("#messageArea"), MessageRows.InfoRow(MsgNone));
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 0 件");
             await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 1 ページ");
             await ExpectPagerAsync(false, false, false, false);
@@ -370,7 +366,7 @@ namespace WebForms_Sample.E2ETests
             await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
         }
 
-        [Test, Basis("VAL-DATE"), Basis("EV-ORD-102"), Basis("DEC-CMN-04")]
+        [Test, Basis("VAL-DATE"), Basis("EV-ORD-102"), Basis("DEC-CMN-04"), Basis("規約：同時に当たるメッセージ")]
         public async Task 検索_開始が終了より後は共通メッセージ領域()
         {
             await OpenAsync();
@@ -378,13 +374,82 @@ namespace WebForms_Sample.E2ETests
             await FillAsync("#OrderDateTo", "2198/03/10");
             await SearchAsync();
 
-            await Expect(Loc("#messageArea")).ToHaveTextAsync(MsgRelation);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Danger);
-            await Expect(Loc("#messageArea")).Not.ToHaveClassAsync(Info);
+            await MessageRows.ExpectRowsAsync(Loc("#messageArea"), MessageRows.ErrorRow(MsgRelation));
             await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
             await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
             await Expect(Loc("#OrderDateFrom")).ToHaveValueAsync("2198/03/11");
             await Expect(Loc("#OrderDateTo")).ToHaveValueAsync("2198/03/10");
+        }
+
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("DEC-CMN-10"), Basis("DEC-CMN-04"), Basis("EV-ORD-101"), Basis("EV-ORD-102"), Basis("DEC-ORD-03")]
+        public async Task 検索_検証エラーと0件の知らせが両方出る()
+        {
+            string k = data.NewCustomer('K');   // 受注の無い顧客
+            string l = data.NewCustomer('L');   // 受注が 1 件ある顧客
+            data.NewOrdersSequence(l, 1, Start2198);
+            ILocator area = Loc("#messageArea");
+
+            // (1) K で検索（0 件）
+            await OpenAndSearchAsync(k);
+            await MessageRows.ExpectRowsAsync(area, MessageRows.InfoRow(MsgNone));
+
+            // (2) 開始 > 終了：エラーが先、続いて 0 件の知らせ（直前の一覧は 0 件のまま）
+            await FillAsync("#OrderDateFrom", "2198/03/11");
+            await FillAsync("#OrderDateTo", "2198/03/10");
+            await SearchAsync();
+            await MessageRows.ExpectRowsAsync(area, MessageRows.ErrorRow(MsgRelation), MessageRows.InfoRow(MsgNone));
+            await Expect(Rows).ToHaveCountAsync(0);
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 0 件");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 1 ページ");
+            await ExpectPagerAsync(false, false, false, false);
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(Loc("#OrderDateFrom")).ToHaveValueAsync("2198/03/11");
+            await Expect(Loc("#OrderDateTo")).ToHaveValueAsync("2198/03/10");
+
+            // (3) 日付を空にして検索：0 件の知らせだけ（エラーの行は残らない）
+            await FillAsync("#OrderDateFrom", "");
+            await FillAsync("#OrderDateTo", "");
+            await SearchAsync();
+            await MessageRows.ExpectRowsAsync(area, MessageRows.InfoRow(MsgNone));
+
+            // (4) もう一度 (2) の状態（エラーと情報の 2 行）にしてから、日付を空にして L に替えて検索：一覧が 0 件でなくなるので、行はすべて消える
+            await FillAsync("#OrderDateFrom", "2198/03/11");
+            await FillAsync("#OrderDateTo", "2198/03/10");
+            await SearchAsync();
+            await MessageRows.ExpectRowsAsync(area, MessageRows.ErrorRow(MsgRelation), MessageRows.InfoRow(MsgNone));
+            await FillAsync("#OrderDateFrom", "");
+            await FillAsync("#OrderDateTo", "");
+            await SelectAsync("#CustomerID", l);
+            await SearchAsync();
+            await MessageRows.ExpectNoRowsAsync(area);
+            await Expect(Rows).ToHaveCountAsync(1);
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 1 件");
+        }
+
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("DEC-CMN-11"), Basis("DEC-CMN-05"), Basis("DEC-ORD-09"), Basis("EV-ORD-101"), Basis("DEC-ORD-03")]
+        public async Task 検索_項目の違反と0件の知らせが両方出る()
+        {
+            string k = data.NewCustomer('K');   // 受注の無い顧客
+            ILocator area = Loc("#messageArea");
+
+            // (1) K で検索（0 件）
+            await OpenAndSearchAsync(k);
+            await MessageRows.ExpectRowsAsync(area, MessageRows.InfoRow(MsgNone));
+
+            // (2) 開始に abc：違反は項目の直下だけ。共通メッセージ領域は 0 件の知らせだけ（エラーの行は無い）
+            await FillAsync("#OrderDateFrom", "abc");
+            await SearchAsync();
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(MsgFormat);   // 画面が更新されるのを待つ
+            await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
+            await MessageRows.ExpectRowsAsync(area, MessageRows.InfoRow(MsgNone));
+            await Expect(Rows).ToHaveCountAsync(0);
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 0 件");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 1 ページ");
+            await ExpectPagerAsync(false, false, false, false);
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(Loc("#OrderDateFrom")).ToHaveValueAsync("abc");
         }
 
         /// <summary>違反を入れて検索し、違反の表示が出るまで待つ（画面が更新される前に確かめないため）</summary>
@@ -432,6 +497,73 @@ namespace WebForms_Sample.E2ETests
                 await Expect(Loc("#OrderDateFrom")).ToHaveValueAsync("2198/03/11");
                 await Expect(Loc("#OrderDateTo")).ToHaveValueAsync("2198/03/10");
             }
+        }
+
+        // ================================================================ 二重送信の防止（規約「WebForms」：FxDoubleTransmissionCheck が on で、基底クラスが return Fx_OnSubmit(); を付ける）
+
+        [TestCase("検索ボタン")]
+        [TestCase("次へ")]
+        [Basis("規約：WebForms 二重送信の防止"), Basis("EV-ORD-102"), Basis("EV-ORD-104")]
+        public async Task 送信_送信中の2回目の送信は止める(string target)
+        {
+            string k = data.NewCustomer('K');
+            bool next = target == "次へ";
+            data.NewOrdersSequence(k, next ? 21 : 2, Start2198);
+
+            await OpenAsync();
+            await SelectAsync("#CustomerID", k);
+            string button = next ? "#btnPageNext" : "#btnMain1";
+            if (next)
+            {
+                await SearchAsync();
+                await Expect(Rows).ToHaveCountAsync(20);
+                await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 2 ページ");
+            }
+
+            SubmitGuard.PostCounter posts = await SubmitGuard.HoldAndCountPostsAsync(page, SubmitGuard.HoldMs);
+            await Expect(Loc(button)).ToBeEnabledAsync();
+            await Loc(button).EvaluateAsync("e => e.scrollIntoView({ block: 'center' })");   // 画面の外・端の位置は、画面の下端の要素（段落）に隠れてマウスで押せない
+            LocatorBoundingBoxResult box = await Loc(button).BoundingBoxAsync();
+            await page.ClickAsync(button, new PageClickOptions { NoWaitAfter = true });
+            // 1 回目の POST が出た（応答は止めてある）後で、応答を待たずに 2 回目を押す。
+            // 出る前に押すと、ブラウザが予定中の送信を置き換えるだけで、2 回目の送信にならない。
+            // Playwright の ClickAsync・EvaluateAsync は、進行中の画面の移動の完了を待つ（応答が届いた後の新しい画面を押してしまう）ので、
+            // 押す前に画面の中へ出して取っておいたボタンの位置を、マウスで押す（入力の操作は移動を待たない。画面の外の位置は押せないので、先に画面の中へスクロールする）
+            DateTime deadline = DateTime.Now.AddSeconds(3);
+            while (posts.Count < 1 && DateTime.Now < deadline) await Task.Delay(50);   // 1 回目の POST が出るまでの待ち合わせ（固定の待ちではない）
+            Assert.That(posts.Count, Is.EqualTo(1), "1 回目の送信の POST が出ていない");
+            await page.Mouse.ClickAsync(box.X + box.Width / 2, box.Y + box.Height / 2);
+
+            LocatorAssertionsToHaveCountOptions slow = new LocatorAssertionsToHaveCountOptions { Timeout = 10000 };
+            if (next)
+            {
+                await Expect(Rows).ToHaveCountAsync(1, slow);
+                await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 2 ページ");
+            }
+            else
+            {
+                await Expect(Rows).ToHaveCountAsync(2, slow);
+                await Expect(Loc("#totalCount")).ToHaveTextAsync("全 2 件");
+            }
+            Assert.That(posts.Count, Is.EqualTo(1), "2 回目の送信が止められていない（POST の件数）");
+        }
+
+        [Test, Basis("規約：WebForms 二重送信の防止"), Basis("EV-ORD-102")]
+        public async Task 検索_送信すると処理中ダイアログが出る()
+        {
+            string k = data.NewCustomer('K');
+            data.NewOrdersSequence(k, 2, Start2198);
+
+            await OpenAsync();
+            await SelectAsync("#CustomerID", k);
+            await SubmitGuard.HoldPostsAsync(page, SubmitGuard.HoldMs);
+            Task<bool> watch = await SubmitGuard.WatchProgressDialogAsync(page);
+            await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+            await page.ClickAsync("#btnMain1", new PageClickOptions { NoWaitAfter = true });
+
+            await SubmitGuard.ExpectProgressDialogAsync(watch);
+            await Expect(Rows).ToHaveCountAsync(2, new LocatorAssertionsToHaveCountOptions { Timeout = 10000 });
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 2 件");
         }
 
         // ================================================================ ページ切替（EV-ORD-104）
