@@ -20,6 +20,10 @@
 - また、Web画面については、ヘッダ、左メニュー、コンテンツ構成になっているので、このボタンはコンテンツのフッタ部に出るようにする。
 - Web画面の日付の入力項目は `<input type="date">` を使う（WebForms は `TextBox` の `TextMode="Date"`）。
   - 入力途中の値（年だけ入れた等。`validity.badInput`）はブラウザが空として送るので、画面のscriptで送信を止め、形式の違反として項目の直下に出す（未入力として扱わない）。
+- 共通メッセージ領域には、同時に当たるメッセージをすべて出す（1 つに絞らない）。
+  - 1 件を 1 行にし、エラー → 警告 → 情報の順に並べる。同じ種類の中は、出た順に並べる。同じ文言は重ねて出さない。
+  - 種類は行ごとに区別する（Web画面は行ごとの class。各フレームワークの節）。
+  - 画面のscriptが入力に応じて出し入れする警告（在庫超過など）は、その警告の行だけを足し引きする。サーバが出したメッセージ（エラー・情報）の行は消さない。
 
 ## WebForms
 - フッタのボタン実装は、
@@ -31,7 +35,7 @@
   - 確認ダイアログ：ShowYesNoMessageDialog
   - 子画面表示：ShowModalScreen
 
-- 共通メッセージ領域のメッセージは、種類を class で区別する：エラーは `text-danger`、情報は `text-info`。
+- 共通メッセージ領域のメッセージは、種類を class で区別する：エラーは `text-danger`、警告は `text-warning`、情報は `text-info`。
 - 一覧表示は `GridView`（`DataSource` にバインド）を使用する。
 
 ## MVC
@@ -42,7 +46,7 @@
     送信させたい submit ボタンには `form="<フォームID>"` を付けてフォームへ明示的に紐付ける（付けないと押しても無反応）。
 
 - ダイアログ表示には、基本的にJavaScript機能を使用する（OK、Yes/No）。
-- 共通メッセージ領域のメッセージは、種類を class で区別する：エラーは `text-danger`、情報は `text-info`。
+- 共通メッセージ領域のメッセージは、種類を class で区別する：エラーは `text-danger`、警告は `text-warning`、情報は `text-info`。
 - 一覧表示は tableタグを自前で生成し、trタグをループで実装する。
 
 ## WindowsForms（2CSClientWin_sample / WSClientWin_sample）
