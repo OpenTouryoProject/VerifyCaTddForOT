@@ -21,7 +21,7 @@ namespace WebForms_Sample.Aspx.OrdTf
         /// 自動生成されたフィールド。
         /// 変更するには、フィールドの宣言をデザイナー ファイルから分離コード ファイルに移動します。
         /// </remarks>
-        protected global::System.Web.UI.WebControls.Label messageArea;
+        protected global::System.Web.UI.HtmlControls.HtmlGenericControl messageArea;
 
         /// <summary>
         /// CustomerID コントロール。

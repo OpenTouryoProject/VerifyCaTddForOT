@@ -9,10 +9,10 @@
      接頭辞（btn・ddl・txt・gvw など）で始まる id は、フレームワークがイベントを自動結線する。
      入力欄・一覧には接頭辞を付けない（変更・行のイベントは使わない）。ページ移動の 4 つのボタンだけ btn を付ける。 --%>
 <asp:Content ID="ContentPlaceHolder_A" ContentPlaceHolderID="ContentPlaceHolder_A" Runat="Server">
-    <%-- 共通メッセージ領域（エラーは text-danger、情報は text-info） --%>
-    <div>
-        <asp:Label ID="messageArea" ClientIDMode="Static" runat="server" Text=""></asp:Label>
-    </div>
+    <%-- 共通メッセージ領域：同時に当たるメッセージをすべて出す。1 件 1 行、種類は行ごとの class
+         （エラー text-danger・情報 text-info）。並びはエラー → 情報。領域自身は class を持たない。
+         行はコードビハインドが InnerHtml に出す（RenderMessages） --%>
+    <div id="messageArea" ClientIDMode="Static" runat="server"></div>
 
     <%-- 検索条件（SC-ORD-01-I01〜I05） --%>
     <div class="row">

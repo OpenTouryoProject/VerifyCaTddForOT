@@ -13,6 +13,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/14  実装役            新規作成
+//*  2026/12/01  実装役            共通メッセージ領域を 1 件 1 行にし、検証エラーと 0 件の知らせを両方出す（OrdTfMessagesCase13）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -21,6 +22,7 @@ using WSServer_sample.Business;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Web;
 using System.Web.UI.WebControls;
 
 using Touryo.Infrastructure.Business.Presentation;
@@ -260,16 +262,40 @@ namespace WebForms_Sample.Aspx.OrdTf
             this.PTotalPages = rv.TotalPages;
         }
 
+        /// <summary>共通メッセージ領域のエラー（今回の要求で出すもの。1 件 1 行。同じ文言は重ねない）</summary>
+        private readonly List<string> errorMessages = new List<string>();
+
+        /// <summary>共通メッセージ領域の情報（同上）</summary>
+        private readonly List<string> infoMessages = new List<string>();
+
         /// <summary>共通メッセージ領域・項目単位のエラーを空にする（今回の操作の知らせだけを出す）</summary>
         private void ClearMessages()
         {
-            this.messageArea.Text = "";
-            this.messageArea.CssClass = "";
+            this.errorMessages.Clear();
+            this.infoMessages.Clear();
+            this.RenderMessages();
             this.OrderDateFromError.Text = "";
             this.OrderDateToError.Text = "";
         }
 
-        /// <summary>一覧・総件数・ページ情報・ページ移動の活性を表示する。0 件なら知らせ（情報）を出す</summary>
+        /// <summary>共通メッセージ領域に出すメッセージを足す（同じ文言は足さない）。並びはエラー → 情報</summary>
+        private void AddMessage(bool isError, string text)
+        {
+            List<string> list = isError ? this.errorMessages : this.infoMessages;
+            if (!list.Contains(text)) list.Add(text);
+            this.RenderMessages();
+        }
+
+        /// <summary>共通メッセージ領域を描く：1 件 1 行（div）、種類は行ごとの class。領域自身は class を持たない</summary>
+        private void RenderMessages()
+        {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            foreach (string m in this.errorMessages) sb.Append("<div class=\"text-danger\">").Append(HttpUtility.HtmlEncode(m)).Append("</div>");
+            foreach (string m in this.infoMessages) sb.Append("<div class=\"text-info\">").Append(HttpUtility.HtmlEncode(m)).Append("</div>");
+            this.messageArea.InnerHtml = sb.ToString();
+        }
+
+        /// <summary>一覧・総件数・ページ情報・ページ移動の活性を表示する。0 件なら知らせ（情報）を足す</summary>
         private void ShowList(OrdTfReturnValue rv)
         {
             CultureInfo inv = CultureInfo.InvariantCulture;
@@ -312,10 +338,10 @@ namespace WebForms_Sample.Aspx.OrdTf
             this.btnPageNext.Enabled = hasNext;
             this.btnPageLast.Enabled = hasNext;
 
-            if (!rv.ErrorFlag && rv.TotalCount == 0 && string.IsNullOrEmpty(this.messageArea.Text))
+            // 検証エラーのときも、直前の一覧が 0 件なら残す（DEC-CMN-10・DEC-CMN-11。同時に当たるメッセージをすべて出す）
+            if (!rv.ErrorFlag && rv.TotalCount == 0)
             {
-                this.messageArea.Text = MsgNone;
-                this.messageArea.CssClass = "text-info";
+                this.AddMessage(false, MsgNone);
             }
         }
 
@@ -329,8 +355,7 @@ namespace WebForms_Sample.Aspx.OrdTf
             }
             else
             {
-                this.messageArea.Text = rv.ErrorMessage;
-                this.messageArea.CssClass = "text-danger";
+                this.AddMessage(true, rv.ErrorMessage);
             }
         }
 
