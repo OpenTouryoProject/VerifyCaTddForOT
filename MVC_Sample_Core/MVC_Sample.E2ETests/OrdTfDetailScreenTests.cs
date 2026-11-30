@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.Playwright;
 using NUnit.Framework;
 using static Microsoft.Playwright.Assertions;
+using static MVC_Sample.E2ETests.MessageRows;
 
 namespace MVC_Sample.E2ETests
 {
@@ -318,7 +319,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#total")).ToHaveTextAsync("0.00");
         }
 
-        [Test, Basis("EV-ORD-201"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-2"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28")]
+        [Test, Basis("EV-ORD-201"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-2"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28"), Basis("規約：同時に当たるメッセージ")]
         public async Task 詳細_存在しない受注は一覧へ戻りエラーを表示する()
         {
             string k = data.NewCustomer('K');
@@ -335,9 +336,7 @@ namespace MVC_Sample.E2ETests
 
             await Expect(Loc("#orderList")).ToBeVisibleAsync();
             await Expect(Loc("#orderId")).ToHaveCountAsync(0);
-            await Expect(Loc("#messageArea")).ToHaveTextAsync(MsgNotFound);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Danger);
-            await Expect(Loc("#messageArea")).Not.ToHaveClassAsync(Info);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
             // 保持された一覧状態で戻る（DEC-ORD-28）
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
             await ExpectPageAsync("2 / 2 ページ", "全 24 件");
@@ -525,7 +524,7 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.CountDetails(o), Is.EqualTo(1));
         }
 
-        [Test, Basis("EV-ORD-203"), Basis("EV-ORD-206"), Basis("共通仕様 4 節（削除の確認・メッセージの区別）"), Basis("DEC-ORD-22")]
+        [Test, Basis("EV-ORD-203"), Basis("EV-ORD-206"), Basis("共通仕様 4 節（削除の確認・メッセージの区別）"), Basis("DEC-ORD-22"), Basis("規約：同時に当たるメッセージ")]
         public async Task 削除_承認すると削除して保持された一覧状態で一覧へ戻る()
         {
             string k = data.NewCustomer('K');
@@ -544,9 +543,7 @@ namespace MVC_Sample.E2ETests
 
             await Expect(Loc("#orderList")).ToBeVisibleAsync();
             Assert.That(dialogs, Is.EqualTo(new List<string> { "受注 ID " + target + " を削除します。よろしいですか？" }));
-            await Expect(Loc("#messageArea")).ToHaveTextAsync("受注 ID " + target + " を削除しました。");
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Info);
-            await Expect(Loc("#messageArea")).Not.ToHaveClassAsync(Danger);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + target + " を削除しました。"));
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
             await ExpectPageAsync("2 / 3 ページ", "全 44 件");
             await ExpectListAsync(Range(ids, 24, 5));
@@ -554,7 +551,7 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.CountDetails(target), Is.EqualTo(0));
         }
 
-        [Test, Basis("EV-ORD-203"), Basis("DEC-ORD-06"), Basis("DEC-ORD-02"), Basis("DEC-ORD-23")]
+        [Test, Basis("EV-ORD-203"), Basis("DEC-ORD-06"), Basis("DEC-ORD-02"), Basis("DEC-ORD-23"), Basis("規約：同時に当たるメッセージ")]
         public async Task 削除_最後のページの最後の1件を消すと最終ページを表示する()
         {
             string k = data.NewCustomer('K');
@@ -571,11 +568,10 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#orderList")).ToBeVisibleAsync();
             await ExpectPageAsync("2 / 2 ページ", "全 40 件");
             await ExpectListAsync(Range(ids, 21, 2));
-            await Expect(Loc("#messageArea")).ToHaveTextAsync("受注 ID " + ids[0] + " を削除しました。");
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Info);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + ids[0] + " を削除しました。"));
         }
 
-        [Test, Basis("EV-ORD-203"), Basis("ERR-CONFLICT"), Basis("共通仕様 9.1 節"), Basis("EV-ORD-201")]
+        [Test, Basis("EV-ORD-203"), Basis("ERR-CONFLICT"), Basis("共通仕様 9.1 節"), Basis("EV-ORD-201"), Basis("規約：同時に当たるメッセージ")]
         public async Task 削除_他の利用者が更新していたらERR_CONFLICTで最新を再表示する()
         {
             int p = data.NewProduct();
@@ -588,9 +584,7 @@ namespace MVC_Sample.E2ETests
             await ClickAsync("#btnMain1");
 
             // 1 回目：競合。詳細のまま、最新（送料 99.00）を再表示する
-            await Expect(Loc("#messageArea")).ToHaveTextAsync(MsgConflict);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Danger);
-            await Expect(Loc("#messageArea")).Not.ToHaveClassAsync(Info);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgConflict));
             await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
             await Expect(Loc("#freight")).ToHaveTextAsync("99.00");
             Assert.That(TestData.CountOrders(o), Is.EqualTo(1));
@@ -599,12 +593,11 @@ namespace MVC_Sample.E2ETests
             // 2 回目：保持する RowVersion も更新されているので削除できる
             await ClickAsync("#btnMain1");
             await Expect(Loc("#orderList")).ToBeVisibleAsync();
-            await Expect(Loc("#messageArea")).ToHaveTextAsync("受注 ID " + o + " を削除しました。");
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Info);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + o + " を削除しました。"));
             Assert.That(TestData.CountOrders(o), Is.EqualTo(0));
         }
 
-        [Test, Basis("EV-ORD-203"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-2"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28")]
+        [Test, Basis("EV-ORD-203"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-2"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28"), Basis("規約：同時に当たるメッセージ")]
         public async Task 削除_既に消されていたらERR_NOTFOUNDで一覧へ戻る()
         {
             string k = data.NewCustomer('K');
@@ -620,9 +613,7 @@ namespace MVC_Sample.E2ETests
 
             await Expect(Loc("#orderList")).ToBeVisibleAsync();
             await Expect(Loc("#orderId")).ToHaveCountAsync(0);
-            await Expect(Loc("#messageArea")).ToHaveTextAsync(MsgNotFound);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Danger);
-            await Expect(Loc("#messageArea")).Not.ToHaveClassAsync(Info);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
             // 保持された一覧状態で戻る（DEC-ORD-28）
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
             await ExpectPageAsync("2 / 2 ページ", "全 24 件");
@@ -634,7 +625,7 @@ namespace MVC_Sample.E2ETests
 
         private static readonly Regex Warning = new Regex(@"\btext-warning\b");
 
-        [Test, Basis("EV-ORD-203"), Basis("ERR-BIZ"), Basis("DEC-ORD-78"), Basis("DEC-ORD-81")]
+        [Test, Basis("EV-ORD-203"), Basis("ERR-BIZ"), Basis("DEC-ORD-78"), Basis("DEC-ORD-81"), Basis("規約：同時に当たるメッセージ")]
         public async Task 削除_表示の後に出荷されていたらERR_BIZで詳細に留まる()
         {
             int p = data.NewProduct();
@@ -647,9 +638,7 @@ namespace MVC_Sample.E2ETests
             await ClickAsync("#btnMain1");   // 確認ダイアログは承認する
 
             // 詳細のまま。出荷済の受注は削除できない
-            await Expect(Loc("#messageArea")).ToHaveTextAsync("出荷済の受注は削除できません。");
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Danger);
-            await Expect(Loc("#messageArea")).Not.ToHaveClassAsync(Info);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow("出荷済の受注は削除できません。"));
             await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
             await Expect(Loc("#detailList")).ToBeVisibleAsync();
             Assert.That(TestData.CountOrders(o), Is.EqualTo(1));
@@ -661,7 +650,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#btnEdit")).ToBeDisabledAsync();
         }
 
-        [Test, Basis("EV-ORD-201"), Basis("DEC-ORD-24"), Basis("DEC-ORD-73"), Basis("DEC-ORD-75")]
+        [Test, Basis("EV-ORD-201"), Basis("DEC-ORD-24"), Basis("DEC-ORD-73"), Basis("DEC-ORD-75"), Basis("規約：同時に当たるメッセージ")]
         public async Task 詳細_商品マスタに無い明細は付記して小計に含め警告を出す()
         {
             int za = data.NewProduct(mark: 'Z', unitsInStock: 5);
@@ -686,10 +675,96 @@ namespace MVC_Sample.E2ETests
             await Expect(DetailCell(2, 5)).ToHaveTextAsync(Empty);
             await Expect(Loc("#subtotal")).ToHaveTextAsync("180.00");
             await Expect(Loc("#total")).ToHaveTextAsync("185.00");
-            await Expect(Loc("#messageArea")).ToHaveTextAsync("商品マスタに無い商品の明細があります。");
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Warning);
-            await Expect(Loc("#messageArea")).Not.ToHaveClassAsync(Danger);
-            await Expect(Loc("#messageArea")).Not.ToHaveClassAsync(Info);
+            await ExpectRowsAsync(Loc("#messageArea"), WarningRow("商品マスタに無い商品の明細があります。"));
+        }
+
+        // ================================================================ 受注管理のメッセージの重なり（OrdTfMessages）
+        // 仕様：docs/spec/test3-testfirst-OrdTfMessages-mvc-core-tests.md（NorthwindDbSampleSpec@3c81084）の 3.1・3.2。
+
+        private const string MsgNone = "該当するデータがありません。";
+        private const string MsgMissing = "商品マスタに無い商品の明細があります。";
+
+        /// <summary>存在する商品 A の明細と、消した商品 Z の明細（商品マスタに無い）のある受注を作る</summary>
+        private int NewOrderWithMissing()
+        {
+            int pa = data.NewProduct(mark: 'A', unitsInStock: 7);
+            int z = data.NewProduct(mark: 'Z', unitsInStock: 5);
+            int o = data.NewOrder(orderDate: new DateTime(2198, 3, 1), requiredDate: new DateTime(2198, 4, 1), freight: 5.00m);
+            data.NewDetail(o, pa, 10.00m, 2, 0f);
+            data.NewDetail(o, z, 100.00m, 1, 0f);
+            data.DeleteProduct(z);
+            return o;
+        }
+
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("DEC-ORD-22"), Basis("EV-ORD-203"), Basis("EV-ORD-101"), Basis("DEC-ORD-17")]
+        public async Task 削除_削除の完了と0件の知らせが両方出る()
+        {
+            string k = data.NewCustomer('K');   // 受注が 1 件だけの顧客
+            int p = data.NewProduct();
+            int o = data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 1), freight: 5.00m);
+            data.NewDetail(o, p, 10.00m, 1, 0f);
+
+            await OpenAndSearchAsync(k);
+            await ExpectPageAsync("1 / 1 ページ", "全 1 件");
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await ClickAsync("#btnMain1");   // 削除（確認は承認）
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + o + " を削除しました。"), InfoRow(MsgNone));
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await ExpectPageAsync("1 / 1 ページ", "全 0 件");
+            Assert.That(TestData.CountOrders(o), Is.EqualTo(0));
+        }
+
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("DEC-ORD-28"), Basis("EV-ORD-201"), Basis("ERR-NOTFOUND"), Basis("EV-ORD-101"), Basis("DEC-ORD-17")]
+        public async Task 詳細_ERR_NOTFOUNDと0件の知らせが両方出る()
+        {
+            string k = data.NewCustomer('K');   // 受注の無い顧客
+            int x = data.NewOrder(orderDate: new DateTime(2198, 3, 1));
+            TestData.DeleteOrder(x);   // 存在しない受注 ID
+
+            await OpenAndSearchAsync(k);
+            await ExpectPageAsync("1 / 1 ページ", "全 0 件");
+            await OpenDetailAsync(x);
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound), InfoRow(MsgNone));
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+        }
+
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("DEC-ORD-78"), Basis("DEC-ORD-81"), Basis("DEC-ORD-73"), Basis("ERR-BIZ")]
+        public async Task 削除_出荷済のERR_BIZと商品マスタに無い明細の警告が両方出る()
+        {
+            int o = NewOrderWithMissing();
+
+            await OpenDetailAsync(o);
+            await ExpectRowsAsync(Loc("#messageArea"), WarningRow(MsgMissing));
+            await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+            TestData.SetShippedDate(o, new DateTime(2198, 3, 10));   // RowVersion は変えない
+            await ClickAsync("#btnMain1");   // 削除（確認は承認）
+
+            // 詳細のまま最新（出荷済・削除と編集が非活性）。エラーが先、続いて警告
+            await Expect(Loc("#shippedDate")).ToHaveTextAsync("2198/03/10");
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow("出荷済の受注は削除できません。"), WarningRow(MsgMissing));
+            await Expect(Loc("#btnMain1")).ToBeDisabledAsync();
+            await Expect(Loc("#btnEdit")).ToBeDisabledAsync();
+            Assert.That(TestData.CountOrders(o), Is.EqualTo(1));
+        }
+
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("ERR-CONFLICT"), Basis("EV-ORD-203"), Basis("DEC-ORD-73")]
+        public async Task 削除_ERR_CONFLICTと商品マスタに無い明細の警告が両方出る()
+        {
+            int o = NewOrderWithMissing();
+
+            await OpenDetailAsync(o);
+            await Expect(Loc("#freight")).ToHaveTextAsync("5.00");
+            TestData.BumpOrder(o, 99.00m);
+            await ClickAsync("#btnMain1");
+
+            await Expect(Loc("#freight")).ToHaveTextAsync("99.00");
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgConflict), WarningRow(MsgMissing));
+            Assert.That(TestData.CountOrders(o), Is.EqualTo(1));
         }
     }
 }

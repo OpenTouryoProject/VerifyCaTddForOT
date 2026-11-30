@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.Playwright;
 using NUnit.Framework;
 using static Microsoft.Playwright.Assertions;
+using static MVC_Sample.E2ETests.MessageRows;
 
 namespace MVC_Sample.E2ETests
 {
@@ -310,7 +311,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 1 件");
         }
 
-        [Test, Basis("EV-ORD-101"), Basis("EV-ORD-102"), Basis("DEC-ORD-02")]
+        [Test, Basis("EV-ORD-101"), Basis("EV-ORD-102"), Basis("DEC-ORD-02"), Basis("規約：同時に当たるメッセージ")]
         public async Task 検索_0件の知らせ_エラーにしない()
         {
             string k = data.NewCustomer('K');   // 受注の無い顧客
@@ -318,12 +319,32 @@ namespace MVC_Sample.E2ETests
             await OpenAndSearchAsync(k);
 
             await Expect(Rows).ToHaveCountAsync(0);
-            await Expect(Loc("#messageArea")).ToHaveTextAsync(MsgNone);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Info);
-            await Expect(Loc("#messageArea")).Not.ToHaveClassAsync(Danger);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 0 件");
             await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 1 ページ");
             await ExpectPagerAsync(false, false, false, false);
+        }
+
+        // ================================================================ 受注管理のメッセージの重なり（OrdTfMessages）
+        // 仕様：docs/spec/test3-testfirst-OrdTfMessages-mvc-core-tests.md（NorthwindDbSampleSpec@3c81084）の 3.4。
+
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("DEC-CMN-10"), Basis("DEC-CMN-04"), Basis("EV-ORD-101"), Basis("DEC-ORD-03"), Basis("DEC-ORD-17")]
+        public async Task 検索_検証エラーと0件の知らせが両方出る()
+        {
+            string k = data.NewCustomer('K');   // 受注の無い顧客（読むだけ）
+
+            await OpenAndSearchAsync(k);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
+            await FillAsync("#OrderDateFrom", "2198-03-11");
+            await FillAsync("#OrderDateTo", "2198-03-10");
+            await SearchAsync();
+
+            // 関連チェックのエラーが先、続いて 0 件の情報（一覧は直前のまま 0 件）
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgRelation), InfoRow(MsgNone));
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(Rows).ToHaveCountAsync(0);
         }
 
         // ================================================================ 検索：検証（VAL-DATE・ERR-VALIDATION）
@@ -361,7 +382,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
         }
 
-        [Test, Basis("VAL-DATE"), Basis("EV-ORD-102"), Basis("DEC-CMN-04")]
+        [Test, Basis("VAL-DATE"), Basis("EV-ORD-102"), Basis("DEC-CMN-04"), Basis("規約：同時に当たるメッセージ")]
         public async Task 検索_開始が終了より後は共通メッセージ領域()
         {
             await OpenAsync();
@@ -369,9 +390,7 @@ namespace MVC_Sample.E2ETests
             await FillAsync("#OrderDateTo", "2198-03-10");
             await SearchAsync();
 
-            await Expect(Loc("#messageArea")).ToHaveTextAsync(MsgRelation);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Danger);
-            await Expect(Loc("#messageArea")).Not.ToHaveClassAsync(Info);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgRelation));
             await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
             await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
             await Expect(Loc("#OrderDateFrom")).ToHaveValueAsync("2198-03-11");
@@ -861,7 +880,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
         }
 
-        [Test, Basis("DEC-ORD-17"), Basis("EV-ORD-101"), Basis("EV-ORD-102"), Basis("DEC-ORD-02"), Basis("EV-ORD-105")]
+        [Test, Basis("DEC-ORD-17"), Basis("EV-ORD-101"), Basis("EV-ORD-102"), Basis("DEC-ORD-02"), Basis("EV-ORD-105"), Basis("規約：同時に当たるメッセージ")]
         public async Task 並べ替え_0件でも該当なしのメッセージを出す()
         {
             string k = data.NewCustomer('K');   // 受注の無い顧客
@@ -870,9 +889,7 @@ namespace MVC_Sample.E2ETests
             await SortAsync("OrderDate");
             await SettleAsync();
 
-            await Expect(Loc("#messageArea")).ToHaveTextAsync(MsgNone);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Info);
-            await Expect(Loc("#messageArea")).Not.ToHaveClassAsync(Danger);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
             await Expect(Rows).ToHaveCountAsync(0);
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 0 件");
             await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 1 ページ");

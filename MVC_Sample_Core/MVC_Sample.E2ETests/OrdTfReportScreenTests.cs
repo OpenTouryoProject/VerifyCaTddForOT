@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Playwright;
 using NUnit.Framework;
 using static Microsoft.Playwright.Assertions;
+using static MVC_Sample.E2ETests.MessageRows;
 
 namespace MVC_Sample.E2ETests
 {
@@ -264,7 +265,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#total")).ToHaveTextAsync("0.00");
         }
 
-        [Test, Basis("EV-ORD-501"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-4")]
+        [Test, Basis("EV-ORD-501"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-4"), Basis("規約：同時に当たるメッセージ")]
         public async Task 帳票_存在しない受注は一覧へ戻りエラーを表示する()
         {
             int o = data.NewOrder(orderDate: new DateTime(2198, 3, 5));
@@ -274,12 +275,10 @@ namespace MVC_Sample.E2ETests
 
             await Expect(Loc("#orderList")).ToBeVisibleAsync();
             await Expect(Loc("#reportTitle")).ToHaveCountAsync(0);
-            await Expect(Loc("#messageArea")).ToHaveTextAsync(MsgNotFound);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Danger);
-            await Expect(Loc("#messageArea")).Not.ToHaveClassAsync(Info);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
         }
 
-        [Test, Basis("EV-ORD-501"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-2"), Basis("画面遷移 F-4"), Basis("DEC-ORD-70")]
+        [Test, Basis("EV-ORD-501"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-2"), Basis("画面遷移 F-4"), Basis("DEC-ORD-70"), Basis("規約：同時に当たるメッセージ")]
         public async Task 帳票_存在しない受注で保持された一覧状態で一覧へ戻る()
         {
             string k = data.NewCustomer('K');
@@ -296,8 +295,7 @@ namespace MVC_Sample.E2ETests
 
             await Expect(Loc("#orderList")).ToBeVisibleAsync();
             await Expect(Loc("#reportTitle")).ToHaveCountAsync(0);
-            await Expect(Loc("#messageArea")).ToHaveTextAsync(MsgNotFound);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Danger);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
             // 保持された一覧状態で戻る（DEC-ORD-70）
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
             await ExpectPageAsync("2 / 2 ページ", "全 24 件");

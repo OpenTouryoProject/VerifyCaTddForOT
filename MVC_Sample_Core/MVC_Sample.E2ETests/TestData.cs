@@ -344,6 +344,12 @@ namespace MVC_Sample.E2ETests
                 P("@d", SqlDbType.DateTime, date), P("@o", SqlDbType.Int, orderId));
         }
 
+        /// <summary>他の利用者が商品を廃番にしたことを模す（テストが作った商品だけ。docs/spec/test3-testfirst-OrdTfMessages-mvc-core-tests.md の 1.3）</summary>
+        public static void SetDiscontinued(int productId)
+        {
+            ExecScalar("UPDATE Products SET Discontinued = 1 WHERE ProductID = @p", P("@p", SqlDbType.Int, productId));
+        }
+
         /// <summary>商品の在庫を DB から読む（NULL は null）</summary>
         public static int? GetUnitsInStock(int productId)
         {

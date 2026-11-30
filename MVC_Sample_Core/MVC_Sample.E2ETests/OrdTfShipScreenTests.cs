@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Playwright;
 using NUnit.Framework;
 using static Microsoft.Playwright.Assertions;
+using static MVC_Sample.E2ETests.MessageRows;
 
 namespace MVC_Sample.E2ETests
 {
@@ -207,8 +208,7 @@ namespace MVC_Sample.E2ETests
 
         private async Task ExpectListMessageAsync(int orderId, string tail, Regex cls)
         {
-            await Expect(Loc("#messageArea")).ToHaveTextAsync("受注 ID " + orderId + " " + tail);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(cls);
+            await ExpectRowsAsync(Loc("#messageArea"), KindRow(cls, "受注 ID " + orderId + " " + tail));
         }
 
         // ================================================================ 一覧の B04・詳細の B03（EV-ORD-108・205）
@@ -459,7 +459,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("label[for=shipFreight]")).ToHaveTextAsync("送料");
         }
 
-        [Test, Basis("EV-ORD-401"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-51"), Basis("DEC-ORD-52")]
+        [Test, Basis("EV-ORD-401"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-51"), Basis("DEC-ORD-52"), Basis("規約：同時に当たるメッセージ")]
         public async Task 表示_消された受注は一覧へERR_NOTFOUND_一覧から()
         {
             string k = data.NewCustomer('K');
@@ -475,15 +475,14 @@ namespace MVC_Sample.E2ETests
             await RowOf(target).Locator("button.btn-ship").ClickAsync();
 
             await Expect(Loc("#shipDialog")).ToBeHiddenAsync();
-            await Expect(Loc("#messageArea")).ToHaveTextAsync(MsgNotFound);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Danger);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
             await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 2 ページ");
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 24 件");
             await Expect(ListRows).ToHaveCountAsync(4);
         }
 
-        [Test, Basis("EV-ORD-401"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-28"), Basis("DEC-ORD-52")]
+        [Test, Basis("EV-ORD-401"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-28"), Basis("DEC-ORD-52"), Basis("規約：同時に当たるメッセージ")]
         public async Task 表示_消された受注は保持した一覧状態の一覧へERR_NOTFOUND_詳細から()
         {
             string k = data.NewCustomer('K');
@@ -500,8 +499,7 @@ namespace MVC_Sample.E2ETests
 
             await Expect(Loc("#orderList")).ToBeVisibleAsync();
             await Expect(Loc("#orderId")).ToHaveCountAsync(0);
-            await Expect(Loc("#messageArea")).ToHaveTextAsync(MsgNotFound);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Danger);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
             await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 2 ページ");
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 24 件");
@@ -510,7 +508,7 @@ namespace MVC_Sample.E2ETests
 
         // ================================================================ 確定（EV-ORD-402）
 
-        [Test, Basis("EV-ORD-402"), Basis("EV-ORD-108"), Basis("OD-T5"), Basis("DEC-ORD-55")]
+        [Test, Basis("EV-ORD-402"), Basis("EV-ORD-108"), Basis("OD-T5"), Basis("DEC-ORD-55"), Basis("規約：同時に当たるメッセージ")]
         public async Task 確定_未出荷から確定して一覧へ戻る()
         {
             Es e = NewEs();
@@ -522,7 +520,6 @@ namespace MVC_Sample.E2ETests
             await ExpectDialogClosedAsync();
             Assert.That(dialogs, Is.Empty, "確定では確認ダイアログを出さない");
             await ExpectListMessageAsync(e.O, "の出荷情報を更新しました。", Info);
-            await Expect(Loc("#messageArea")).Not.ToHaveClassAsync(Danger);
             ILocator row = RowOf(e.O);
             await Expect(row.Locator("td").Nth(5)).ToHaveTextAsync("2198/05/01");
             await Expect(row.Locator("td").Nth(6)).ToHaveTextAsync(data.ShipperNames[e.S1]);
@@ -538,7 +535,7 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.GetUnitsInStock(e.P2), Is.EqualTo(3));
         }
 
-        [Test, Basis("EV-ORD-402"), Basis("EV-ORD-402 手順 9")]
+        [Test, Basis("EV-ORD-402"), Basis("EV-ORD-402 手順 9"), Basis("規約：同時に当たるメッセージ")]
         public async Task 確定_成功の後に再読み込みしても二重に確定しない()
         {
             Es e = NewEs();
@@ -556,7 +553,7 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.GetOrder(e.O).RowVersion, Is.EqualTo(2));
         }
 
-        [Test, Basis("EV-ORD-402"), Basis("EV-ORD-205"), Basis("EV-ORD-201")]
+        [Test, Basis("EV-ORD-402"), Basis("EV-ORD-205"), Basis("EV-ORD-201"), Basis("規約：同時に当たるメッセージ")]
         public async Task 確定_詳細から確定すると詳細が最新になる()
         {
             Es e = NewEs();
@@ -655,7 +652,7 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.GetUnitsInStock(e.P1), Is.EqualTo(10));
         }
 
-        [Test, Basis("EV-ORD-402")]
+        [Test, Basis("EV-ORD-402"), Basis("規約：同時に当たるメッセージ")]
         public async Task 確定_検証エラーの後に直せば確定できる()
         {
             Es e = NewEs();
@@ -674,7 +671,7 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.GetUnitsInStock(e.P1), Is.EqualTo(7));
         }
 
-        [Test, Basis("EV-ORD-402"), Basis("PRD-T5"), Basis("ERR-BIZ"), Basis("DEC-ORD-54")]
+        [Test, Basis("EV-ORD-402"), Basis("PRD-T5"), Basis("ERR-BIZ"), Basis("DEC-ORD-54"), Basis("規約：同時に当たるメッセージ")]
         public async Task 確定_在庫不足はダイアログに留まりエラーを出す()
         {
             Es e = NewEs(10, 1);
@@ -683,8 +680,7 @@ namespace MVC_Sample.E2ETests
             await FillShipAsync("2198-05-01", null, null);
             await ClickAsync("#shipMain1");
 
-            await Expect(Loc("#shipMessage")).ToHaveTextAsync(MsgShort + data.ProductNames[e.P2]);
-            await Expect(Loc("#shipMessage")).ToHaveClassAsync(Danger);
+            await ExpectRowsAsync(Loc("#shipMessage"), ErrorRow(MsgShort + data.ProductNames[e.P2]));
             await Expect(Loc("#shipDialog")).ToBeVisibleAsync();
             await Expect(Loc("#shipStockList")).ToBeVisibleAsync();
             await Expect(Loc("#shipShippedDate")).ToHaveValueAsync("2198-05-01");
@@ -704,7 +700,7 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.GetUnitsInStock(e.P2), Is.EqualTo(3));
         }
 
-        [Test, Basis("EV-ORD-402"), Basis("ERR-CONFLICT"), Basis("共通仕様 7 節（最新データを再表示）"), Basis("DEC-ORD-53")]
+        [Test, Basis("EV-ORD-402"), Basis("ERR-CONFLICT"), Basis("共通仕様 7 節（最新データを再表示）"), Basis("DEC-ORD-53"), Basis("規約：同時に当たるメッセージ")]
         public async Task 確定_競合は最新を再表示する()
         {
             Es e = NewEs();
@@ -714,8 +710,7 @@ namespace MVC_Sample.E2ETests
             await FillShipAsync("2198-05-01", null, "20");
             await ClickAsync("#shipMain1");
 
-            await Expect(Loc("#shipMessage")).ToHaveTextAsync(MsgConflict);
-            await Expect(Loc("#shipMessage")).ToHaveClassAsync(Danger);
+            await ExpectRowsAsync(Loc("#shipMessage"), ErrorRow(MsgConflict));
             await Expect(Loc("#shipDialog")).ToBeVisibleAsync();
             await Expect(Loc("#shipFreight")).ToHaveValueAsync(NumRe(99m));
             await Expect(Loc("#shipShippedDate")).ToHaveValueAsync(TodayIso);
@@ -736,7 +731,7 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.GetUnitsInStock(e.P1), Is.EqualTo(7));
         }
 
-        [Test, Basis("EV-ORD-402"), Basis("ERR-CONFLICT"), Basis("OD-T5"), Basis("DEC-ORD-53")]
+        [Test, Basis("EV-ORD-402"), Basis("ERR-CONFLICT"), Basis("OD-T5"), Basis("DEC-ORD-53"), Basis("規約：同時に当たるメッセージ")]
         public async Task 確定_他の利用者が先に出荷確定したら出荷済として再表示する()
         {
             Es e = NewEs();
@@ -746,8 +741,7 @@ namespace MVC_Sample.E2ETests
             await FillShipAsync("2198-05-01", null, null);
             await ClickAsync("#shipMain1");
 
-            await Expect(Loc("#shipMessage")).ToHaveTextAsync(MsgConflict);
-            await Expect(Loc("#shipMessage")).ToHaveClassAsync(Danger);
+            await ExpectRowsAsync(Loc("#shipMessage"), ErrorRow(MsgConflict));
             await Expect(Loc("#shipDialog")).ToBeVisibleAsync();
             await Expect(Loc("#shipStatus")).ToHaveTextAsync("出荷済");
             await Expect(Loc("#shipMain1")).ToHaveAccessibleNameAsync("出荷情報を更新");
@@ -758,7 +752,7 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.GetOrder(e.O).RowVersion, Is.EqualTo(2));
         }
 
-        [Test, Basis("EV-ORD-402"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-51"), Basis("DEC-ORD-52")]
+        [Test, Basis("EV-ORD-402"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-51"), Basis("DEC-ORD-52"), Basis("規約：同時に当たるメッセージ")]
         public async Task 確定_消されていたら一覧へERR_NOTFOUND()
         {
             Es e = NewEs();
@@ -770,8 +764,7 @@ namespace MVC_Sample.E2ETests
             await ClickAsync("#shipMain1");
 
             await ExpectDialogClosedAsync();
-            await Expect(Loc("#messageArea")).ToHaveTextAsync(MsgNotFound);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Danger);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(e.K);
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 1 件");
             await Expect(RowOf(e.O)).ToHaveCountAsync(0);
@@ -780,7 +773,7 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.GetUnitsInStock(e.P2), Is.EqualTo(5));
         }
 
-        [Test, Basis("EV-ORD-402"), Basis("SC-ORD-04-B01")]
+        [Test, Basis("EV-ORD-402"), Basis("SC-ORD-04-B01"), Basis("規約：同時に当たるメッセージ")]
         public async Task 確定_出荷済の情報を更新する()
         {
             Es e = NewEs(7, 3, Shipped0405, 7.25m);
@@ -829,7 +822,7 @@ namespace MVC_Sample.E2ETests
 
         // ================================================================ 取消（EV-ORD-403）
 
-        [Test, Basis("EV-ORD-403"), Basis("OD-T5"), Basis("DEC-ORD-55")]
+        [Test, Basis("EV-ORD-403"), Basis("OD-T5"), Basis("DEC-ORD-55"), Basis("規約：同時に当たるメッセージ")]
         public async Task 取消_確認して承認すると未出荷に戻る()
         {
             Es e = NewEs(7, 3, Shipped0405, 7.25m);
@@ -874,7 +867,7 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.GetUnitsInStock(e.P2), Is.EqualTo(3));
         }
 
-        [Test, Basis("EV-ORD-403"), Basis("引き継ぎ（POST の再送）")]
+        [Test, Basis("EV-ORD-403"), Basis("引き継ぎ（POST の再送）"), Basis("規約：同時に当たるメッセージ")]
         public async Task 取消_成功の後に再読み込みしても二重に戻さない()
         {
             Es e = NewEs(7, 3, Shipped0405, 7.25m);
@@ -891,7 +884,7 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.GetOrder(e.O).RowVersion, Is.EqualTo(2));
         }
 
-        [Test, Basis("EV-ORD-403"), Basis("EV-ORD-205"), Basis("EV-ORD-201")]
+        [Test, Basis("EV-ORD-403"), Basis("EV-ORD-205"), Basis("EV-ORD-201"), Basis("規約：同時に当たるメッセージ")]
         public async Task 取消_詳細から取り消すと詳細が最新になる()
         {
             Es e = NewEs(7, 3, Shipped0405, 7.25m);
@@ -906,7 +899,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#btnEdit")).ToBeEnabledAsync();
         }
 
-        [Test, Basis("EV-ORD-403"), Basis("ERR-CONFLICT"), Basis("DEC-ORD-53")]
+        [Test, Basis("EV-ORD-403"), Basis("ERR-CONFLICT"), Basis("DEC-ORD-53"), Basis("規約：同時に当たるメッセージ")]
         public async Task 取消_競合は最新を再表示する()
         {
             Es e = NewEs(7, 3, Shipped0405, 7.25m);
@@ -915,8 +908,7 @@ namespace MVC_Sample.E2ETests
             TestData.BumpOrder(e.O, 99m);
             await ClickAsync("#shipMain2");
 
-            await Expect(Loc("#shipMessage")).ToHaveTextAsync(MsgConflict);
-            await Expect(Loc("#shipMessage")).ToHaveClassAsync(Danger);
+            await ExpectRowsAsync(Loc("#shipMessage"), ErrorRow(MsgConflict));
             await Expect(Loc("#shipDialog")).ToBeVisibleAsync();
             await Expect(Loc("#shipFreight")).ToHaveValueAsync(NumRe(99m));
             await Expect(Loc("#shipMain2")).ToBeEnabledAsync();
@@ -927,7 +919,7 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.GetUnitsInStock(e.P2), Is.EqualTo(3));
         }
 
-        [Test, Basis("EV-ORD-403"), Basis("ERR-NOTFOUND"), Basis("DEC-ORD-51"), Basis("DEC-ORD-52")]
+        [Test, Basis("EV-ORD-403"), Basis("ERR-NOTFOUND"), Basis("DEC-ORD-51"), Basis("DEC-ORD-52"), Basis("規約：同時に当たるメッセージ")]
         public async Task 取消_消されていたら一覧へERR_NOTFOUND()
         {
             Es e = NewEs(7, 3, Shipped0405, 7.25m);
@@ -938,8 +930,7 @@ namespace MVC_Sample.E2ETests
             await ClickAsync("#shipMain2");
 
             await ExpectDialogClosedAsync();
-            await Expect(Loc("#messageArea")).ToHaveTextAsync(MsgNotFound);
-            await Expect(Loc("#messageArea")).ToHaveClassAsync(Danger);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(e.K);
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 1 件");
             await Expect(RowOf(o2)).ToHaveCountAsync(1);
@@ -1128,7 +1119,7 @@ namespace MVC_Sample.E2ETests
             // #shipMessage は期待にしない（出荷ダイアログに警告を出すかは DEC-ORD-79：定めない）
         }
 
-        [Test, Basis("EV-ORD-403"), Basis("EV-ORD-205"), Basis("EV-ORD-203"), Basis("DEC-ORD-78")]
+        [Test, Basis("EV-ORD-403"), Basis("EV-ORD-205"), Basis("EV-ORD-203"), Basis("DEC-ORD-78"), Basis("規約：同時に当たるメッセージ")]
         public async Task 取消_詳細から取り消した後の削除は競合しない()
         {
             Es e = NewEs(7, 3, Shipped0405, 7.25m);
@@ -1147,7 +1138,7 @@ namespace MVC_Sample.E2ETests
             Assert.That(TestData.CountOrders(e.O), Is.EqualTo(0));
         }
 
-        [Test, Basis("EV-ORD-404"), Basis("EV-ORD-205"), Basis("EV-ORD-201"), Basis("EV-ORD-203")]
+        [Test, Basis("EV-ORD-404"), Basis("EV-ORD-205"), Basis("EV-ORD-201"), Basis("EV-ORD-203"), Basis("規約：同時に当たるメッセージ")]
         public async Task 閉じる_詳細の再読み込みの後の削除は競合しない()
         {
             Es e = NewEs();
@@ -1165,6 +1156,47 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#orderList")).ToBeVisibleAsync();
             await ExpectListMessageAsync(e.O, "を削除しました。", Info);
             Assert.That(TestData.CountOrders(e.O), Is.EqualTo(0));
+        }
+
+        // ================================================================ 受注管理のメッセージの重なり（OrdTfMessages）
+        // 仕様：docs/spec/test3-testfirst-OrdTfMessages-mvc-core-tests.md（NorthwindDbSampleSpec@3c81084）の 3.1・3.2。
+
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("DEC-ORD-55"), Basis("DEC-ORD-51"), Basis("EV-ORD-402"), Basis("EV-ORD-101"), Basis("DEC-ORD-17")]
+        public async Task 確定_一覧から確定すると完了と0件の知らせが両方出る()
+        {
+            Es e = NewEs();
+
+            await ListSearchAsync(e.K);
+            await SelectAsync("#ShippedStatus", "未出荷");
+            await ClickAsync("#btnMain1");
+            await Expect(ListRows).ToHaveCountAsync(1);
+            await OpenRowDialogAsync(e.O);
+            await FillShipAsync("2198-05-01", e.S1, "20");
+            await ClickAsync("#shipMain1");
+
+            // 未出荷の絞り込みのまま再検索されて 0 件（O は出荷済になった）
+            await ExpectDialogClosedAsync();
+            await Expect(Loc("#ShippedStatus")).ToHaveValueAsync("未出荷");
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + e.O + " の出荷情報を更新しました。"), InfoRow("該当するデータがありません。"));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 0 件");
+            Assert.That(TestData.GetOrder(e.O).ShippedDate, Is.Not.Null);
+        }
+
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("DEC-ORD-55"), Basis("EV-ORD-402"), Basis("EV-ORD-205"), Basis("DEC-ORD-77"), Basis("DEC-ORD-73")]
+        public async Task 確定_詳細から確定すると完了の情報と商品マスタに無い明細の警告が両方出る()
+        {
+            Es e = NewEs();
+            int z = data.NewProduct(mark: 'Z', unitsInStock: 5);
+            data.NewDetail(e.O, z, 100.00m, 1, 0f);
+            data.DeleteProduct(z);   // 商品マスタに無い明細
+
+            await OpenFromDetailAsync(e.O);
+            await FillShipAsync("2198-05-01", e.S1, "20");
+            await ClickAsync("#shipMain1");
+
+            await ExpectDialogClosedAsync();
+            await Expect(Loc("#status")).ToHaveTextAsync("出荷済");
+            await ExpectRowsAsync(Loc("#messageArea"), WarningRow("商品マスタに無い商品の明細があります。"), InfoRow("受注 ID " + e.O + " の出荷情報を更新しました。"));
         }
     }
 }
