@@ -19,6 +19,7 @@
     //*  2026/11/25  実装役            出荷更新（B03）を追加（EV-ORD-205。出荷ダイアログを開く）
     //*  2026/11/26  実装役            納品書（B04）・請求書（B05）を追加（EV-ORD-204。帳票プレビューへ遷移）
     //*  2026/11/26  実装役            受注管理の直し（OrdTfRevise）：削除は出荷済で非活性（DEC-ORD-78）、商品マスタに無い明細の警告（DEC-ORD-73）
+    //*  2026/11/30  実装役            共通メッセージ領域を部分ビュー（1 件 1 行）に。警告をほかのメッセージと重ねて出す（受注管理のメッセージの重なり）
     //**********************************************************************************
 *@
 
@@ -32,13 +33,12 @@
     ViewBag.Title = "受注詳細";
     CultureInfo inv = CultureInfo.InvariantCulture;
     OrdTfReturnValue d = Model.Data;
-    string msgText = Model.Message;
-    string msgClass = string.IsNullOrEmpty(Model.Message) ? "" : (Model.MessageIsError ? "text-danger" : "text-info");
-    // 商品マスタに無い商品の明細があれば警告（DEC-ORD-73）。ほかのメッセージ（保存の完了・エラー）と重なるときの出し方は定めない（DEC-ORD-82 (a)）ので、ほかのメッセージを優先する
-    if (string.IsNullOrEmpty(msgText) && d.Lines.Any(l => l.MissingProduct))
+    // 共通メッセージ領域の行：サーバが出した行（保存の完了・出荷の完了・エラー）に、商品マスタに無い商品の明細があれば警告（DEC-ORD-73）を足す。
+    // 重なるときは、すべて出す（規約「画面共通」。DEC-ORD-82 (a)・(c) の「定めない」は規約が決める）
+    List<OrdTfMessageRow> msgRows = new List<OrdTfMessageRow>(Model.Messages);
+    if (d.Lines.Any(l => l.MissingProduct))
     {
-        msgText = "商品マスタに無い商品の明細があります。";
-        msgClass = "text-warning";
+        msgRows.Add(OrdTfMessageRow.Warning("商品マスタに無い商品の明細があります。"));
     }
 
     // 表示の書式（共通仕様 3・4 節）：日付 yyyy/MM/dd、金額は千区切り＋小数 2 桁（小数第 3 位を四捨五入）、NULL は空
@@ -70,8 +70,8 @@
     <input type="hidden" name="rowVersion" value="@d.RowVersion" />
 </form>
 
-@* 共通メッセージ領域（エラーは text-danger、情報は text-info、警告は text-warning） *@
-<div id="messageArea" class="@msgClass">@msgText</div>
+@* 共通メッセージ領域（1 件 1 行。エラーは text-danger、警告は text-warning、情報は text-info） *@
+@await Html.PartialAsync("_OrdTfMessages", msgRows, new ViewDataDictionary(ViewData) { { "AreaId", "messageArea" } })
 
 @* 編集（B01。画面上部。出荷済のときは非活性。ORD-T4。押すと EV-ORD-202 手順 1 の判定（EditStart）を経て編集の画面へ遷移する） *@
 <div class="mb-2">

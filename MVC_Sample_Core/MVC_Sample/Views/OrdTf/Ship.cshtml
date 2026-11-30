@@ -15,6 +15,7 @@
     //*  ----------  ----------------  -------------------------------------------------
     //*  2026/11/25  実装役            Red 用の空の土台（段 2。画面の要素は段 4 で実装する）
     //*  2026/11/25  実装役            実装（段 4。EV-ORD-401〜403。ボタンはダイアログ下部に専用のメインボタン 5 つ＋閉じる＝決定 1）
+    //*  2026/11/30  実装役            共通メッセージ領域を部分ビュー（1 件 1 行）に（受注管理のメッセージの重なり）
     //**********************************************************************************
 *@
 
@@ -24,7 +25,6 @@
 @{
     // 部分ビュー：レイアウトは使わない。受注一覧・受注詳細の script（ordtf-ship.js）が #shipHost へ差し込む
     Layout = null;
-    string msgClass = string.IsNullOrEmpty(Model.Message) ? "" : "text-danger";
 }
 
 <div id="shipDialog" class="ship-overlay" role="dialog" aria-modal="true" aria-labelledby="shipTitle">
@@ -39,7 +39,7 @@
         <h5 id="shipTitle">出荷ステータス更新</h5>
 
         @* 共通メッセージ領域（ダイアログに留まったときのエラー。項目単位の違反はここに出さない＝DEC-CMN-05） *@
-        <div id="shipMessage" class="@msgClass">@Model.Message</div>
+        @await Html.PartialAsync("_OrdTfMessages", Model.Messages, new ViewDataDictionary(ViewData) { { "AreaId", "shipMessage" } })
 
         <form id="shipForm" method="post" onsubmit="return false;"
               data-save-url="@Url.Action("ShipSave")" data-cancel-url="@Url.Action("ShipCancel")"

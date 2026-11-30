@@ -17,6 +17,7 @@
     //*  2026/11/15  実装役            一覧の並べ替え（EV-ORD-105）：見出しのボタン・保持の hidden・並べ替え列の印（aria-sort と CSS）
     //*  2026/11/24  実装役            受注 ID を詳細へのリンクにし、新規登録（#btnNew）を足した（EV-ORD-106・107。決定 4）
     //*  2026/11/25  実装役            「操作」列と各行の出荷更新（B04）を追加（EV-ORD-108。出荷ダイアログを開く）
+    //*  2026/11/30  実装役            共通メッセージ領域を部分ビュー（1 件 1 行）に（受注管理のメッセージの重なり）
     //**********************************************************************************
 *@
 
@@ -29,7 +30,6 @@
     // ページタイトル
     ViewBag.Title = "受注一覧";
     CultureInfo inv = CultureInfo.InvariantCulture;
-    string msgClass = string.IsNullOrEmpty(Model.Message) ? "" : (Model.MessageIsError ? "text-danger" : "text-info");
 
     // 並べ替えられる列（SC-ORD-01-I06 の「並べ替え」が「可」の 7 列。列のキー・表示名）。合計金額・状況は並べ替え不可で、ボタンを置かない
     (string Key, string Caption)[] sortable =
@@ -92,8 +92,8 @@
     @Html.HiddenFor(m => m.PPageNo)
     @Html.HiddenFor(m => m.PTotalPages)
 
-    @* 共通メッセージ領域（エラーは text-danger、情報は text-info） *@
-    <div id="messageArea" class="@msgClass">@Model.Message</div>
+    @* 共通メッセージ領域（1 件 1 行。エラーは text-danger、警告は text-warning、情報は text-info。領域自身は class を持たない） *@
+    @await Html.PartialAsync("_OrdTfMessages", Model.Messages, new ViewDataDictionary(ViewData) { { "AreaId", "messageArea" } })
 
     @* 検索条件（SC-ORD-01-I01〜I05） *@
     <div class="row">

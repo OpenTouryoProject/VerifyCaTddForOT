@@ -23,6 +23,7 @@
 //*  2026/11/26  実装役            Red 用の空の土台（Report。段 2。EV-ORD-501 は段 4 で実装する）
 //*  2026/11/26  実装役            実装（段 4。EV-ORD-501：Report。受注 ID で B層が読み直す。一覧状態は書き換えない）
 //*  2026/11/26  実装役            受注管理の直し（OrdTfRevise）：ページ番号の入力（DEC-CMN-08）、日付の入力の変換（yyyy-MM-dd → yyyy/MM/dd）、編集の商品マスタに無い行（DEC-ORD-76）
+//*  2026/11/30  実装役            共通メッセージ領域を 1 件 1 行の一覧に（受注管理のメッセージの重なり。TempData は行の JSON）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -323,10 +324,10 @@ namespace MVC_Sample.Controllers
             model.PageNo = rv.PageNo;
             model.TotalPages = rv.TotalPages;
 
-            if (!rv.ErrorFlag && rv.TotalCount == 0 && model.Message == null)
+            // 0 件の知らせ（情報）。ほかのメッセージ（削除の完了・ERR-NOTFOUND・関連チェックのエラー）と重なるときも、すべて出す（規約。DEC-CMN-10）
+            if (!rv.ErrorFlag && rv.TotalCount == 0)
             {
-                model.Message = MsgNone;
-                model.MessageIsError = false;
+                model.Messages.Add(OrdTfMessageRow.Info(MsgNone));
             }
         }
 
@@ -340,8 +341,7 @@ namespace MVC_Sample.Controllers
             }
             else
             {
-                model.Message = rv.ErrorMessage;
-                model.MessageIsError = true;
+                model.Messages.Add(OrdTfMessageRow.Error(rv.ErrorMessage));
             }
         }
 
@@ -359,9 +359,25 @@ namespace MVC_Sample.Controllers
         /// <summary>Session のキー：一覧状態（OrdTfListState の JSON）</summary>
         private const string StateKey = "OrdTfListState";
 
-        /// <summary>TempData のキー：一覧へ戻ったときの共通メッセージ領域の文言・種類</summary>
+        /// <summary>TempData のキー：一覧へ戻ったときの共通メッセージ領域の行（JSON の一覧）</summary>
         private const string TempMessage = "OrdTfMessage";
-        private const string TempIsError = "OrdTfMessageIsError";
+
+        /// <summary>リダイレクトをまたいで出すメッセージの行を足す（同じキーに複数を足せる。TempData は 1 回読むと消える）</summary>
+        private void PushMessage(string key, OrdTfMessageRow row)
+        {
+            List<OrdTfMessageRow> rows = new List<OrdTfMessageRow>();
+            string json = TempData.Peek(key) as string;
+            if (!string.IsNullOrEmpty(json)) rows = JsonSerializer.Deserialize<List<OrdTfMessageRow>>(json);
+            rows.Add(row);
+            TempData[key] = JsonSerializer.Serialize(rows);
+        }
+
+        /// <summary>リダイレクトをまたいだメッセージの行を取り出す（無ければ空）</summary>
+        private List<OrdTfMessageRow> PopMessages(string key)
+        {
+            string json = TempData[key] as string;
+            return string.IsNullOrEmpty(json) ? new List<OrdTfMessageRow>() : JsonSerializer.Deserialize<List<OrdTfMessageRow>>(json);
+        }
 
         /// <summary>
         /// 受注詳細（照会）のページ読み込み（EV-ORD-201）
@@ -379,12 +395,7 @@ namespace MVC_Sample.Controllers
             }
             // 保存の完了・出荷済で戻ってきたときのメッセージ（PRG。EV-ORD-308 手順 6・EV-ORD-301 手順 3-2）
             OrdTfDetailViewModel dm = new OrdTfDetailViewModel { Data = rv };
-            string dmsg = TempData[TempDetailMessage] as string;
-            if (dmsg != null)
-            {
-                dm.Message = dmsg;
-                dm.MessageIsError = TempData[TempDetailIsError] is bool db && db;
-            }
+            dm.Messages.AddRange(PopMessages(TempDetailMessage));
             return View("Detail", dm);
         }
 
@@ -416,7 +427,7 @@ namespace MVC_Sample.Controllers
             {
                 return this.BackWithMessage(latest.ErrorMessage, true);
             }
-            return View("Detail", new OrdTfDetailViewModel { Data = latest, Message = rv.ErrorMessage, MessageIsError = true });
+            return View("Detail", new OrdTfDetailViewModel { Data = latest, Messages = new List<OrdTfMessageRow> { OrdTfMessageRow.Error(rv.ErrorMessage) } });
         }
 
         /// <summary>
@@ -447,12 +458,7 @@ namespace MVC_Sample.Controllers
             model.PSortDescending = st.SortDescending;
 
             // 戻ったときのメッセージ（削除の完了・ERR-NOTFOUND）
-            string msg = TempData[TempMessage] as string;
-            if (msg != null)
-            {
-                model.Message = msg;
-                model.MessageIsError = TempData[TempIsError] is bool b && b;
-            }
+            model.Messages.AddRange(PopMessages(TempMessage));
 
             // 再検索する（復元するページが無くなっていたら B層が最終ページにする。DEC-ORD-23）
             await this.ExecuteSearch(model, st.PageNo < 1 ? 1 : st.PageNo);
@@ -496,11 +502,9 @@ namespace MVC_Sample.Controllers
 
         /// <summary>TempData のキー：編集の画面へ戻ったときの共通メッセージ領域の文言・種類（ERR-CONFLICT の再表示）</summary>
         private const string TempEditMessage = "OrdTfEditMessage";
-        private const string TempEditIsError = "OrdTfEditMessageIsError";
 
         /// <summary>TempData のキー：詳細（照会）へ戻ったときの共通メッセージ領域の文言・種類（保存の完了・出荷済）</summary>
         private const string TempDetailMessage = "OrdTfDetailMessage";
-        private const string TempDetailIsError = "OrdTfDetailMessageIsError";
 
         /// <summary>出荷済は編集できない（詳細の「編集」。EV-ORD-202 手順 1）</summary>
         private const string MsgShippedFromDetail = "出荷済の受注は編集できません。出荷を取り消してから編集してください。";
@@ -526,20 +530,14 @@ namespace MVC_Sample.Controllers
                 if (rv.ErrorMessageID == OrdTfBusiness.MsgIdShipped)
                 {
                     // 出荷済は編集させず、詳細（照会）へ戻す（手順 3-2。ERR-BIZ）
-                    TempData[TempDetailMessage] = rv.ErrorMessage;
-                    TempData[TempDetailIsError] = true;
+                    PushMessage(TempDetailMessage, OrdTfMessageRow.Error(rv.ErrorMessage));
                     return this.RedirectToDetail(id ?? 0);
                 }
                 return this.BackWithMessage(rv.ErrorMessage, true);   // ERR-NOTFOUND（一覧状態は保持された状態。DEC-ORD-28）
             }
 
             OrdTfEditViewModel model = this.BuildEditModel(rv, isEdit);
-            string msg = TempData[TempEditMessage] as string;
-            if (msg != null)
-            {
-                model.Message = msg;
-                model.MessageIsError = TempData[TempEditIsError] is bool b && b;
-            }
+            model.Messages.AddRange(PopMessages(TempEditMessage));
             return this.DisplayEdit(model);
         }
 
@@ -596,16 +594,14 @@ namespace MVC_Sample.Controllers
             if (!rv.ErrorFlag)
             {
                 // 手順 6：完了メッセージ（情報。DEC-ORD-35）を出し、受注 ID を引き渡して詳細（照会）へ遷移する（PRG）
-                TempData[TempDetailMessage] = "受注 ID " + rv.OrderID + " を保存しました。";
-                TempData[TempDetailIsError] = false;
+                PushMessage(TempDetailMessage, OrdTfMessageRow.Info("受注 ID " + rv.OrderID + " を保存しました。"));
                 return this.RedirectToDetail(rv.OrderID);
             }
 
             if (rv.ErrorMessageID == OrdTfBusiness.MsgIdConflict)
             {
                 // ERR-CONFLICT：更新を取り消し、入力を捨てて DB の最新を再表示する（DEC-ORD-34）。編集の画面を読み直す（PRG）
-                TempData[TempEditMessage] = rv.ErrorMessage;
-                TempData[TempEditIsError] = true;
+                PushMessage(TempEditMessage, OrdTfMessageRow.Error(rv.ErrorMessage));
                 return this.RedirectToEdit(model.OrderID);
             }
             if (rv.ErrorMessageID == OrdTfBusiness.MsgIdNotFound)
@@ -625,10 +621,10 @@ namespace MVC_Sample.Controllers
             {
                 model.Errors[rv.ErrorFields[i]] = i < rv.ErrorFieldMessages.Count ? rv.ErrorFieldMessages[i] : "入力内容を確認してください。";
             }
-            if (rv.ErrorMessages.Count > 0)
+            // 業務のエラーは 1 件 1 行（まとめない。規約）
+            foreach (string em in rv.ErrorMessages)
             {
-                model.Message = string.Join(" ", rv.ErrorMessages);
-                model.MessageIsError = true;
+                model.Messages.Add(OrdTfMessageRow.Error(em));
             }
             await this.FillCustomerInfo(model);
             return this.DisplayEdit(model);
@@ -648,8 +644,7 @@ namespace MVC_Sample.Controllers
             }
             if (!rv.CanEdit)
             {
-                TempData[TempDetailMessage] = MsgShippedFromDetail;   // 手順 1（ORD-T4。ERR-BIZ）
-                TempData[TempDetailIsError] = true;
+                PushMessage(TempDetailMessage, OrdTfMessageRow.Error(MsgShippedFromDetail));   // 手順 1（ORD-T4。ERR-BIZ）
                 return this.RedirectToDetail(id);
             }
             return this.RedirectToEdit(id);   // 手順 2
@@ -919,7 +914,7 @@ namespace MVC_Sample.Controllers
             OrdTfShipViewModel m = this.BuildShipModel(latest, from);
             if (rv.ErrorMessage == OrdTfBusiness.MsgConflict)
             {
-                m.Message = rv.ErrorMessage;   // ERR-CONFLICT：入力は捨てて最新を再表示する（DEC-ORD-53）
+                m.Messages.Add(OrdTfMessageRow.Error(rv.ErrorMessage));   // ERR-CONFLICT：入力は捨てて最新を再表示する（DEC-ORD-53）
                 return PartialView("Ship", m);
             }
 
@@ -943,7 +938,7 @@ namespace MVC_Sample.Controllers
             }
             else
             {
-                m.Message = rv.ErrorMessage;
+                m.Messages.Add(OrdTfMessageRow.Error(rv.ErrorMessage));
             }
             return PartialView("Ship", m);
         }
@@ -978,7 +973,7 @@ namespace MVC_Sample.Controllers
                 return this.ShipNotFound(latest.ErrorMessage);
             }
             OrdTfShipViewModel m = this.BuildShipModel(latest, from);
-            m.Message = rv.ErrorMessage;
+            m.Messages.Add(OrdTfMessageRow.Error(rv.ErrorMessage));
             return PartialView("Ship", m);
         }
 
@@ -1016,20 +1011,17 @@ namespace MVC_Sample.Controllers
         {
             if (from == "detail")
             {
-                TempData[TempDetailMessage] = message;
-                TempData[TempDetailIsError] = false;
+                PushMessage(TempDetailMessage, OrdTfMessageRow.Info(message));
                 return Json(new { redirect = Url.Action("Detail", new { id }) });
             }
-            TempData[TempMessage] = message;
-            TempData[TempIsError] = false;
+            PushMessage(TempMessage, OrdTfMessageRow.Info(message));
             return Json(new { redirect = Url.Action("Back") });
         }
 
         /// <summary>ERR-NOTFOUND：ダイアログを閉じ、保持された一覧状態の一覧へ戻してエラーを出す指示を返す（DEC-ORD-52）</summary>
         private IActionResult ShipNotFound(string message)
         {
-            TempData[TempMessage] = message;
-            TempData[TempIsError] = true;
+            PushMessage(TempMessage, OrdTfMessageRow.Error(message));
             return Json(new { redirect = Url.Action("Back") });
         }
 
@@ -1046,8 +1038,7 @@ namespace MVC_Sample.Controllers
         /// <summary>メッセージを持たせて、一覧への復帰（/OrdTf/Back）へ移る</summary>
         private IActionResult BackWithMessage(string message, bool isError)
         {
-            TempData[TempMessage] = message;
-            TempData[TempIsError] = isError;
+            PushMessage(TempMessage, isError ? OrdTfMessageRow.Error(message) : OrdTfMessageRow.Info(message));
             return RedirectToAction("Back");
         }
 

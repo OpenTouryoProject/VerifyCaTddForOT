@@ -13,6 +13,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/24  実装役            新規作成（EV-ORD-301〜309）
+//*  2026/11/30  実装役            Message・MessageIsError を Messages（行の一覧）に（受注管理のメッセージの重なり）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -81,11 +82,8 @@ namespace MVC_Sample.Models.ViewModels
         /// <summary>読み込み時の入力の状態（未保存の変更の判定に使う。DEC-ORD-37）</summary>
         public string InitialSnapshot { get; set; }
 
-        /// <summary>共通メッセージ領域の文言</summary>
-        public string Message { get; set; }
-
-        /// <summary>共通メッセージ領域がエラーか（false は情報）</summary>
-        public bool MessageIsError { get; set; }
+        /// <summary>共通メッセージ領域の行（同時に当たるメッセージをすべて。1 件 1 行）</summary>
+        public List<OrdTfMessageRow> Messages { get; set; } = new List<OrdTfMessageRow>();
 
         /// <summary>項目単位の違反の文言（ErrorFields のキー → 文言）</summary>
         public Dictionary<string, string> Errors { get; set; } = new Dictionary<string, string>();

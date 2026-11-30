@@ -13,6 +13,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/25  実装役            新規作成（EV-ORD-401〜403）
+//*  2026/11/30  実装役            Message を Messages（行の一覧）に（受注管理のメッセージの重なり）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -60,8 +61,8 @@ namespace MVC_Sample.Models.ViewModels
         /// <summary>在庫引落の内訳（SC-ORD-04-I08。未出荷だけ）</summary>
         public List<OrdTfShipStockLine> StockLines { get; set; } = new List<OrdTfShipStockLine>();
 
-        /// <summary>共通メッセージ領域の文言（ダイアログに留まったときのエラー）</summary>
-        public string Message { get; set; }
+        /// <summary>共通メッセージ領域の行（ダイアログに留まったときのエラー。1 件 1 行）</summary>
+        public List<OrdTfMessageRow> Messages { get; set; } = new List<OrdTfMessageRow>();
 
         /// <summary>項目の直下のエラー：出荷日</summary>
         public string ErrorShippedDate { get; set; }

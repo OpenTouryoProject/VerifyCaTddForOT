@@ -14,6 +14,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/13  実装役            新規作成（net48 版 MVC_Sample と同じ構成。Core 用に名前空間を直した）
 //*  2026/11/15  実装役            並べ替えの列・方向の保持（PSortColumn・PSortDescending）を追加（EV-ORD-105）
+//*  2026/11/30  実装役            Message・MessageIsError を Messages（行の一覧）に（受注管理のメッセージの重なり）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -99,11 +100,8 @@ namespace MVC_Sample.Models.ViewModels
         /// <summary>総ページ数（I08）</summary>
         public int TotalPages { get; set; }
 
-        /// <summary>共通メッセージ領域の文言</summary>
-        public string Message { get; set; }
-
-        /// <summary>共通メッセージ領域がエラーか（false は情報）</summary>
-        public bool MessageIsError { get; set; }
+        /// <summary>共通メッセージ領域の行（同時に当たるメッセージをすべて。1 件 1 行）</summary>
+        public List<OrdTfMessageRow> Messages { get; set; } = new List<OrdTfMessageRow>();
 
         /// <summary>受注日（開始）の項目単位のエラー（直下に表示）</summary>
         public string ErrorFrom { get; set; }
