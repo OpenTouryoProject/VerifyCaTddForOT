@@ -15,6 +15,7 @@
     //*  ----------  ----------------  -------------------------------------------------
     //*  2026/11/13  実装役            新規作成
     //*  2026/12/01  実装役            共通メッセージ領域を 1 件 1 行にし、検証エラーと 0 件の知らせを両方出す（OrdTfMessagesCase13）。二重送信の防止に return を付けた
+    //*  2026/12/01  実装役            列見出しの並べ替え（EV-ORD-105）とページ番号の入力欄（DEC-CMN-08・13）を足した（OrdTfListCase13）
     //**********************************************************************************
 *@
 
@@ -53,12 +54,18 @@
        検索ボタン（#btnMain1）は @section でフォームの後ろに出るので、先頭に「検索」へ送る見えない submit を置く *@
     <button type="submit" tabindex="-1" aria-hidden="true" style="display:none" form="OrdTfForm" formaction="@Url.Action("Search")"></button>
 
+    @* ページ番号の入力欄（#pageNo）で Enter を押したときの送信元（画面の script が click する。DEC-CMN-08）。
+       #pageNo の直前・直後をページ移動のボタンにするため、ページ移動の並びの外に置く *@
+    <button type="submit" id="btnPageGo" tabindex="-1" aria-hidden="true" style="display:none" form="OrdTfForm" formaction="@Url.Action("Move")" name="dir" value="goto"></button>
+
     @* 一覧状態の保持（最後に実行した検索の条件・現在ページ） *@
     @Html.HiddenFor(m => m.PCustomerID)
     @Html.HiddenFor(m => m.PEmployeeID)
     @Html.HiddenFor(m => m.POrderDateFrom)
     @Html.HiddenFor(m => m.POrderDateTo)
     @Html.HiddenFor(m => m.PShippedStatus)
+    @Html.HiddenFor(m => m.PSortColumn)
+    @Html.HiddenFor(m => m.PSortDescending)
     @Html.HiddenFor(m => m.PPageNo)
     @Html.HiddenFor(m => m.PTotalPages)
 
@@ -98,16 +105,22 @@
     <div>
         <span id="totalCount">全 @Model.TotalCount 件</span>
     </div>
+    @* 列見出し。並べ替え可の 7 列は見出しの中にボタンを置く（#sort + 列のキー。EV-ORD-105）。合計金額・状況は並べ替え不可なのでボタンを置かない。
+       現在の並べ替え列・方向は aria-sort と強調の class で示す（形は実装に任せる。DEC-ORD-16）。th のテキストは表示名のまま *@
+    string[][] sortCols =
+    {
+        new[] { "OrderID", "受注 ID" }, new[] { "CustomerName", "顧客名" }, new[] { "EmployeeName", "担当者名" },
+        new[] { "OrderDate", "受注日" }, new[] { "RequiredDate", "要求納期" }, new[] { "ShippedDate", "出荷日" },
+        new[] { "ShipperName", "配送業者" },
+    };
     <table id="orderList" class="table table-sm table-bordered">
         <thead>
             <tr>
-                <th>受注 ID</th>
-                <th>顧客名</th>
-                <th>担当者名</th>
-                <th>受注日</th>
-                <th>要求納期</th>
-                <th>出荷日</th>
-                <th>配送業者</th>
+                @foreach (string[] c in sortCols)
+                {
+                    string aria = Model.PSortColumn == c[0] ? (Model.PSortDescending ? "descending" : "ascending") : null;
+                    <th aria-sort="@aria" class="@(aria != null ? "table-active" : "")"><button type="submit" id="sort@(c[0])" class="btn btn-link p-0" style="font-weight:bold;text-decoration:none" form="OrdTfForm" formaction="@Url.Action("Sort")" name="sort" value="@c[0]">@c[1]</button></th>
+                }
                 <th>合計金額</th>
                 <th>状況</th>
             </tr>
@@ -139,6 +152,8 @@
         }
         <button type="submit" id="btnPageFirst" class="btn btn-outline-primary btn-sm" formaction="@Url.Action("Move")" name="dir" value="first" disabled="@(!hasPrev)">先頭</button>
         <button type="submit" id="btnPagePrev" class="btn btn-outline-primary btn-sm" formaction="@Url.Action("Move")" name="dir" value="prev" disabled="@(!hasPrev)">前へ</button>
+        @* ページ番号の入力（DEC-CMN-08）：今のページ番号を出し、番号を入れて Enter でそのページへ移る。ページが 1 つ以下でも活性（DEC-CMN-13） *@
+        <input type="text" id="pageNo" name="GoPage" value="@Model.PageNo" data-current="@Model.PageNo" autocomplete="off" class="form-control form-control-sm d-inline-block" style="width:5em" />
         <button type="submit" id="btnPageNext" class="btn btn-outline-primary btn-sm" formaction="@Url.Action("Move")" name="dir" value="next" disabled="@(!hasNext)">次へ</button>
         <button type="submit" id="btnPageLast" class="btn btn-outline-primary btn-sm" formaction="@Url.Action("Move")" name="dir" value="last" disabled="@(!hasNext)">末尾</button>
     </div>
@@ -146,4 +161,23 @@
 
 @* スクリプト・セクション（RenderSection("FooterScriptsSection", required: true)に出力されます） *@
 @section FooterScriptsSection{
+    <script>
+        // ページ番号の入力欄（#pageNo）で Enter：整数なら送信元 #btnPageGo を押してページ移動（検索の暗黙の送信に行かない）。
+        // 空・整数でない値は移らず、今のページ番号に戻す（メッセージは出さない。DEC-CMN-08）。
+        // 送信を止めるときは、送信の処理 Fx_OnSubmit（フォームの onsubmit）を呼ばない（送信済みの印と処理中ダイアログを残さない）。
+        (function () {
+            var box = document.getElementById('pageNo');
+            var go = document.getElementById('btnPageGo');
+            if (!box || !go) return;
+            box.addEventListener('keydown', function (e) {
+                if (e.key !== 'Enter' && e.keyCode !== 13) return;
+                e.preventDefault();
+                if (!/^-?[0-9]+$/.test(box.value)) {
+                    box.value = box.getAttribute('data-current');
+                    return;
+                }
+                go.click();
+            });
+        })();
+    </script>
 }

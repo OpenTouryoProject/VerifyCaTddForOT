@@ -14,6 +14,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/13  実装役            新規作成
 //*  2026/12/01  実装役            共通メッセージ領域を 1 件 1 行にし、検証エラーと 0 件の知らせを両方出す（OrdTfMessagesCase13）。二重送信の防止に return を付けた
+//*  2026/12/01  実装役            並べ替えの保持（PSortColumn・PSortDescending）とページ番号の入力（GoPage）を足した（OrdTfListCase13）
 //**********************************************************************************
 
 using System;
@@ -45,6 +46,9 @@ namespace MVC_Sample.Models.ViewModels
         /// <summary>出荷状況（I05）</summary>
         public string ShippedStatus { get; set; }
 
+        /// <summary>ページ番号の入力欄（DEC-CMN-08）に入れられた値（画面の入力のまま。Move の goto で使う）</summary>
+        public string GoPage { get; set; }
+
         #endregion
 
         #region 一覧状態の保持（hidden。最後に実行した検索の条件・ページ。DEC-ORD-04）
@@ -63,6 +67,12 @@ namespace MVC_Sample.Models.ViewModels
 
         /// <summary>保持：出荷状況</summary>
         public string PShippedStatus { get; set; }
+
+        /// <summary>保持：並べ替える列のキー（空は既定の並び。EV-ORD-105）</summary>
+        public string PSortColumn { get; set; }
+
+        /// <summary>保持：true = 降順</summary>
+        public bool PSortDescending { get; set; }
 
         /// <summary>保持：現在ページ</summary>
         public int PPageNo { get; set; }
