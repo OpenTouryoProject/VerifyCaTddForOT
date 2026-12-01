@@ -20,6 +20,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Playwright;
 using NUnit.Framework;
+using static Microsoft.Playwright.Assertions;
 
 namespace WebForms_Sample.E2ETests
 {
@@ -31,6 +32,51 @@ namespace WebForms_Sample.E2ETests
     {
         /// <summary>送信の応答を遅らせる時間。処理中ダイアログが出るまで（2000 ms。OpenTouryo の common.js の Fx_SetProgressDialog。配布物）より十分に長い</summary>
         public const int HoldMs = 3500;
+
+        /// <summary>処理中ダイアログの 2000 ms に余裕を足した待ち</summary>
+        public const int WaitPastProgressDelayMs = 3000;
+
+        /// <summary>1 回目の POST が route に出る（件数 1）のを最大 3 秒待つ（固定の待ちではない）。出なければ失敗</summary>
+        private static async Task WaitFirstPostAsync(PostCounter posts)
+        {
+            DateTime deadline = DateTime.Now.AddSeconds(3);
+            while (posts.Count < 1 && DateTime.Now < deadline) await Task.Delay(50);
+            Assert.That(posts.Count, Is.EqualTo(1), "1 回目の送信の POST が出ていない");
+        }
+
+        /// <summary>
+        /// 送信中に同じボタンをもう一度押す。画面の中央へスクロールして位置を取り、1 回目は NoWaitAfter で押し、
+        /// 1 回目の POST が出てから、取っておいた位置をマウスで押す（ClickAsync は進行中の画面の移動の完了を待つため）
+        /// </summary>
+        public static async Task ClickTwiceWhileSendingAsync(IPage page, string selector, PostCounter posts)
+        {
+            await Expect(page.Locator(selector)).ToBeEnabledAsync();
+            await page.Locator(selector).EvaluateAsync("e => e.scrollIntoView({ block: 'center' })");
+            LocatorBoundingBoxResult box = await page.Locator(selector).BoundingBoxAsync();
+            await page.ClickAsync(selector, new PageClickOptions { NoWaitAfter = true });
+            await WaitFirstPostAsync(posts);
+            await page.Mouse.ClickAsync(box.X + box.Width / 2, box.Y + box.Height / 2);
+        }
+
+        /// <summary>送信中に入力欄でもう一度キー（Enter）を押す。2 回目は Keyboard.PressAsync（画面の移動を待たない）</summary>
+        public static async Task PressTwiceWhileSendingAsync(IPage page, string selector, string key, PostCounter posts)
+        {
+            await Expect(page.Locator(selector)).ToBeVisibleAsync();
+            await page.PressAsync(selector, key, new PagePressOptions { NoWaitAfter = true });
+            await WaitFirstPostAsync(posts);
+            await page.Keyboard.PressAsync(key);
+        }
+
+        /// <summary>
+        /// 送信を止めたとき：処理中ダイアログの 2000 ms を過ぎるまで固定で 1 回だけ待ち（「無い」は待ちの終わりを持たない）、
+        /// ダイアログとマスクが無いこと
+        /// </summary>
+        public static async Task ExpectNoProgressDialogAsync(IPage page)
+        {
+            await page.WaitForTimeoutAsync(WaitPastProgressDelayMs);
+            await Expect(page.Locator("#AjaxProgressDialog")).ToHaveCountAsync(0);
+            await Expect(page.Locator(".dialog-mask")).ToHaveCountAsync(0);
+        }
 
         /// <summary>route を通った POST の件数を数える口</summary>
         internal sealed class PostCounter

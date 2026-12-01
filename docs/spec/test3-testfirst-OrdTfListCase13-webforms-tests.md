@@ -230,3 +230,19 @@ B層で確かめることは繰り返さない（列ごとの並び・同値・N
 - **規約「画面共通」の `<input type="date">`（WebForms は `TextBox` の `TextMode="Date"`）**（`cmn-framework.md`）は、ケース 3 の受注一覧の日付の入力（テキスト `yyyy/MM/dd`）に当たっていない。前の回の 7 章に「5 回目の作者判断で `<input type="date">` は入れていない」とある（ケース 1 と同じ）。この回の範囲（並べ替え・ページ番号の入力）ではないので扱わない。ケース 1・3 の日付の入力を規約に合わせる回が要るかは、司令役が判断する。
 - マスタページのフォームの `defaultbutton="btnMain1"`（`footerScreen.master` 62 行）は、受注一覧の検索条件の入力欄で Enter を押すと検索ボタンを押す。ケース 3 の `#pageNo` の Enter は、これと衝突するので、1.1 に「script で捕まえる」を書いた。マスタページは直さない決まりなので、画面の script で対応する。
 - ケース 1 の段 4 のレビューの指摘（並べ替えの列キーの許可リスト照合を B層へ渡す直前の 1 か所に置く）を、ケース 3 の契約（1.1）に先に入れた。
+
+## 9. 段 2 の結果（実測。HEAD の実装で流した）
+
+- 流し方：`MSBuild WebForms_Sample.csproj -nr:false` で Web を組み（HEAD のまま）、`dotnet build` でテストを組み、`dotnet test --no-build`（net48・IIS Express・空きポート）。全件 79 件。
+- **結果：失敗 53・合格 26**（約 9.4 分）。見込みどおり。合格の 26 は、前の回の 24 件と、N-3 の `関連チェック_次へ`・`項目の違反_次へ` の 2 件。
+- **失敗した 53 件の落ち方**：すべてアサーション（`Expect`）で落ちた。アプリの起動・ログイン・コンパイルで落ちたものは無い。
+  - 見出しの操作・`#pageNo` が無い（51 件）：`Locator expected to be … element(s) not found`（`#sort…`・`#pageNo`）。W-1・W-2・W-4〜W-9・P-1〜P-7・S-3〜S-5・N-3 の `*_並べ替え`・`*_ページ番号`・N-4〜N-7。
+  - W-3（`合計金額`・`状況`。2 件）：構造の確かめで落ちた（`Locator expected to have count '1' / But was: '0'`。並べ替え可の `th` にクリックできる要素が無い）。
+- **最初から通った 2 件**：N-3 の `関連チェック_次へ`・`項目の違反_次へ`（見込みどおり。今の `MovePage` は先頭で `ClearMessages` を呼ぶので、エラーは次の操作で消える）。何かを見ていることを、次の壊す確かめで確かめた。
+- **壊す確かめ（N-3 の `*_次へ`）**
+  - 壊した箇所：`OrdTf.aspx.cs` の `MovePage` の先頭の `this.ClearMessages();` を外した（前の検索のエラーを ViewState で次のポストバックへ持ち越す）。
+  - 落ちたケース：`関連チェック_次へ`・`項目の違反_次へ`（ViewState で持ち越されるという見込みどおり。代替の壊し方は要らなかった）。
+  - 落ち方の例：`関連チェック_次へ` は `行の数が違う（期待 0：／実際 1：[(text-danger) 受注日の開始は終了以前を指定してください。]）`。`項目の違反_次へ` は `#OrderDateFromError` が `Expected: 空 / But was: '受注日は yyyy/MM/dd の形式で指定してください。'`（同じ壊し方で、`*_並べ替え`・`*_ページ番号` は `#sort…`・`#pageNo` が無くて先に落ちるので、壊し方の確かめにならない。段 4 の後で確かめる）。
+  - 戻した後：`OrdTf.aspx.cs` をコピーで戻し、更新時刻を今にして Web を組み直した。`git status` に Web の差分は無い。戻した後の全件：**失敗 53・合格 26（同じ。流し直した 3 回目）**。1 回目は、流している途中で SQL Server のコンテナ（`localservicesondocker-sqlserver-1`）が再起動して DB に接続できなくなり（失敗 71）、後始末が間に合わなかった 1 件のテストの行（顧客 `XYPYS`〔会社名 `TfK…`〕と受注 45 件）が残ったので、そのテストが入れた行だけを手で消して件数を始めの値に戻してから流し直した（環境の中断。コードの問題ではない）。2 回目は、途中で IIS Express が止まり（`ERR_CONNECTION_REFUSED`。失敗 66）、環境の一時的なものと判断して流し直した。
+- 後始末の確かめ：Northwind2 の件数は、始めも終わりも 受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21 件で同じ。IIS Express は残っていない。仕様のクローン（NorthwindDbSampleSpec）に差分は無い（e88277a）。
+- 補助の足し方：`TestData.NewShipper` は `mark` 指定時に `"TfSh" + 目印 + GUID 7 桁`。`SubmitGuard` に `ClickTwiceWhileSendingAsync`・`PressTwiceWhileSendingAsync`・`ExpectNoProgressDialogAsync`（と非公開の `WaitFirstPostAsync`）を足した（ケース 1 と同じ中身）。`OrdTfScreenTests` の `SortAsync` は今の `ClickAsync`（ポストバックの完了を待つ）で押す。`GoPageAsync`・`ReloadedAsync` はケース 1 と同じ。W-3 の構造の確かめは `button, a, input` の数。`NoWaitAfter` の非推奨の警告（CS0612）は消していない。
