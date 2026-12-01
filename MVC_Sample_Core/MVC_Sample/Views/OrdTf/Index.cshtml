@@ -19,6 +19,7 @@
     //*  2026/11/25  実装役            「操作」列と各行の出荷更新（B04）を追加（EV-ORD-108。出荷ダイアログを開く）
     //*  2026/11/30  実装役            共通メッセージ領域を部分ビュー（1 件 1 行）に（受注管理のメッセージの重なり）
     //*  2026/11/30  実装役            送信を止めたときに Fx_OnSubmit を呼ばない（onsubmit の属性をやめ、画面の script の検証の後に呼ぶ。受注一覧の送信の止め方の直し）
+    //*  2026/12/01  実装役            送信の戻り値を使う（Fx_OnSubmit が false なら preventDefault して 2 回目の送信を止める。二重送信の防止。OrdTfDoubleSubmit）
     //**********************************************************************************
 *@
 
@@ -195,7 +196,8 @@
         form.addEventListener("submit", function (e) {
             var s = e.submitter;
             // 検索以外の送信（ページ移動・並べ替え・ページ番号の Enter）は止めない。フレームワークの送信の処理（二重送信の防止・処理中ダイアログ）を呼ぶ
-            if (!s || (s.id !== "btnMain1" && s.id !== "btnSearchImplicit")) { Fx_OnSubmit(); return; }
+            // 2 回目の送信（送信中にもう一度押した）は Fx_OnSubmit が false を返すので、preventDefault で止める（return Fx_OnSubmit() と同じ。二重送信の防止）
+            if (!s || (s.id !== "btnMain1" && s.id !== "btnSearchImplicit")) { if (!Fx_OnSubmit()) { e.preventDefault(); } return; }
             var bad = false;
             [["OrderDateFrom", "OrderDateFromError"], ["OrderDateTo", "OrderDateToError"]].forEach(function (p) {
                 var input = document.getElementById(p[0]);
@@ -206,7 +208,7 @@
             // 止めたときは、フレームワークの送信の処理（Fx_OnSubmit）を呼ばない（呼ぶと送信済みの印と処理中ダイアログが残り、以後の送信もできない）。
             // 止めないときは、検証の後に呼ぶ（以前はフォームの onsubmit の属性が検証より先に動いていた）
             if (bad) { e.preventDefault(); return; }
-            Fx_OnSubmit();
+            if (!Fx_OnSubmit()) { e.preventDefault(); }
         });
         // ページ番号の入力欄の Enter は、ページ移動の送信（btnPageGo）にする
         var pageNo = document.getElementById("pageNo");

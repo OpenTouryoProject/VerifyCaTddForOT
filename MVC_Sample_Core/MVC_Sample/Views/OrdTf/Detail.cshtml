@@ -20,6 +20,7 @@
     //*  2026/11/26  実装役            納品書（B04）・請求書（B05）を追加（EV-ORD-204。帳票プレビューへ遷移）
     //*  2026/11/26  実装役            受注管理の直し（OrdTfRevise）：削除は出荷済で非活性（DEC-ORD-78）、商品マスタに無い明細の警告（DEC-ORD-73）
     //*  2026/11/30  実装役            共通メッセージ領域を部分ビュー（1 件 1 行）に。警告をほかのメッセージと重ねて出す（受注管理のメッセージの重なり）
+    //*  2026/12/01  実装役            削除のフォームに二重送信の防止（onsubmit="return Fx_OnSubmit();"。確認ダイアログは onclick で送信の前。OrdTfDoubleSubmit）
     //**********************************************************************************
 *@
 
@@ -64,7 +65,7 @@
 }
 
 @* 本文レイアウト（RenderBodyに出力されます） *@
-<form id="OrdTfDeleteForm" method="post" action="@Url.Action("Delete")">
+<form id="OrdTfDeleteForm" method="post" action="@Url.Action("Delete")" onsubmit="return Fx_OnSubmit();">
     @Html.AntiForgeryToken()
     <input type="hidden" name="id" value="@d.OrderID" />
     <input type="hidden" name="rowVersion" value="@d.RowVersion" />
