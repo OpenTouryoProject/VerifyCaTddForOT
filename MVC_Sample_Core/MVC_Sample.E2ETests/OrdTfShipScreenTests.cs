@@ -1198,5 +1198,48 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#status")).ToHaveTextAsync("出荷済");
             await ExpectRowsAsync(Loc("#messageArea"), WarningRow("商品マスタに無い商品の明細があります。"), InfoRow("受注 ID " + e.O + " の出荷情報を更新しました。"));
         }
+
+        // ================================================================ 受注管理の二重送信の防止（OrdTfDoubleSubmit）
+        // 仕様：docs/spec/test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md（NorthwindDbSampleSpec@90a6525）の 4.5。
+        // 期待は DEC-ORD-85 の範囲だけ（送信が 1 件・在庫と出荷日が 1 回分だけ変わる・1 回目の結果だけが見える）。作り方（無効化・印・処理中の表示）は見ない。
+
+        [Test, Basis("DEC-ORD-85"), Basis("EV-ORD-402"), Basis("OD-T5")]
+        public async Task 出荷_確定の送信中の2回目の押下は送らない()
+        {
+            Es e = NewEs();
+            await OpenFromListAsync(e.K, e.O);
+            await FillShipAsync("2198-05-01", e.S1, "20");
+            SubmitGuard.PostCounter posts = await SubmitGuard.HoldAndCountPostsAsync(page, SubmitGuard.HoldMs);
+
+            await SubmitGuard.ClickTwiceWhileSendingAsync(page, "#shipMain1", posts);
+
+            await Expect(Loc("#shipDialog")).ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 10000 });
+            await ExpectListMessageAsync(e.O, "の出荷情報を更新しました。", Info);   // 領域はこの 1 行だけ（ERR-CONFLICT の行が無い）
+            Assert.That(posts.Count, Is.EqualTo(1), "2 回目の送信が止められていない（POST の件数）");
+            TestData.OrderRow db = TestData.GetOrder(e.O);
+            Assert.That(db.ShippedDate, Is.EqualTo(new DateTime(2198, 5, 1)));
+            Assert.That(db.RowVersion, Is.EqualTo(2));
+            Assert.That(TestData.GetUnitsInStock(e.P1), Is.EqualTo(7));
+            Assert.That(TestData.GetUnitsInStock(e.P2), Is.EqualTo(3));
+        }
+
+        [Test, Basis("DEC-ORD-85"), Basis("EV-ORD-403"), Basis("OD-T5")]
+        public async Task 出荷_取消の送信中の2回目の押下は送らない()
+        {
+            Es e = NewEs(7, 3, Shipped0405, 7.25m);
+            await OpenFromListAsync(e.K, e.O);
+            SubmitGuard.PostCounter posts = await SubmitGuard.HoldAndCountPostsAsync(page, SubmitGuard.HoldMs);
+
+            await SubmitGuard.ClickTwiceWhileSendingAsync(page, "#shipMain2", posts);   // 確認ダイアログは承認される（出る回数は見ない）
+
+            await Expect(Loc("#shipDialog")).ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 10000 });
+            await ExpectListMessageAsync(e.O, "の出荷を取り消しました。", Info);
+            Assert.That(posts.Count, Is.EqualTo(1), "2 回目の送信が止められていない（POST の件数）");
+            TestData.OrderRow db = TestData.GetOrder(e.O);
+            Assert.That(db.ShippedDate, Is.Null);
+            Assert.That(db.RowVersion, Is.EqualTo(2));
+            Assert.That(TestData.GetUnitsInStock(e.P1), Is.EqualTo(10));
+            Assert.That(TestData.GetUnitsInStock(e.P2), Is.EqualTo(5));
+        }
     }
 }

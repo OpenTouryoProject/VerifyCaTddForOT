@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Playwright;
 using NUnit.Framework;
@@ -29,18 +30,73 @@ namespace MVC_Sample.E2ETests
             await Expect(page.Locator(".dialog-mask")).ToHaveCountAsync(0);
         }
 
+        /// <summary>route を通った POST の件数を数える口</summary>
+        internal sealed class PostCounter
+        {
+            private int count;
+            public int Count { get { return Volatile.Read(ref count); } }
+            internal void Increment() { Interlocked.Increment(ref count); }
+        }
+
         /// <summary>POST の要求だけを ms ミリ秒待ってから通す（GET はすぐ通す）</summary>
         public static Task HoldPostsAsync(IPage page, int ms)
         {
-            return page.RouteAsync("**/*", async route =>
+            return HoldAndCountPostsAsync(page, ms);
+        }
+
+        /// <summary>
+        /// HoldPostsAsync と同じに待たせ、route に入った POST の件数を数える（docs/spec/test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md の 2.1）。
+        /// 2 回目が送られたかは、画面の移動が終わらないので page.Request の発火ではなく route の通過で数える
+        /// </summary>
+        public static async Task<PostCounter> HoldAndCountPostsAsync(IPage page, int ms)
+        {
+            PostCounter counter = new PostCounter();
+            await page.RouteAsync("**/*", async route =>
             {
                 try
                 {
-                    if (route.Request.Method == "POST") await Task.Delay(ms);
+                    if (route.Request.Method == "POST")
+                    {
+                        counter.Increment();
+                        await Task.Delay(ms);
+                    }
                     await route.ContinueAsync();
                 }
-                catch (PlaywrightException) { /* 待つ間にページが閉じた */ }
+                catch (PlaywrightException) { /* 待つ間にページが閉じた・要求が取り消された */ }
             });
+            return counter;
+        }
+
+        /// <summary>1 回目の POST が route に出る（件数が 1 以上になる）まで待つ。最大 3 秒の待ち合わせ（固定の待ちではない）</summary>
+        private static async Task WaitFirstPostAsync(PostCounter posts)
+        {
+            DateTime deadline = DateTime.Now.AddSeconds(3);
+            while (posts.Count < 1 && DateTime.Now < deadline) await Task.Delay(50);
+            Assert.That(posts.Count, Is.GreaterThanOrEqualTo(1), "1 回目の送信の POST が出ていない");
+        }
+
+        /// <summary>
+        /// 送信中に同じボタンをもう一度押す。1 回目を NoWaitAfter で押し、1 回目の POST が route に出た後で、
+        /// 押す前に画面の中央へスクロールして取っておいた位置を Mouse.ClickAsync で押す
+        /// （出る前に押すと予定中の送信の置き換えになる。ClickAsync・EvaluateAsync は進行中の移動の完了を待つので、マウスで押す）
+        /// </summary>
+        public static async Task ClickTwiceWhileSendingAsync(IPage page, string selector, PostCounter posts)
+        {
+            await Expect(page.Locator(selector)).ToBeEnabledAsync();
+            await page.Locator(selector).EvaluateAsync("e => e.scrollIntoView({ block: 'center' })");
+            LocatorBoundingBoxResult box = await page.Locator(selector).BoundingBoxAsync();
+            await page.ClickAsync(selector, new PageClickOptions { NoWaitAfter = true });
+            await WaitFirstPostAsync(posts);
+            await page.Mouse.ClickAsync(box.X + box.Width / 2, box.Y + box.Height / 2);
+        }
+
+        /// <summary>送信中に入力欄でもう一度キーを押す（Enter）。2 回目は Keyboard.PressAsync（画面の移動を待たない）</summary>
+        public static async Task PressTwiceWhileSendingAsync(IPage page, string selector, string key, PostCounter posts)
+        {
+            await Expect(page.Locator(selector)).ToBeVisibleAsync();
+            await page.PressAsync(selector, key, new PagePressOptions { NoWaitAfter = true });
+            await WaitFirstPostAsync(posts);
+            await page.Keyboard.PressAsync(key);
         }
 
         /// <summary>

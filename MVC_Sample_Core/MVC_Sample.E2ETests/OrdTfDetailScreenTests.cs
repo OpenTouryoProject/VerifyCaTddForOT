@@ -766,5 +766,82 @@ namespace MVC_Sample.E2ETests
             await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgConflict), WarningRow(MsgMissing));
             Assert.That(TestData.CountOrders(o), Is.EqualTo(1));
         }
+
+        // ================================================================ 受注管理の二重送信の防止（OrdTfDoubleSubmit）
+        // 仕様：docs/spec/test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md（NorthwindDbSampleSpec@90a6525）の 4.3。
+
+        /// <summary>顧客 K の受注 2 件のうち、一覧の 1 行目（新しい方）の詳細を開く。削除する受注 t と残る受注 r を返す</summary>
+        private async Task<int[]> OpenFirstOfTwoAsync()
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 2, Start2198);
+            int t = ids[1], r = ids[0];   // 一覧は受注日の降順なので、1 行目は ids[1]
+            await OpenAndSearchAsync(k);
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(t.ToString());
+            return new[] { t, r };
+        }
+
+        [Test, Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"), Basis("EV-ORD-203")]
+        public async Task 削除_送信中の2回目の送信は止める()
+        {
+            int[] o = await OpenFirstOfTwoAsync();
+            int t = o[0], r = o[1];
+            SubmitGuard.PostCounter posts = await SubmitGuard.HoldAndCountPostsAsync(page, SubmitGuard.HoldMs);
+
+            await SubmitGuard.ClickTwiceWhileSendingAsync(page, "#btnMain1", posts);
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10000 });
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + t + " を削除しました。"));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 1 件");
+            Assert.That(posts.Count, Is.EqualTo(1), "2 回目の送信が止められていない（POST の件数）");
+            Assert.That(TestData.CountOrders(t), Is.EqualTo(0));
+            Assert.That(TestData.CountOrders(r), Is.EqualTo(1));
+        }
+
+        [Test, Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"), Basis("EV-ORD-203")]
+        public async Task 削除_承認すると送信され処理中ダイアログが出る()
+        {
+            int[] o = await OpenFirstOfTwoAsync();
+            int t = o[0];
+            await SubmitGuard.HoldPostsAsync(page, SubmitGuard.HoldMs);
+            Task<bool> dialog = await SubmitGuard.WatchProgressDialogAsync(page);
+
+            await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+            await page.ClickAsync("#btnMain1", new PageClickOptions { NoWaitAfter = true });
+
+            await SubmitGuard.ExpectProgressDialogAsync(dialog);
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10000 });
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + t + " を削除しました。"));
+            Assert.That(TestData.CountOrders(t), Is.EqualTo(0));
+        }
+
+        [Test, Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"), Basis("EV-ORD-203"), Basis("共通仕様 4 節（削除の確認）")]
+        public async Task 削除_確認を取り消したら処理中ダイアログは出ず_その後に承認すると削除される()
+        {
+            int[] o = await OpenFirstOfTwoAsync();
+            int t = o[0];
+            List<string> cancelledPosts = DateInput.RecordPosts(page);
+            acceptDialog = false;
+
+            await page.ClickAsync("#btnMain1");
+            await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+
+            Assert.That(dialogs, Is.EqualTo(new List<string> { "受注 ID " + t + " を削除します。よろしいですか？" }));
+            await SubmitGuard.ExpectNoProgressDialogAsync(page);
+            await DateInput.ExpectNoPostAsync(page, cancelledPosts);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(t.ToString());
+            Assert.That(TestData.CountOrders(t), Is.EqualTo(1));
+
+            acceptDialog = true;
+            SubmitGuard.PostCounter posts = await SubmitGuard.HoldAndCountPostsAsync(page, SubmitGuard.HoldMs);
+            await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+            await page.ClickAsync("#btnMain1", new PageClickOptions { NoWaitAfter = true });
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10000 });
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + t + " を削除しました。"));
+            Assert.That(posts.Count, Is.EqualTo(1));
+            Assert.That(TestData.CountOrders(t), Is.EqualTo(0));
+        }
     }
 }

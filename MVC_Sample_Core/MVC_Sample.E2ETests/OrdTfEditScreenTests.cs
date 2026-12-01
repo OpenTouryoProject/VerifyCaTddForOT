@@ -788,6 +788,16 @@ namespace MVC_Sample.E2ETests
         /// <summary>登録を開いて、K・E・S と日付・送料・明細 2 行を入れて保存する。採番された受注 ID（詳細の #orderId）を返す</summary>
         private async Task<int> RegisterAsync(Ctx c)
         {
+            await FillRegisterAsync(c);
+            await ClickAsync("#btnMain1");
+            await Expect(Loc("#detailList")).ToBeVisibleAsync();
+            string id = await Loc("#orderId").InnerTextAsync();
+            return int.Parse(id.Trim());
+        }
+
+        /// <summary>登録を開いて、K・E・S と日付・送料・明細 2 行を入れる（保存ボタンを押す直前まで）</summary>
+        private async Task FillRegisterAsync(Ctx c)
+        {
             await OpenNewAsync();
             await SelectAsync("#CustomerID", c.K);
             await SelectAsync("#EmployeeID", c.E.ToString());
@@ -802,10 +812,6 @@ namespace MVC_Sample.E2ETests
             await ClickAsync("#btnAddLine");
             await Expect(Lines).ToHaveCountAsync(2);
             await LineSelectAsync(1, c.P2);
-            await ClickAsync("#btnMain1");
-            await Expect(Loc("#detailList")).ToBeVisibleAsync();
-            string id = await Loc("#orderId").InnerTextAsync();
-            return int.Parse(id.Trim());
         }
 
         [Test, Basis("EV-ORD-308"), Basis("SC-ORD-02"), Basis("DEC-ORD-35"), Basis("規約：同時に当たるメッセージ")]
@@ -1697,6 +1703,94 @@ namespace MVC_Sample.E2ETests
 
             await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgDup), Missing);
             await Expect(Row(2).Locator(".line-product")).ToHaveValueAsync("");
+        }
+
+        // ================================================================ 受注管理の二重送信の防止（OrdTfDoubleSubmit）
+        // 仕様：docs/spec/test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md（NorthwindDbSampleSpec@90a6525）の 4.4。
+
+        /// <summary>編集：K の受注 o に明細 2 行を入れ、編集を開いて送料を 9 に変える（保存ボタンを押す直前まで）</summary>
+        private async Task<int> PrepareEditAsync(Ctx c)
+        {
+            int o = NewEditOrder(c);
+            data.NewDetail(o, c.P1, 100.00m, 12, 0.15f);
+            data.NewDetail(o, c.P2, 50.00m, 2, 0.25f);
+            await OpenEditAsync(o);
+            await Expect(Lines).ToHaveCountAsync(2);
+            await SetAsync("#Freight", "9");
+            return o;
+        }
+
+        private static readonly LocatorAssertionsToBeVisibleOptions SlowVisible = new LocatorAssertionsToBeVisibleOptions { Timeout = 10000 };
+
+        [Test, Basis("規約：送信を止めたら送信の処理を呼ばない"), Basis("VAL-DATE"), Basis("DEC-CMN-05"), Basis("DEC-ORD-30"), Basis("EV-ORD-308")]
+        public async Task 保存_形式違反で止めた後に直して保存すると送信され詳細へ遷移する()
+        {
+            Ctx c = NewCtx();
+            await FillRegisterAsync(c);
+            await DateInput.TypePartialAsync(page, "#OrderDate");   // 入力途中の値
+            await ClickAsync("#btnMain1");
+            await Expect(Loc("#OrderDateError")).ToHaveTextAsync(NonEmpty);
+            await SubmitGuard.ExpectNoProgressDialogAsync(page);   // 止めた後の状態（ダイアログとマスクが無い）を、直す操作の前に確かめる
+
+            List<string> posts = DateInput.RecordPosts(page);
+            await SetAsync("#OrderDate", "2198-03-05");
+            await ClickAsync("#btnMain1");
+
+            await Expect(Loc("#detailList")).ToBeVisibleAsync();
+            string n = (await Loc("#orderId").InnerTextAsync()).Trim();
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + n + " を保存しました。"));
+            Assert.That(posts.Count, Is.EqualTo(1), "保存が送られている（POST：" + string.Join(", ", posts) + "）");
+            Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(1));
+        }
+
+        [TestCase("登録")]
+        [TestCase("編集")]
+        [Basis("規約：送信を止めないときは送信の処理を呼ぶ（二重送信の防止を外さない）"), Basis("EV-ORD-308")]
+        public async Task 保存_正しい入力は送信され処理中ダイアログが出る(string mode)
+        {
+            Ctx c = NewCtx();
+            int o = 0;
+            if (mode == "登録") await FillRegisterAsync(c); else o = await PrepareEditAsync(c);
+            await SubmitGuard.HoldPostsAsync(page, SubmitGuard.HoldMs);
+            Task<bool> dialog = await SubmitGuard.WatchProgressDialogAsync(page);
+
+            await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+            await page.ClickAsync("#btnMain1", new PageClickOptions { NoWaitAfter = true });
+
+            await SubmitGuard.ExpectProgressDialogAsync(dialog);
+            await Expect(Loc("#detailList")).ToBeVisibleAsync(SlowVisible);
+            string n = (await Loc("#orderId").InnerTextAsync()).Trim();
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + n + " を保存しました。"));
+            if (mode == "登録") Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(1));
+            else
+            {
+                Assert.That(n, Is.EqualTo(o.ToString()));
+                await Expect(Loc("#freight")).ToHaveTextAsync("9.00");
+            }
+        }
+
+        [TestCase("登録")]
+        [TestCase("編集")]
+        [Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"), Basis("EV-ORD-308")]
+        public async Task 保存_送信中の2回目の送信は止める(string mode)
+        {
+            Ctx c = NewCtx();
+            int o = 0;
+            if (mode == "登録") await FillRegisterAsync(c); else o = await PrepareEditAsync(c);
+            SubmitGuard.PostCounter posts = await SubmitGuard.HoldAndCountPostsAsync(page, SubmitGuard.HoldMs);
+
+            await SubmitGuard.ClickTwiceWhileSendingAsync(page, "#btnMain1", posts);
+
+            await Expect(Loc("#detailList")).ToBeVisibleAsync(SlowVisible);
+            string n = (await Loc("#orderId").InnerTextAsync()).Trim();
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + n + " を保存しました。"));
+            Assert.That(posts.Count, Is.EqualTo(1), "2 回目の送信が止められていない（POST の件数）");
+            if (mode == "登録") Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(1));
+            else
+            {
+                Assert.That(n, Is.EqualTo(o.ToString()));
+                Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(2));
+            }
         }
     }
 }

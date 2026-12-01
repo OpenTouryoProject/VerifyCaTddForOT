@@ -1193,5 +1193,110 @@ namespace MVC_Sample.E2ETests
                 await Expect(Cell(i, 1)).ToHaveTextAsync(data.CustomerNames[k]);
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
         }
+
+        // ================================================================ 受注管理の二重送信の防止（OrdTfDoubleSubmit）
+        // 仕様：docs/spec/test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md（NorthwindDbSampleSpec@90a6525）の 4.1・4.2。
+
+        [TestCase("検索ボタン")]
+        [TestCase("検索のEnter")]
+        [TestCase("次へ")]
+        [TestCase("並べ替え")]
+        [TestCase("ページ番号のEnter")]
+        [Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"), Basis("EV-ORD-102"), Basis("EV-ORD-104"), Basis("EV-ORD-105"),
+            Basis("DEC-ORD-04"), Basis("DEC-ORD-19"), Basis("DEC-CMN-08")]
+        public async Task 送信_送信中の2回目の送信は止める(string target)
+        {
+            string k = data.NewCustomer('K');
+            bool twoPages = target == "次へ" || target == "ページ番号のEnter";
+            List<int> ids = data.NewOrdersSequence(k, twoPages ? 21 : 2, Start2198);
+
+            await OpenAsync();
+            await SelectAsync("#CustomerID", k);
+            if (twoPages || target == "並べ替え")
+            {
+                await SearchAsync();
+                if (twoPages)
+                {
+                    await Expect(Rows).ToHaveCountAsync(20);
+                    await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 2 ページ");
+                }
+                else
+                {
+                    await ExpectListAsync(Range(ids, 2, 1));   // 押す前：2 行・既定の並び（受注日の降順）
+                }
+            }
+            if (target == "検索のEnter") await FillAsync("#OrderDateFrom", "2000-01-01");
+            if (target == "ページ番号のEnter") await FillAsync("#pageNo", "2");
+
+            SubmitGuard.PostCounter posts = await SubmitGuard.HoldAndCountPostsAsync(page, SubmitGuard.HoldMs);
+            switch (target)
+            {
+                case "検索ボタン": await SubmitGuard.ClickTwiceWhileSendingAsync(page, "#btnMain1", posts); break;
+                case "検索のEnter": await SubmitGuard.PressTwiceWhileSendingAsync(page, "#OrderDateFrom", "Enter", posts); break;
+                case "次へ": await SubmitGuard.ClickTwiceWhileSendingAsync(page, "#btnPageNext", posts); break;
+                case "並べ替え": await SubmitGuard.ClickTwiceWhileSendingAsync(page, "#sortOrderID", posts); break;
+                default: await SubmitGuard.PressTwiceWhileSendingAsync(page, "#pageNo", "Enter", posts); break;
+            }
+
+            LocatorAssertionsToHaveCountOptions slow = new LocatorAssertionsToHaveCountOptions { Timeout = 10000 };
+            if (twoPages)
+            {
+                await Expect(Rows).ToHaveCountAsync(1, slow);
+                await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 2 ページ");
+            }
+            else
+            {
+                await Expect(Rows).ToHaveCountAsync(2, slow);
+                if (target == "並べ替え")
+                {
+                    // 押す前から 2 行あるので、応答（3500 ms 遅らせている）で 1 行目が替わるのを 10 秒で待ってから、並びを確かめる
+                    await Expect(Cell(0, 0)).ToHaveTextAsync(ids[0].ToString(), new LocatorAssertionsToHaveTextOptions { Timeout = 10000 });
+                    await ExpectListAsync(new[] { ids[0], ids[1] });   // 受注 ID の昇順
+                }
+                else await Expect(Loc("#totalCount")).ToHaveTextAsync("全 2 件");
+            }
+            Assert.That(posts.Count, Is.EqualTo(1), "2 回目の送信が止められていない（POST の件数）");
+        }
+
+        [TestCase("#OrderDateFrom")]
+        [TestCase("#OrderDateTo")]
+        [Basis("規約：同時に当たるメッセージ"), Basis("DEC-CMN-11"), Basis("DEC-CMN-05"), Basis("DEC-ORD-09"), Basis("VAL-DATE"),
+            Basis("EV-ORD-101"), Basis("DEC-ORD-03")]
+        public async Task 検索_項目の違反と0件の知らせが両方出る(string field)
+        {
+            string k = data.NewCustomer('K');   // 受注の無い顧客
+            bool from = field == "#OrderDateFrom";
+            string target = from ? "#OrderDateFromError" : "#OrderDateToError";
+            string other = from ? "#OrderDateToError" : "#OrderDateFromError";
+
+            // (1) 0 件
+            await OpenAndSearchAsync(k);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
+
+            // (2) 項目の違反（入力途中の値）：領域は 0 件の知らせだけ、違反は項目の直下。送信は止まる
+            await DateInput.TypePartialAsync(page, field);
+            List<string> posts = DateInput.RecordPosts(page);
+            await SearchAsync();
+            await Expect(Loc(target)).ToHaveTextAsync(MsgFormat);
+            await Expect(Loc(other)).ToHaveTextAsync(Empty);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
+            await Expect(Rows).ToHaveCountAsync(0);
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 0 件");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 1 ページ");
+            await ExpectPagerAsync(false, false, false, false);
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            Assert.That(await DateInput.IsBadInputAsync(page, field), Is.True, "入力途中のまま");
+            await DateInput.ExpectNoPostAsync(page, posts);
+
+            // (3) 空にして検索：送られ（止められていない）、0 件の知らせは当たり続ける
+            await FillAsync(field, "");
+            List<string> posts2 = DateInput.RecordPosts(page);
+            await SearchAsync();
+            await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
+            Assert.That(posts2.Count, Is.EqualTo(1), "検索が送られている（POST：" + string.Join(", ", posts2) + "）");
+        }
     }
 }
