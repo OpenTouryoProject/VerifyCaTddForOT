@@ -71,6 +71,16 @@ internal static class SubmitGuard
 
 止めない送信（3.）の流れ：`HoldPostsAsync` → `WatchProgressDialogAsync` → ボタンを押す（下の `NoWaitAfter`）→ `ExpectProgressDialogAsync` → 応答の後の画面を `Expect` で確かめる。
 
+## 二重送信の防止：2 回目が送られないこと
+- POST を遅らせ、**route に入った POST の件数**を数える（`HoldPostsAsync` に件数を足した形。送信の前後で画面の移動が終わらないので、`page.Request` の発火ではなく route の通過で数える）。
+- 2 回目の押し方（実測。ここを誤ると、二重送信の防止が無くても通る・押下が届かない）：
+  1. 押す前に、ボタンを**画面の中央へ**スクロールして位置を取る（`EvaluateAsync("e => e.scrollIntoView({ block: 'center' })")` → `BoundingBoxAsync()`）。
+     `ScrollIntoViewIfNeeded` で下端に出しただけだと、下端の要素（段落など）がボタンに重なり、マウスの押下が届かない（実測 Web Forms）。
+  2. 1 回目は `ClickAsync(..., new PageClickOptions { NoWaitAfter = true })`。
+  3. **1 回目の POST が route に出る（件数 1）まで待つ**（最大 3 秒の待ち合わせ。固定の待ちではない）。出る前に押すと、ブラウザが予定中の送信を置き換えるだけで、POST は 1 件のまま（何も確かめない）。
+  4. 取っておいた位置を **`page.Mouse.ClickAsync`** で押す（`ClickAsync`・`EvaluateAsync` は進行中の画面の移動の完了を待つので、応答の後の新しい画面を押してしまう。マウスの押下は待たない）。
+- 確かめ：応答の後の画面が出たとき、POST の件数 = 1。二重送信の防止を外す（`return` を外す・`FxDoubleTransmissionCheck` を off）と 2 になることを、壊して確かめる。
+
 ## `NoWaitAfter`
 - POST を遅らせている間にボタンを押すと、`ClickAsync` は既定で画面の移動の完了まで待つ。`new PageClickOptions { NoWaitAfter = true }`（Enter は `PagePressOptions`）で待たせない。
 - Playwright 1.63.0 では `NoWaitAfter` が非推奨（`CS0612` の警告）。**`#pragma` で消さない**（Playwright を上げたときに、警告と既定の待ちの変化に気付けるように残す）。

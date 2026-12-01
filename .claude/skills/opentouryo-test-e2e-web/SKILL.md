@@ -47,12 +47,15 @@ Edge の無い環境（Linux の CI など）だけ、`Channel` を外し、ビ�
 骨格は `references/snippets.md` の「net48」。セットアップの動作確認（`opentouryo-project-setup-config` ⑦）と同じ起動の仕方にする。
 
 1. **テストは Web をビルドしない。** 先に Web を msbuild でビルドしておく（`nuget restore` を含む。`opentouryo-project-setup-config` ⑦）。
+   **msbuild は `-nr:false`（ノードを再利用しない）で組む**（ノードが残ると、直後のテストの IIS Express が起動しないことがある：exit -1・接続拒否。実測 Web Forms）。
 2. **固定のポート**（実測 8090）。**起動の前に、そのポートが使われていないことを確かめ、使われていたら失敗させる**
    （前の回の IIS Express が残っていると、新しく起動できなくても古いプロセスが 200 を返し、古いビルドに対して通ってしまう）。
 3. **`iisexpress.exe /path:"<Web.config のあるフォルダ>" /port:<port> /clr:v4.0`** を `UseShellExecute = false` で起動し、
    **`OT_RESOURCE_ROOT`（または Web.config が参照する変数）を `ProcessStartInfo.EnvironmentVariables` に明示で入れる**。
 4. **ログインの要らない URL が 200 を返すまで待つ。** MVC_Sample は **`/Home/Login`**（`/Ping` は Forms 認証で 302 になる）。
    上限 3 分（ビューは初回のアクセスでコンパイルされる）。
+   それでも、起動の直後・ビューを書き換えた直後の**最初の画面**は、テストの `Expect` の既定（5 秒）を超えることがある（実測 MVC net48 で 1 件。流し直して通った）。
+   1 件だけ時間切れで落ちたら、流し直して確かめてから判断する（すぐ不具合・環境の問題としない）。
 5. `[OneTimeTearDown]` で **`Kill()` の後に `WaitForExit`**（net48 の `Process` に `entireProcessTree` は無い。IIS Express は子のプロセスを持たず、残らないことを実測）。
 
 **`.cshtml` の構文の誤りは msbuild を通る**（実行して初めて落ちる）。段 4 では `aspnet_compiler -v / -p <Web のフォルダ>` でビューを事前に確かめる。
