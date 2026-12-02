@@ -1522,6 +1522,69 @@ namespace MVC_Sample.E2ETests
             await ExpectPagerAsync(false, false, false, false);
         }
 
+        [TestCase("末尾")]
+        [TestCase("前へ")]
+        [TestCase("先頭")]
+        [Basis("DEC-CMN-08"), Basis("DEC-CMN-12"), Basis("DEC-ORD-03"), Basis("DEC-ORD-04"), Basis("EV-ORD-104"),
+            Basis("スキル opentouryo-layer-p-mvc：直前の条件で動く送信の送信元に formnovalidate（jQuery Validation に止められ、ダイアログが残る）")]
+        public async Task ページ移動_5桁の年が残っていても先頭と前へと末尾は直前の検索条件で移る(string button)
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 45, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 3 ページ");
+
+            // 前へ・先頭は 3 ページ目から押す（先頭と前へは 2 ページ目からだと結果が同じ）。末尾は 1 ページ目から押す
+            if (button != "末尾")
+            {
+                await ClickAsync("#btnPageLast");
+                await Expect(Loc("#pageInfo")).ToHaveTextAsync("3 / 3 ページ");
+            }
+
+            await FillFiveDigitYearAsync();
+            await SearchAsync();
+
+            // エラーの直後：直前の表示のまま（DEC-ORD-03）
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(MsgFormat);
+            if (button == "末尾")
+            {
+                await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 3 ページ");
+                await ExpectListAsync(Range(ids, 45, 26));
+            }
+            else
+            {
+                await Expect(Loc("#pageInfo")).ToHaveTextAsync("3 / 3 ページ");
+                await ExpectListAsync(Range(ids, 5, 1));
+            }
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+
+            await ClickAsync(button == "末尾" ? "#btnPageLast" : button == "前へ" ? "#btnPagePrev" : "#btnPageFirst");
+
+            // 押した後：直前の検索条件で移り、前の検索のエラーが消える。入力欄は入れた値のまま
+            if (button == "末尾")
+            {
+                await Expect(Loc("#pageInfo")).ToHaveTextAsync("3 / 3 ページ");
+                await ExpectListAsync(Range(ids, 5, 1));
+            }
+            else if (button == "前へ")
+            {
+                await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+                await ExpectListAsync(Range(ids, 25, 6));
+            }
+            else
+            {
+                await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 3 ページ");
+                await ExpectListAsync(Range(ids, 45, 26));
+            }
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#OrderDateFrom")).ToHaveValueAsync("12345-01-02");
+            await SubmitGuard.ExpectNoProgressDialogAsync(page);
+        }
+
         // ---------------------------------------------------------------- 3.4 二重送信の防止
 
         [Test, Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"), Basis("EV-ORD-104"), Basis("DEC-CMN-08")]
