@@ -73,3 +73,18 @@
 - **N-8 は 0 件の知らせの有無を見るので、サーバが同じ画面を返す作りでも、`MovePage` が 0 件の知らせを消す壊し方なら落ちる**（`MovePage` の `ShowList` の後に、`fromInput` のとき `ClearMessages()` を呼ぶ。0 件の知らせ〔`AddMessage(false, MsgNone)`〕が消える）。止めずに送る作りを一時的に当てて確かめる必要があれば、段 2 の報告に書く（前項の「止めずに送る」と組で 1 度だけ）。
 - **段 4 の後（Green）**：N-8 が最初から通るなら、段 4 の実装は無い（作りを変えない）。壊す確かめは、上の表のとおり段 2 で行う。
 
+
+## 6. 段 2 の結果（実測。ケース 3 の画面で流した値）
+
+- **N-8 の 2 件（abc／空）は、HEAD の実装で最初から通った**（`dotnet test --filter` で 2 件合格。見込みどおり）。何も確かめていないことにならないよう、`OrdTf.aspx` の `#pageNo` の keydown の止める分岐を 1 か所ずつ一時的に壊して流し、戻した（WebForms_Sample。MSBuild `-nr:false` で E2E と Web を組み、`dotnet test --no-build`。`.aspx` は実行時にコンパイルされるので、`.aspx` の壊しは組み直さない。壊した直後は先に別のテスト 1 件で温めてから流した）。
+
+| 壊した箇所 | 落ちたケース・落ち方の例（実際の値） | 結果 |
+| --- | --- | --- |
+| B1：止めるとき `document.getElementById('messageArea').innerHTML = ''` を足す | N-8 の 2 件：`行の数が違う（期待 1：Info:該当するデータがありません。／実際 0：[]）`（`MessageRows.cs:89`） | 落ちた |
+| B2：止めるとき `box.value = box.getAttribute('data-current');` を外す | N-8 の 2 件：`abc` は `Locator expected to have value '1' / But was: 'abc'`、空は `But was: ''` | 落ちた |
+| B3：止めるとき `Fx_OnSubmit();` を先に呼ぶ | N-8 の 2 件：`Expect "ToHaveCountAsync" Locator("#AjaxProgressDialog")` が `Locator expected to have count '0' / But was: '1'`（`unexpected value "1"`） | 落ちた |
+| B4：止めずに `go.click()` へ進める（サーバが同じ画面を返す） | N-8 の 2 件とも合格 | 通った（見込みどおり。どちらの作りでも通る期待） |
+| B5：B4 に加えて、`OrdTf.aspx.cs` の `MovePage` の `ShowList` の後に `if (fromInput) this.ClearMessages();`（Web を組み直した） | N-8 の 2 件：`行の数が違う（期待 1：Info:該当するデータがありません。／実際 0：[]）` | 落ちた（サーバが 0 件の知らせを消す作りも検出する） |
+
+- **戻した後**：`OrdTf.aspx`・`OrdTf.aspx.cs` を退避の写しから戻し、更新時刻を今にし、`WebForms_Sample.csproj` を組み直した。`git status` で変更が `WebForms_Sample.E2ETests\OrdTfScreenTests.cs` だけであること（実装のファイルに差分が無いこと）を確かめた。
+- **全件**：`WebForms_Sample.E2ETests`（クラスは `OrdTfScreenTests` の 1 つ。`dotnet test WebForms_Sample.E2ETests.csproj --no-build`）は 81 件合格・失敗 0（5 分 7 秒。79 + 2）。Northwind2 の件数は、流す前も後も始めの値のまま（受注 830・明細 2155・顧客 91・商品 77・在庫合計 3119・未出荷 21・受注 ID の最大 11077）。

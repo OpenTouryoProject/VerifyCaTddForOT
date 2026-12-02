@@ -1470,5 +1470,37 @@ namespace WebForms_Sample.E2ETests
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 2 件");
             await MessageRows.ExpectNoRowsAsync(Loc("#messageArea"));
         }
+
+        [TestCase("abc")]
+        [TestCase("")]
+        [Basis("DEC-CMN-15"), Basis("DEC-CMN-13"), Basis("DEC-CMN-08"), Basis("DEC-ORD-02"),
+            Basis("規約：画面共通（送信を止める script の検証は Fx_OnSubmit より先、止めたときは呼ばない）"),
+            Basis("規約：Web Forms の二重送信の防止（FxDoubleTransmissionCheck on。止めたときは呼ばない）"),
+            Basis("references/submit-guard.md の「確かめること」1・2"), Basis("EV-ORD-101"), Basis("DEC-ORD-17")]
+        public async Task ページ番号_0件で空と整数でない値をEnterしても該当なしの知らせを出す(string input)
+        {
+            string k = data.NewCustomer('K');   // 受注の無い顧客
+            string l = data.NewCustomer('L');   // 受注が 1 件ある顧客（その後の操作のため）
+            List<int> lIds = data.NewOrdersSequence(l, 1, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await MessageRows.ExpectRowsAsync(Loc("#messageArea"), MessageRows.InfoRow(MsgNone));
+
+            await GoPageAsync(input);
+            await Expect(Loc("#pageNo")).ToHaveValueAsync("1");   // abc／空から 1 に変わるのを待つ
+            await SubmitGuard.ExpectNoProgressDialogAsync(page);
+
+            await MessageRows.ExpectRowsAsync(Loc("#messageArea"), MessageRows.InfoRow(MsgNone));   // エラーの行は無い。0 件の知らせは残る
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 0 件");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 1 ページ");
+            await Expect(Rows).ToHaveCountAsync(0);
+
+            // その後の操作：L の検索が送られる（送信済みの印が残っていない）
+            await SelectAsync("#CustomerID", l);
+            await SearchAsync();
+            await ExpectListAsync(lIds);
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 1 件");
+            await MessageRows.ExpectNoRowsAsync(Loc("#messageArea"));
+        }
     }
 }
