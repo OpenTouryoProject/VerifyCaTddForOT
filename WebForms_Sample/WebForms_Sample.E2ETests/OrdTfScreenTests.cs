@@ -1233,7 +1233,7 @@ namespace WebForms_Sample.E2ETests
 
         [TestCase("並べ替え")]
         [TestCase("ページ番号のEnter")]
-        [Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"), Basis("EV-ORD-105"), Basis("EV-ORD-104"), Basis("DEC-CMN-08")]
+        [Basis("規約：WebForms 二重送信の防止"), Basis("EV-ORD-105"), Basis("EV-ORD-104"), Basis("DEC-CMN-08")]
         public async Task 送信_並べ替えとページ番号の送信中の2回目の送信は止める(string target)
         {
             string k = data.NewCustomer('K');
@@ -1274,7 +1274,7 @@ namespace WebForms_Sample.E2ETests
 
         [TestCase("並べ替え")]
         [TestCase("ページ番号のEnter")]
-        [Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"), Basis("EV-ORD-105"), Basis("EV-ORD-104"), Basis("DEC-CMN-08")]
+        [Basis("規約：WebForms 二重送信の防止"), Basis("EV-ORD-105"), Basis("EV-ORD-104"), Basis("DEC-CMN-08")]
         public async Task 送信_並べ替えとページ番号の送信で処理中ダイアログが出る(string target)
         {
             string k = data.NewCustomer('K');
@@ -1319,7 +1319,8 @@ namespace WebForms_Sample.E2ETests
         [TestCase("abc")]
         [TestCase("")]
         [Basis("規約：画面共通（送信を止める script の検証は Fx_OnSubmit より先、止めたときは呼ばない）"),
-            Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"), Basis("DEC-CMN-08")]
+            Basis("規約：WebForms 二重送信の防止"), Basis("DEC-CMN-08"),
+            Basis("references/submit-guard.md の「確かめること」1・2")]
         public async Task 送信_ページ番号の空と整数でない値は止めても処理中ダイアログは出ず_その後に移れる(string input)
         {
             string k = data.NewCustomer('K');
