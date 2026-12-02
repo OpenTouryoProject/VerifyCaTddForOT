@@ -21,6 +21,7 @@
     //*  2026/11/30  実装役            送信を止めたときに Fx_OnSubmit を呼ばない（onsubmit の属性をやめ、画面の script の検証の後に呼ぶ。受注一覧の送信の止め方の直し）
     //*  2026/12/01  実装役            送信の戻り値を使う（Fx_OnSubmit が false なら preventDefault して 2 回目の送信を止める。二重送信の防止。OrdTfDoubleSubmit）
     //*  2026/12/02  実装役            検索以外の送信は、jQuery Validation に止めさせない（submit を捕捉の段階で受け、stopImmediatePropagation。5 桁の年が残っていても移動・並べ替えが動く。OrdTfListCase2Catchup）
+    //*  2026/12/03  実装役            上の止めさせない作りを、送信元のボタンの formnovalidate に差し替えた（捕捉の段階の受け口と stopImmediatePropagation をやめた。OrdTfListCmn15）
     //**********************************************************************************
 *@
 
@@ -82,7 +83,7 @@
        検索ボタン（#btnMain1）は @section でフォームの後ろに出るので、先頭に「検索」へ送る見えない submit を置く *@
     <button type="submit" id="btnSearchImplicit" tabindex="-1" aria-hidden="true" style="display:none" form="OrdTfForm" formaction="@Url.Action("Search")"></button>
     @* ページ番号の入力欄で Enter を押したときの送信（DEC-CMN-08）。見えない submit ボタンをスクリプトが押す *@
-    <button type="submit" id="btnPageGo" tabindex="-1" aria-hidden="true" style="display:none" form="OrdTfForm" formaction="@Url.Action("Move")" name="dir" value="goto"></button>
+    <button type="submit" id="btnPageGo" tabindex="-1" aria-hidden="true" style="display:none" form="OrdTfForm" formnovalidate formaction="@Url.Action("Move")" name="dir" value="goto"></button>
 
     @* 一覧状態の保持（最後に実行した検索の条件・現在ページ） *@
     @Html.HiddenFor(m => m.PCustomerID)
@@ -140,7 +141,7 @@
                 @foreach (var c in sortable)
                 {
                     <th aria-sort="@AriaSort(c.Key)">
-                        <button type="submit" id="@("sort" + c.Key)" class="sort-button" form="OrdTfForm" formaction="@Url.Action("Sort")" name="sort" value="@c.Key">@c.Caption</button>
+                        <button type="submit" id="@("sort" + c.Key)" class="sort-button" form="OrdTfForm" formnovalidate formaction="@Url.Action("Sort")" name="sort" value="@c.Key">@c.Caption</button>
                     </th>
                 }
                 <th>合計金額</th>
@@ -174,12 +175,12 @@
             bool hasPrev = Model.PageNo > 1;
             bool hasNext = Model.PageNo < Model.TotalPages;
         }
-        <button type="submit" id="btnPageFirst" class="btn btn-outline-primary btn-sm" formaction="@Url.Action("Move")" name="dir" value="first" disabled="@(!hasPrev)">先頭</button>
-        <button type="submit" id="btnPagePrev" class="btn btn-outline-primary btn-sm" formaction="@Url.Action("Move")" name="dir" value="prev" disabled="@(!hasPrev)">前へ</button>
+        <button type="submit" id="btnPageFirst" class="btn btn-outline-primary btn-sm" formnovalidate formaction="@Url.Action("Move")" name="dir" value="first" disabled="@(!hasPrev)">先頭</button>
+        <button type="submit" id="btnPagePrev" class="btn btn-outline-primary btn-sm" formnovalidate formaction="@Url.Action("Move")" name="dir" value="prev" disabled="@(!hasPrev)">前へ</button>
         @* ページ番号の入力（DEC-CMN-08）。今のページ番号を出し、番号を入れて Enter でそのページへ移る。整数でなければ移らず今のページ番号に戻る *@
         <input type="text" id="pageNo" name="pageNoText" value="@Model.PageNo" size="4" class="form-control form-control-sm d-inline-block w-auto text-end" autocomplete="off" />
-        <button type="submit" id="btnPageNext" class="btn btn-outline-primary btn-sm" formaction="@Url.Action("Move")" name="dir" value="next" disabled="@(!hasNext)">次へ</button>
-        <button type="submit" id="btnPageLast" class="btn btn-outline-primary btn-sm" formaction="@Url.Action("Move")" name="dir" value="last" disabled="@(!hasNext)">末尾</button>
+        <button type="submit" id="btnPageNext" class="btn btn-outline-primary btn-sm" formnovalidate formaction="@Url.Action("Move")" name="dir" value="next" disabled="@(!hasNext)">次へ</button>
+        <button type="submit" id="btnPageLast" class="btn btn-outline-primary btn-sm" formnovalidate formaction="@Url.Action("Move")" name="dir" value="last" disabled="@(!hasNext)">末尾</button>
     </div>
 }
 
@@ -193,18 +194,12 @@
         var MSG = "受注日は yyyy/MM/dd の形式で指定してください。";
         // 日付の入力途中の値（validity.badInput。ブラウザは空として送る）、または yyyy-MM-dd に合わない値（5 桁以上の年。ブラウザは送らないことがある）は、
         // 送信を止めて項目の直下に形式の違反として出す（未入力として扱わない）。検索（検索ボタン・入力欄の Enter）だけ。
-        // ページ移動・並べ替え（入力欄を使わない操作）は止めない
-        // 捕捉の段階で受ける：ほかの submit の処理（jQuery Validation。検索条件に 5 桁の年などが残っていると、移動・並べ替えまで止める）より先に動く
+        // ページ移動・並べ替え（入力欄を使わない操作）は止めない。送信元のボタンに formnovalidate を付けて、jQuery Validation（_Layout が読む）にも止めさせない
         form.addEventListener("submit", function (e) {
             var s = e.submitter;
             // 検索以外の送信（ページ移動・並べ替え・ページ番号の Enter）は止めない。フレームワークの送信の処理（二重送信の防止・処理中ダイアログ）を呼ぶ
             // 2 回目の送信（送信中にもう一度押した）は Fx_OnSubmit が false を返すので、preventDefault で止める（return Fx_OnSubmit() と同じ。二重送信の防止）
-            if (!s || (s.id !== "btnMain1" && s.id !== "btnSearchImplicit")) {
-                // 入力欄の値の検証は、この操作では行わない（直前の検索条件で動く。DEC-CMN-12・14）。ほかの処理に止めさせない
-                e.stopImmediatePropagation();
-                if (!Fx_OnSubmit()) { e.preventDefault(); }
-                return;
-            }
+            if (!s || (s.id !== "btnMain1" && s.id !== "btnSearchImplicit")) { if (!Fx_OnSubmit()) { e.preventDefault(); } return; }
             var bad = false;
             [["OrderDateFrom", "OrderDateFromError"], ["OrderDateTo", "OrderDateToError"]].forEach(function (p) {
                 var input = document.getElementById(p[0]);
@@ -216,7 +211,7 @@
             // 止めないときは、検証の後に呼ぶ（以前はフォームの onsubmit の属性が検証より先に動いていた）
             if (bad) { e.preventDefault(); return; }
             if (!Fx_OnSubmit()) { e.preventDefault(); }
-        }, true);
+        });
         // ページ番号の入力欄の Enter は、ページ移動の送信（btnPageGo）にする
         var pageNo = document.getElementById("pageNo");
         if (pageNo) {
