@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.Playwright;
@@ -760,8 +761,10 @@ namespace MVC_Sample.E2ETests
             await Expect(ths.Nth(8).Locator("button, a, input")).ToHaveCountAsync(0);
 
             await Expect(ths.Nth(colIndex)).ToHaveTextAsync(caption);
+            SubmitGuard.PostCounter posts = await SubmitGuard.HoldAndCountPostsAsync(page, 0);   // 待たせずに通し、POST の件数だけ数える
             await ths.Nth(colIndex).ClickAsync();
             await SettleAsync();
+            Assert.That(posts.Count, Is.EqualTo(0), "不可の列の見出しを押して何かが送られている（POST の件数）");
 
             await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
             await Expect(Rows).ToHaveCountAsync(20);
@@ -1132,6 +1135,8 @@ namespace MVC_Sample.E2ETests
         [TestCase("-5", "1 / 3 ページ", "1")]
         [TestCase("99999999999", "3 / 3 ページ", "3")]
         [TestCase("-99999999999", "1 / 3 ページ", "1")]
+        [TestCase("99999999999999999999", "3 / 3 ページ", "3")]
+        [TestCase("-99999999999999999999", "1 / 3 ページ", "1")]
         [Basis("DEC-CMN-08"), Basis("DEC-ORD-06")]
         public async Task ページ番号_範囲外は先頭か最終ページに詰める(string input, string pageInfo, string pageNo)
         {
@@ -1297,6 +1302,439 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
             await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
             Assert.That(posts2.Count, Is.EqualTo(1), "検索が送られている（POST：" + string.Join(", ", posts2) + "）");
+        }
+
+        // ================================================================ 受注一覧の 10 回目の決定への追随（OrdTfListCase2Catchup）
+        // 仕様：docs/spec/test3-testfirst-OrdTfListCase2Catchup-mvc-core-tests.md（NorthwindDbSampleSpec@40d235c）の 3 章。
+
+        /// <summary>要求納期データ：i 番目の要求納期 = 2198/03/01 + ((7 × i + 3) mod 45) 日（0〜44 の並べ替えなので 45 件とも別の日）</summary>
+        private static DateTime ReqDate(int i) { return new DateTime(2198, 3, 1).AddDays((7 * i + 3) % 45); }
+
+        /// <summary>顧客 k に受注 45 件（i 番目の受注日 = 2198/01/01 + i 日、要求納期 = ReqDate(i)）を i の順に入れ、受注 ID（i 番目 = ids[i - 1]）を返す</summary>
+        private List<int> NewRequiredDateData(string k)
+        {
+            List<int> ids = new List<int>();
+            for (int i = 1; i <= 45; i++)
+                ids.Add(data.NewOrder(customerId: k, orderDate: Start2198.AddDays(i), requiredDate: ReqDate(i)));
+            return ids;
+        }
+
+        /// <summary>受注 ID を要求納期の降順に並べた列 D（テストが入れた日付から計算する）</summary>
+        private static List<int> DescByRequired(List<int> ids)
+        {
+            return Enumerable.Range(1, 45).OrderByDescending(i => ReqDate(i)).Select(i => ids[i - 1]).ToList();
+        }
+
+        /// <summary>ページ p（1 始まり）の行 = D[(p - 1) × 20 ..]（20 行。3 ページ目は 5 行）</summary>
+        private static List<int> PageOf(List<int> d, int p)
+        {
+            return d.Skip((p - 1) * 20).Take(20).ToList();
+        }
+
+        /// <summary>要求納期の見出しを 2 回押して降順 D にする（1 回目の昇順 A の先頭 = D の末尾を待ってから 2 回目を押す）</summary>
+        private async Task SortRequiredDescAsync(List<int> d)
+        {
+            await SortAsync("RequiredDate");
+            await Expect(Cell(0, 0)).ToHaveTextAsync(d[44].ToString());
+            await SortAsync("RequiredDate");
+            await Expect(Cell(0, 0)).ToHaveTextAsync(d[0].ToString());
+        }
+
+        private async Task FillFiveDigitYearAsync()
+        {
+            await Expect(Loc("#OrderDateFrom")).ToBeVisibleAsync();
+            try { await page.FillAsync("#OrderDateFrom", "12345-01-02"); }
+            catch (PlaywrightException)
+            {
+                await page.EvalOnSelectorAsync("#OrderDateFrom",
+                    "e => { e.value = '12345-01-02'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }");
+            }
+            Assert.That(await page.InputValueAsync("#OrderDateFrom"), Is.EqualTo("12345-01-02"), "前提：5 桁の年が値になっている");
+        }
+
+        /// <summary>#pageNo に値を入れ、POST を遅らせて Enter（NoWaitAfter）。処理中ダイアログが出ること</summary>
+        private async Task EnterPageNoHeldAsync(string text)
+        {
+            await Expect(Loc("#pageNo")).ToBeVisibleAsync();
+            await page.FillAsync("#pageNo", text);
+            await SubmitGuard.HoldPostsAsync(page, SubmitGuard.HoldMs);
+            Task<bool> dialog = await SubmitGuard.WatchProgressDialogAsync(page);
+            await page.PressAsync("#pageNo", "Enter", new PagePressOptions { NoWaitAfter = true });
+            await SubmitGuard.ExpectProgressDialogAsync(dialog);
+        }
+
+        // ---------------------------------------------------------------- 3.2 並べ替え（要求納期の降順）
+
+        [Test, Basis("EV-ORD-102"), Basis("EV-ORD-105")]
+        public async Task 並べ替え_要求納期の降順は検索しても維持される()
+        {
+            string k = data.NewCustomer('K');
+            List<int> d = DescByRequired(NewRequiredDateData(k));
+
+            await OpenAndSearchAsync(k);
+            await SortRequiredDescAsync(d);
+
+            await SearchAsync();
+            await SettleAsync();
+
+            await ExpectListAsync(PageOf(d, 1));   // 昇順 A（先頭 i = 6）にも既定の並び（先頭 i = 45）にも戻らない
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 3 ページ");
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+        }
+
+        [Test, Basis("EV-ORD-104"), Basis("EV-ORD-105")]
+        public async Task 並べ替え_要求納期の降順はページ切替でも維持される()
+        {
+            string k = data.NewCustomer('K');
+            List<int> d = DescByRequired(NewRequiredDateData(k));
+
+            await OpenAndSearchAsync(k);
+            await SortRequiredDescAsync(d);
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 3 ページ");
+            await ExpectListAsync(PageOf(d, 1));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+
+            await ClickAsync("#btnPageNext");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+            await ExpectListAsync(PageOf(d, 2));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+
+            await ClickAsync("#btnPageLast");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("3 / 3 ページ");
+            await ExpectListAsync(PageOf(d, 3));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+
+            await ClickAsync("#btnPageFirst");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 3 ページ");
+            await ExpectListAsync(PageOf(d, 1));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+        }
+
+        [Test, Basis("EV-ORD-102"), Basis("EV-ORD-104"), Basis("EV-ORD-105"), Basis("DEC-ORD-03")]
+        public async Task 並べ替え_要求納期の降順は検証エラーの後も維持される()
+        {
+            string k = data.NewCustomer('K');
+            List<int> d = DescByRequired(NewRequiredDateData(k));
+
+            await OpenAndSearchAsync(k);
+            await SortRequiredDescAsync(d);
+
+            await DateInput.TypePartialAsync(page, "#OrderDateFrom");   // 入力途中の値
+            await SearchAsync();
+
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(MsgFormat);
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 3 ページ");
+            await ExpectListAsync(PageOf(d, 1));
+
+            await ClickAsync("#btnPageNext");
+
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+            await Expect(Cell(0, 0)).ToHaveTextAsync(d[20].ToString());
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+        }
+
+        // ---------------------------------------------------------------- 3.3 ページ番号の入力
+
+        [Test, Basis("DEC-CMN-08")]
+        public async Task ページ番号_最初の表示では1()
+        {
+            await OpenAsync();
+
+            await Expect(Loc("#pageNo")).ToBeEnabledAsync();
+            await Expect(Loc("#pageNo")).ToHaveValueAsync("1");
+        }
+
+        [Test, Basis("DEC-CMN-08"), Basis("EV-ORD-104"), Basis("DEC-ORD-04"), Basis("EV-ORD-105")]
+        public async Task ページ番号_入力欄だけ変えても要求納期の降順で移る()
+        {
+            string k = data.NewCustomer('K');
+            string l = data.NewCustomer('L');
+            List<int> d = DescByRequired(NewRequiredDateData(k));
+            data.NewOrdersSequence(l, 1, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await SortRequiredDescAsync(d);
+            await SelectAsync("#CustomerID", l);   // 検索はしない
+
+            await EnterPageNoAsync("2");
+
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+            await ExpectListAsync(PageOf(d, 2));
+            for (int i = 0; i < 20; i++)
+                await Expect(Cell(i, 1)).ToHaveTextAsync(data.CustomerNames[k]);
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(l);
+        }
+
+        [TestCase("format")]
+        [TestCase("relation")]
+        [TestCase("5桁の年")]
+        [Basis("DEC-CMN-08"), Basis("DEC-ORD-03"), Basis("DEC-ORD-04"), Basis("EV-ORD-104"), Basis("EV-ORD-102")]
+        public async Task ページ番号_検証エラーの後も直前の検索条件で移る(string kind)
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 45, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 3 ページ");
+
+            if (kind == "5桁の年")
+            {
+                await FillFiveDigitYearAsync();
+                await SearchAsync();
+                await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(MsgFormat);
+            }
+            else
+            {
+                await ViolateAndSearchAsync(kind);
+            }
+
+            await ExpectListAsync(Range(ids, 45, 26));
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 3 ページ");
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+
+            await EnterPageNoAsync("2");
+
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+            await ExpectListAsync(Range(ids, 25, 6));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+        }
+
+        [Test, Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("EV-ORD-104")]
+        public async Task ページ番号_移動先が無くなっていたら最終ページ()
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 45, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await ClickAsync("#btnPageNext");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+
+            // テストが DB から K の受注を 30 件消す（15 件残す）。画面は古いままで、#pageNo に 3 は範囲内
+            data.DeleteOrders(ids.GetRange(0, 30));
+
+            await EnterPageNoAsync("3");
+
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 1 ページ");
+            await ExpectListAsync(Range(ids, 45, 31));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 15 件");
+            await Expect(Loc("#pageNo")).ToHaveValueAsync("1");
+            await ExpectPagerAsync(false, false, false, false);
+        }
+
+        // ---------------------------------------------------------------- 3.4 二重送信の防止
+
+        [Test, Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"), Basis("EV-ORD-104"), Basis("DEC-CMN-08")]
+        public async Task 送信_ページ番号のEnterで処理中ダイアログが出る()
+        {
+            string k = data.NewCustomer('K');
+            data.NewOrdersSequence(k, 21, Start2198);
+            await OpenAndSearchAsync(k);
+            await Expect(Rows).ToHaveCountAsync(20);
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 2 ページ");
+
+            await EnterPageNoHeldAsync("2");
+
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 2 ページ");
+            await Expect(Rows).ToHaveCountAsync(1);
+        }
+
+        [TestCase("abc")]
+        [TestCase("")]
+        [Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"), Basis("規約：送信を止めたら送信の処理を呼ばない"), Basis("DEC-CMN-08"),
+            Basis("submit-guard.md：確かめること 1"), Basis("submit-guard.md：確かめること 2")]
+        public async Task 送信_ページ番号の空と整数でない値は処理中ダイアログが出ず_その後に移れる(string input)
+        {
+            string k = data.NewCustomer('K');
+            data.NewOrdersSequence(k, 21, Start2198);
+            await OpenAndSearchAsync(k);
+            await Expect(Rows).ToHaveCountAsync(20);
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 2 ページ");
+
+            await EnterPageNoAsync(input);
+            await Expect(Loc("#pageNo")).ToHaveValueAsync("1");   // 入れた値から今のページ番号に戻る
+
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 2 ページ");
+            await Expect(Rows).ToHaveCountAsync(20);
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+            await SubmitGuard.ExpectNoProgressDialogAsync(page);
+
+            await ClickAsync("#btnPageNext");   // その後の操作（送信済みの印が残っていない）
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 2 ページ");
+            await Expect(Rows).ToHaveCountAsync(1);
+        }
+
+        // ---------------------------------------------------------------- 3.5 前の検索のエラーの持ち越しと、ページが 1 つ以下のときのページ番号
+
+        [TestCase("関連チェック_次へ")]
+        [TestCase("関連チェック_並べ替え")]
+        [TestCase("関連チェック_ページ番号")]
+        [TestCase("項目の違反_次へ")]
+        [TestCase("項目の違反_並べ替え")]
+        [TestCase("項目の違反_ページ番号")]
+        [TestCase("5桁の年_次へ")]
+        [TestCase("5桁の年_並べ替え")]
+        [TestCase("5桁の年_ページ番号")]
+        [Basis("DEC-CMN-12"), Basis("DEC-CMN-14"), Basis("DEC-CMN-04"), Basis("DEC-CMN-05"), Basis("EV-ORD-104"), Basis("EV-ORD-105"), Basis("DEC-CMN-08"),
+            Basis("規約：送信を止めたら送信の処理を呼ばない")]
+        public async Task メッセージ_前の検索のエラーは次の操作の後に消える(string key)
+        {
+            string vio = key.Split('_')[0];
+            string op = key.Split('_')[1];
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 45, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 3 ページ");
+
+            if (vio == "関連チェック")
+            {
+                await FillAsync("#OrderDateFrom", "2198-03-11");
+                await FillAsync("#OrderDateTo", "2198-03-10");
+                await SearchAsync();
+                await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgRelation));
+            }
+            else if (vio == "項目の違反")
+            {
+                await DateInput.TypePartialAsync(page, "#OrderDateFrom");
+                List<string> posts = DateInput.RecordPosts(page);
+                await SearchAsync();
+                await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(MsgFormat);
+                await DateInput.ExpectNoPostAsync(page, posts);   // 入力途中の値の送信は止まる（規約）
+            }
+            else
+            {
+                await FillFiveDigitYearAsync();
+                await SearchAsync();
+                await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(MsgFormat);
+            }
+
+            if (op == "次へ") await ClickAsync("#btnPageNext");
+            else if (op == "並べ替え") await SortAsync("OrderDate");
+            else await EnterPageNoAsync("2");
+
+            // 一覧は直前の検索条件で動く
+            if (op == "並べ替え")
+            {
+                await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 3 ページ");
+                await Expect(Cell(0, 0)).ToHaveTextAsync(ids[0].ToString());
+            }
+            else
+            {
+                await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+                await Expect(Cell(0, 0)).ToHaveTextAsync(ids[24].ToString());
+            }
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+
+            // 前のエラーは共通メッセージ領域にも項目の直下にも出ない
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
+            // 入力欄：サーバが受け取れる値は入れた値のまま。入力途中の値は確かめない（DEC-CMN-14）
+            if (vio == "関連チェック")
+            {
+                await Expect(Loc("#OrderDateFrom")).ToHaveValueAsync("2198-03-11");
+                await Expect(Loc("#OrderDateTo")).ToHaveValueAsync("2198-03-10");
+            }
+            else if (vio == "5桁の年")
+            {
+                await Expect(Loc("#OrderDateFrom")).ToHaveValueAsync("12345-01-02");
+            }
+        }
+
+        [Test, Basis("DEC-CMN-12"), Basis("DEC-ORD-17"), Basis("DEC-CMN-10")]
+        public async Task メッセージ_0件の知らせは並べ替えの後も出し続け_前の検索のエラーは消える()
+        {
+            string k = data.NewCustomer('K');   // 受注の無い顧客
+
+            await OpenAndSearchAsync(k);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
+            await FillAsync("#OrderDateFrom", "2198-03-11");
+            await FillAsync("#OrderDateTo", "2198-03-10");
+            await SearchAsync();
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgRelation), InfoRow(MsgNone));
+
+            await SortAsync("OrderDate");
+
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 0 件");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 1 ページ");
+        }
+
+        [TestCase("0件")]
+        [TestCase("1ページ")]
+        [Basis("DEC-CMN-13"), Basis("SC-ORD-01-B05")]
+        public async Task ページ番号_ページが1つ以下でも入力欄は活性(string kind)
+        {
+            string k = data.NewCustomer('K');
+            if (kind == "1ページ") data.NewOrdersSequence(k, 2, Start2198);
+
+            await OpenAndSearchAsync(k);
+
+            await ExpectPagerAsync(false, false, false, false);   // 検索の応答が出るまで待つ（最初の表示は次ページが在る）
+            await Expect(Loc("#pageNo")).ToBeEnabledAsync();
+            await Expect(Loc("#pageNo")).ToHaveValueAsync("1");
+        }
+
+        [Test, Basis("DEC-CMN-13"), Basis("DEC-CMN-08"), Basis("DEC-ORD-02"), Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"),
+            Basis("submit-guard.md：確かめること 3")]
+        public async Task ページ番号_0件でEnterしても該当なしの知らせを出す()
+        {
+            string k = data.NewCustomer('K');   // 受注の無い顧客
+
+            await OpenAndSearchAsync(k);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
+
+            await EnterPageNoHeldAsync("5");
+
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 0 件");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 1 ページ");
+            await Expect(Rows).ToHaveCountAsync(0);
+            await Expect(Loc("#pageNo")).ToHaveValueAsync("1");   // 入力 5 を受けて 1 ページ目に詰めた
+        }
+
+        [TestCase("2")]
+        [TestCase("99")]
+        [TestCase("0")]
+        [Basis("DEC-CMN-13"), Basis("DEC-CMN-08"), Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"),
+            Basis("submit-guard.md：確かめること 3")]
+        public async Task ページ番号_1ページで範囲外を入れても1ページ目のまま(string input)
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 2, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await ExpectListAsync(Range(ids, 2, 1));
+
+            await EnterPageNoHeldAsync(input);
+
+            await Expect(Loc("#pageNo")).ToHaveValueAsync("1");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 1 ページ");
+            await ExpectListAsync(Range(ids, 2, 1));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 2 件");
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+        }
+
+        [TestCase("abc")]
+        [TestCase("")]
+        [Basis("DEC-CMN-15"), Basis("DEC-CMN-13"), Basis("DEC-CMN-08"), Basis("DEC-ORD-02"), Basis("規約：送信を止めたら送信の処理を呼ばない"),
+            Basis("submit-guard.md：確かめること 1")]
+        public async Task ページ番号_0件で空と整数でない値をEnterしても該当なしの知らせを出す(string input)
+        {
+            string k = data.NewCustomer('K');   // 受注の無い顧客
+
+            await OpenAndSearchAsync(k);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
+
+            await EnterPageNoAsync(input);
+            await Expect(Loc("#pageNo")).ToHaveValueAsync("1");   // 入れた値から 1 に戻る
+
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 0 件");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 1 ページ");
+            await Expect(Rows).ToHaveCountAsync(0);
+            await SubmitGuard.ExpectNoProgressDialogAsync(page);
         }
     }
 }
