@@ -14,6 +14,13 @@
          行はコードビハインドが InnerHtml に出す（RenderMessages） --%>
     <div id="messageArea" ClientIDMode="Static" runat="server"></div>
 
+    <%-- 見えない送信元（画面の script が click する）。接頭辞 btn でフレームワークが Click を自動結線する（UOC_btnSortGo_Click・UOC_btnPageGo_Click）。
+         見出しの並べ替え（EV-ORD-105）とページ番号の Enter（DEC-CMN-08）の送信元。フォームの onSubmit（二重送信の防止）を通る。
+         btnPageGo は #pageNo の直前・直後をページ移動のボタンにするため、ページ移動の並びの外に置く --%>
+    <asp:HiddenField ID="sortKey" ClientIDMode="Static" runat="server" />
+    <cc1:WebCustomButton ID="btnSortGo" ClientIDMode="Static" runat="server" Text="" style="display:none" TabIndex="-1" />
+    <cc1:WebCustomButton ID="btnPageGo" ClientIDMode="Static" runat="server" Text="" style="display:none" TabIndex="-1" />
+
     <%-- 検索条件（SC-ORD-01-I01〜I05） --%>
     <div class="row">
         <div class="form-group col-6">
@@ -47,9 +54,11 @@
         <asp:Label ID="totalCount" ClientIDMode="Static" runat="server" Text=""></asp:Label>
     </div>
     <%-- 一覧は GridView。見出しは thead、データ行は tbody に出す（コードビハインドで HeaderRow.TableSection を指定）。
-         0 件のとき行を出さない（EmptyData を指定しない）。組み込みのページングは使わず、毎回バインドし直す。 --%>
+         0 件のとき行を出さない（EmptyData を指定しない）が、見出しは出す（ShowHeaderWhenEmpty。0 件でも見出しの並べ替えを選べる。DEC-ORD-17）。
+         並べ替え可の 7 列の見出しには、コードビハインドが見出しのリンク（#sort + 列のキー）を差し込む（EnableViewState=false で毎回バインドし直すので、
+         見出しのイベントは GridView のイベントを使わず、リンクの script が見えない送信元 btnSortGo を押す）。組み込みのページングは使わず、毎回バインドし直す。 --%>
     <asp:GridView ID="orderList" ClientIDMode="Static" runat="server" AutoGenerateColumns="false"
-        UseAccessibleHeader="true" EnableViewState="false" AllowPaging="false" AllowSorting="false"
+        UseAccessibleHeader="true" EnableViewState="false" AllowPaging="false" AllowSorting="false" ShowHeaderWhenEmpty="true"
         CssClass="table table-sm table-bordered" GridLines="None" BorderWidth="0">
         <Columns>
             <asp:BoundField DataField="OrderID" HeaderText="受注 ID" />
@@ -64,11 +73,13 @@
         </Columns>
     </asp:GridView>
 
-    <%-- ページ移動（SC-ORD-01-B05。先頭・前・次・末尾の 4 つ。該当方向にページが存在するときだけ活性） --%>
+    <%-- ページ移動（SC-ORD-01-B05。先頭・前・［ページ番号 #pageNo］・次・末尾。ボタンは該当方向にページが存在するときだけ活性。
+         #pageNo は今のページ番号を出し、1 ページ以下でも活性。接頭辞を付けない（変更のイベントは使わない）。Enter は画面の script が処理する） --%>
     <div>
         <asp:Label ID="pageInfo" ClientIDMode="Static" runat="server" Text=""></asp:Label>
         <cc1:WebCustomButton ID="btnPageFirst" ClientIDMode="Static" runat="server" Text="先頭" CssClass="btn btn-outline-primary btn-sm" />
         <cc1:WebCustomButton ID="btnPagePrev" ClientIDMode="Static" runat="server" Text="前へ" CssClass="btn btn-outline-primary btn-sm" />
+        <asp:TextBox ID="pageNo" ClientIDMode="Static" runat="server" CssClass="form-control form-control-sm d-inline-block" Width="5em" autocomplete="off"></asp:TextBox>
         <cc1:WebCustomButton ID="btnPageNext" ClientIDMode="Static" runat="server" Text="次へ" CssClass="btn btn-outline-primary btn-sm" />
         <cc1:WebCustomButton ID="btnPageLast" ClientIDMode="Static" runat="server" Text="末尾" CssClass="btn btn-outline-primary btn-sm" />
     </div>
@@ -76,4 +87,31 @@
 
 <asp:Content ID="cphFooterScripts" ContentPlaceHolderID="cphFooterScripts" Runat="Server">
     <!-- Footer 部の ContentPlaceHolder -->
+    <script type="text/javascript">
+        // 見出しのリンク：並べ替える列のキーを入れて、見えない送信元 btnSortGo を押す（フォームの onSubmit〔Fx_OnSubmit〕を通る）。
+        function OrdTfSort(key) {
+            document.getElementById('sortKey').value = key;
+            document.getElementById('btnSortGo').click();
+            return false;
+        }
+
+        // ページ番号の入力欄（#pageNo）で Enter：整数なら送信元 btnPageGo を押してページ移動する。
+        // マスタページのフォームは defaultbutton="btnMain1" なので、何もしないと Enter は検索ボタンを押す。そこで既定の動作を止める。
+        // 空・整数でない値は移らず、今のページ番号に戻す（メッセージは出さない。DEC-CMN-08）。
+        // 送信を止めるときは、送信の処理 Fx_OnSubmit（フォームの onSubmit）を呼ばない（送信済みの印と処理中ダイアログを残さない）。
+        (function () {
+            var box = document.getElementById('pageNo');
+            var go = document.getElementById('btnPageGo');
+            if (!box || !go) return;
+            box.addEventListener('keydown', function (e) {
+                if (e.key !== 'Enter' && e.keyCode !== 13) return;
+                e.preventDefault();
+                if (!/^-?[0-9]+$/.test(box.value)) {
+                    box.value = box.getAttribute('data-current');
+                    return;
+                }
+                go.click();
+            });
+        })();
+    </script>
 </asp:Content>

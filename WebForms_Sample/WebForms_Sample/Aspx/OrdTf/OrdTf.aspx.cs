@@ -14,6 +14,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/14  実装役            新規作成
 //*  2026/12/01  実装役            共通メッセージ領域を 1 件 1 行にし、検証エラーと 0 件の知らせを両方出す（OrdTfMessagesCase13）
+//*  2026/12/02  実装役            一覧の並べ替え（EV-ORD-105）・ページ番号の入力（DEC-CMN-08・13）を足した（OrdTfListCase13）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -46,6 +47,14 @@ namespace WebForms_Sample.Aspx.OrdTf
         /// <summary>出荷状況の選択肢（固定値。SC-ORD-01-I05）</summary>
         private static readonly string[] StatusValues = { "すべて", "未出荷", "出荷済", "納期遅延" };
 
+        /// <summary>並べ替えできる列のキーの許可リスト（SC-ORD-01-I06 の「並べ替え」が可の 7 列。画面から来る値はこれに限る）と、見出しの表示名</summary>
+        private static readonly string[][] SortCols =
+        {
+            new[] { "OrderID", "受注 ID" }, new[] { "CustomerName", "顧客名" }, new[] { "EmployeeName", "担当者名" },
+            new[] { "OrderDate", "受注日" }, new[] { "RequiredDate", "要求納期" }, new[] { "ShippedDate", "出荷日" },
+            new[] { "ShipperName", "配送業者" },
+        };
+
         /// <summary>B層呼び出しの分離レベル（読み取りだけ。B層のテストと同じ値）</summary>
         private const DbEnum.IsolationLevelEnum Iso = DbEnum.IsolationLevelEnum.ReadCommitted;
 
@@ -67,6 +76,12 @@ namespace WebForms_Sample.Aspx.OrdTf
 
         /// <summary>保持：出荷状況</summary>
         private string PShippedStatus { get { return (string)this.ViewState["PShippedStatus"] ?? StatusValues[0]; } set { this.ViewState["PShippedStatus"] = value; } }
+
+        /// <summary>保持：並べ替える列のキー（空は既定の並び。EV-ORD-105）</summary>
+        private string PSortColumn { get { return (string)this.ViewState["PSortColumn"] ?? ""; } set { this.ViewState["PSortColumn"] = value; } }
+
+        /// <summary>保持：true = 降順</summary>
+        private bool PSortDescending { get { object o = this.ViewState["PSortDescending"]; return o != null && (bool)o; } set { this.ViewState["PSortDescending"] = value; } }
 
         /// <summary>保持：現在ページ</summary>
         private int PPageNo { get { object o = this.ViewState["PPageNo"]; return o == null ? 1 : (int)o; } set { this.ViewState["PPageNo"] = value; } }
@@ -116,14 +131,16 @@ namespace WebForms_Sample.Aspx.OrdTf
 
             OrdTfReturnValue rv = this.CallSearch(
                 this.CustomerID.SelectedValue, this.EmployeeID.SelectedValue,
-                this.OrderDateFrom.Text, this.OrderDateTo.Text, this.ShippedStatus.SelectedValue, 1);
+                this.OrderDateFrom.Text, this.OrderDateTo.Text, this.ShippedStatus.SelectedValue, 1,
+                this.PSortColumn, this.PSortDescending);   // 並べ替えは現在の指定を維持し、ページは 1 に戻す（EV-ORD-102 手順 3）
 
             if (rv.ErrorFlag)
             {
                 // 検証エラー：入力値は入力のまま。一覧・総件数・ページ情報・保持した一覧状態は更新せず、直前のままにする（DEC-ORD-03）
                 this.ShowError(rv);
                 OrdTfReturnValue prev = this.CallSearch(
-                    this.PCustomerID, this.PEmployeeID, this.POrderDateFrom, this.POrderDateTo, this.PShippedStatus, this.PPageNo);
+                    this.PCustomerID, this.PEmployeeID, this.POrderDateFrom, this.POrderDateTo, this.PShippedStatus, this.PPageNo,
+                    this.PSortColumn, this.PSortDescending);
                 this.ShowList(prev);
             }
             else
@@ -136,6 +153,50 @@ namespace WebForms_Sample.Aspx.OrdTf
             }
 
             return string.Empty;
+        }
+
+        /// <summary>
+        /// 一覧の並べ替え（EV-ORD-105）。見出しのリンクの script が、列のキーを sortKey に入れて見えない送信元 btnSortGo を押す
+        /// </summary>
+        /// <param name="fxEventArgs">Event Handlerの共通引数</param>
+        /// <returns>URL</returns>
+        protected string UOC_btnSortGo_Click(FxEventArgs fxEventArgs)
+        {
+            this.ClearMessages();   // 前の検索のエラーを次の操作の応答で出さない（DEC-CMN-12。ViewState で持ち越されるため先頭で消す）
+
+            string sort = this.sortKey.Value;
+            // 許可リストの外の値は処理しない（並べ替えを変えない。決まった候補の外を B層へ渡さない）
+            if (Array.FindIndex(SortCols, c => c[0] == sort) >= 0)
+            {
+                if (sort == this.PSortColumn)
+                {
+                    this.PSortDescending = !this.PSortDescending;   // 同じ列なら方向を反転（手順 1）
+                }
+                else
+                {
+                    this.PSortColumn = sort;                         // 異なる列なら当該列の昇順
+                    this.PSortDescending = false;
+                }
+            }
+
+            // ページは 1 に戻し、保持された検索条件と新しい並べ替えで検索し直す（手順 3・4。DEC-ORD-04）。入力欄は入力のまま
+            OrdTfReturnValue rv = this.CallSearch(
+                this.PCustomerID, this.PEmployeeID, this.POrderDateFrom, this.POrderDateTo, this.PShippedStatus, 1,
+                this.PSortColumn, this.PSortDescending);
+            this.ShowList(rv);   // 0 件なら 0 件の知らせを出し続ける（DEC-ORD-17）
+            this.RetainPage(rv);
+
+            return string.Empty;
+        }
+
+        /// <summary>
+        /// ページ番号の入力（DEC-CMN-08）。#pageNo の Enter の script が、見えない送信元 btnPageGo を押す
+        /// </summary>
+        /// <param name="fxEventArgs">Event Handlerの共通引数</param>
+        /// <returns>URL</returns>
+        protected string UOC_btnPageGo_Click(FxEventArgs fxEventArgs)
+        {
+            return this.MovePage(this.ParsePageInput(this.pageNo.Text, this.PPageNo, this.PTotalPages), true);
         }
 
         /// <summary>先頭ページ（EV-ORD-104）</summary>
@@ -167,14 +228,24 @@ namespace WebForms_Sample.Aspx.OrdTf
         /// <returns>URL（遷移しないので空）</returns>
         private string MovePage(int target)
         {
+            return this.MovePage(target, false);
+        }
+
+        /// <summary>一覧のページ切替（EV-ORD-104・DEC-CMN-08）</summary>
+        /// <param name="target">移動先のページ番号</param>
+        /// <param name="fromInput">ページ番号の入力欄からか（範囲は ParsePageInput が詰めている）</param>
+        /// <returns>URL（遷移しないので空）</returns>
+        private string MovePage(int target, bool fromInput)
+        {
             this.ClearMessages();
 
-            // 移動先のページ番号を求める。1 未満または総ページ数を超える場合は移動しない（手順 1）
-            if (target < 1 || target > this.PTotalPages) target = this.PPageNo;
+            // 移動先のページ番号を求める。1 未満または総ページ数を超える場合は移動しない（手順 1。ボタンの移動）
+            if (!fromInput && (target < 1 || target > this.PTotalPages)) target = this.PPageNo;
 
             // 保持された（最後に実行した検索の）条件で検索する（DEC-ORD-04）。入力欄は入力のまま
             OrdTfReturnValue rv = this.CallSearch(
-                this.PCustomerID, this.PEmployeeID, this.POrderDateFrom, this.POrderDateTo, this.PShippedStatus, target);
+                this.PCustomerID, this.PEmployeeID, this.POrderDateFrom, this.POrderDateTo, this.PShippedStatus, target,
+                this.PSortColumn, this.PSortDescending);
             this.ShowList(rv);
             this.RetainPage(rv);   // 取り直した総ページ数での最終ページを含む（DEC-ORD-06）
 
@@ -223,7 +294,7 @@ namespace WebForms_Sample.Aspx.OrdTf
 
         /// <summary>B層（OrdTfSearch）を呼ぶ</summary>
         private OrdTfReturnValue CallSearch(string customerId, string employeeId,
-            string from, string to, string status, int pageNo)
+            string from, string to, string status, int pageNo, string sortColumn, bool sortDescending)
         {
             OrdTfParameterValue pv = new OrdTfParameterValue(this.ContentPageFileNoEx, "-", "OrdTfSearch", "SQL", this.UserInfo);
             pv.CustomerID = customerId;
@@ -233,6 +304,11 @@ namespace WebForms_Sample.Aspx.OrdTf
             pv.OrderDateTo = to;
             pv.ShippedStatus = status;
             pv.PageNo = pageNo;
+            // 並べ替えの列キーは、どの経路（検索・ページ移動・並べ替え・検証エラーの直前の検索・初期表示）でも、B層へ渡す前にここで許可リストに照合する。
+            // ViewState・POST から来た値が許可リストの外なら、並べ替えなし（既定の並び）にする（決まった候補の外を B層へ渡さない）
+            bool known = !string.IsNullOrEmpty(sortColumn) && Array.FindIndex(SortCols, c => c[0] == sortColumn) >= 0;
+            pv.SortColumn = known ? sortColumn : null;
+            pv.SortDescending = known && sortDescending;
             return (OrdTfReturnValue)new OrdTfBusiness().DoBusinessLogic(pv, Iso);
         }
 
@@ -240,9 +316,25 @@ namespace WebForms_Sample.Aspx.OrdTf
         private void ExecuteSearch(int pageNo)
         {
             OrdTfReturnValue rv = this.CallSearch(
-                this.PCustomerID, this.PEmployeeID, this.POrderDateFrom, this.POrderDateTo, this.PShippedStatus, pageNo);
+                this.PCustomerID, this.PEmployeeID, this.POrderDateFrom, this.POrderDateTo, this.PShippedStatus, pageNo,
+                this.PSortColumn, this.PSortDescending);
             this.ShowList(rv);
             this.RetainPage(rv);
+        }
+
+        /// <summary>
+        /// ページ番号の入力（DEC-CMN-08）から移動先を求める。整数で総ページ数より大きければ最終ページ、1 未満なら 1。
+        /// 空・整数でない値は移らない（今のページ番号を返す。メッセージは出さない）。桁数に上限は無い（Int32 を超える整数も整数）
+        /// </summary>
+        private int ParsePageInput(string input, int current, int totalPages)
+        {
+            if (input == null || !System.Text.RegularExpressions.Regex.IsMatch(input, @"^-?[0-9]+$")) return current;
+            if (input.StartsWith("-")) return 1;
+
+            string digits = input.TrimStart('0');
+            if (digits.Length > 9) return Math.Max(1, totalPages);   // Int32 に収まらない大きさの正の整数
+            int n = digits.Length == 0 ? 0 : int.Parse(digits, CultureInfo.InvariantCulture);
+            return Math.Min(Math.Max(1, n), Math.Max(1, totalPages));
         }
 
         /// <summary>検索条件を一覧状態として保持する</summary>
@@ -328,8 +420,32 @@ namespace WebForms_Sample.Aspx.OrdTf
                 if (rows[i].Status == "納期遅延") this.orderList.Rows[i].CssClass = "table-danger";
             }
 
+            // 並べ替え可の 7 列の見出しに、見出しのリンク（#sort + 列のキー）を差し込む。th のテキストは表示名のまま（0 件でも見出しは出る）。
+            // 現在の並べ替え列・方向は aria-sort と強調の class で示す（形は実装に任せる。DEC-ORD-16）
+            if (this.orderList.HeaderRow != null)
+            {
+                string cur = this.PSortColumn;
+                for (int i = 0; i < SortCols.Length && i < this.orderList.HeaderRow.Cells.Count; i++)
+                {
+                    System.Web.UI.WebControls.TableCell cell = this.orderList.HeaderRow.Cells[i];
+                    string key = SortCols[i][0];
+                    cell.Controls.Clear();
+                    cell.Controls.Add(new System.Web.UI.LiteralControl(
+                        "<a id=\"sort" + key + "\" href=\"javascript:void(0)\" onclick=\"return OrdTfSort('" + key + "');\">" +
+                        HttpUtility.HtmlEncode(SortCols[i][1]) + "</a>"));
+                    if (cur == key)
+                    {
+                        cell.Attributes["aria-sort"] = this.PSortDescending ? "descending" : "ascending";
+                        cell.CssClass = "table-active";
+                    }
+                }
+            }
+
             this.totalCount.Text = "全 " + rv.TotalCount.ToString(inv) + " 件";
             this.pageInfo.Text = rv.PageNo.ToString(inv) + " / " + rv.TotalPages.ToString(inv) + " ページ";
+            // ページ番号の入力欄には今のページ番号を出す（ポストバックで入力された値を上書きする。ページが 1 つ以下でも活性。DEC-CMN-08・13）
+            this.pageNo.Text = rv.PageNo.ToString(inv);
+            this.pageNo.Attributes["data-current"] = rv.PageNo.ToString(inv);
 
             bool hasPrev = rv.PageNo > 1;
             bool hasNext = rv.PageNo < rv.TotalPages;

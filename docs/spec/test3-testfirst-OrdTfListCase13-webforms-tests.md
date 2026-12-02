@@ -246,3 +246,42 @@ B層で確かめることは繰り返さない（列ごとの並び・同値・N
   - 戻した後：`OrdTf.aspx.cs` をコピーで戻し、更新時刻を今にして Web を組み直した。`git status` に Web の差分は無い。戻した後の全件：**失敗 53・合格 26（同じ。流し直した 3 回目）**。1 回目は、流している途中で SQL Server のコンテナ（`localservicesondocker-sqlserver-1`）が再起動して DB に接続できなくなり（失敗 71）、後始末が間に合わなかった 1 件のテストの行（顧客 `XYPYS`〔会社名 `TfK…`〕と受注 45 件）が残ったので、そのテストが入れた行だけを手で消して件数を始めの値に戻してから流し直した（環境の中断。コードの問題ではない）。2 回目は、途中で IIS Express が止まり（`ERR_CONNECTION_REFUSED`。失敗 66）、環境の一時的なものと判断して流し直した。
 - 後始末の確かめ：Northwind2 の件数は、始めも終わりも 受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21 件で同じ。IIS Express は残っていない。仕様のクローン（NorthwindDbSampleSpec）に差分は無い（e88277a）。
 - 補助の足し方：`TestData.NewShipper` は `mark` 指定時に `"TfSh" + 目印 + GUID 7 桁`。`SubmitGuard` に `ClickTwiceWhileSendingAsync`・`PressTwiceWhileSendingAsync`・`ExpectNoProgressDialogAsync`（と非公開の `WaitFirstPostAsync`）を足した（ケース 1 と同じ中身）。`OrdTfScreenTests` の `SortAsync` は今の `ClickAsync`（ポストバックの完了を待つ）で押す。`GoPageAsync`・`ReloadedAsync` はケース 1 と同じ。W-3 の構造の確かめは `button, a, input` の数。`NoWaitAfter` の非推奨の警告（CS0612）は消していない。
+
+## 10. 段 4 の結果（実測。Green の実装で流した）
+
+- 流し方：`MSBuild WebForms_Sample.csproj -nr:false` で Web を組み、`aspnet_compiler`（`MSYS_NO_PATHCONV=1`）で `.aspx` を検証し（エラー 0 件）、`dotnet test --no-build`（net48・IIS Express・空きポート）で全件を流した。**テストは変えていない**（`git status` に `*.E2ETests/` の差分は無い）。
+- **結果：失敗 0・合格 79**（約 4 分 37 秒）。
+- 実装の要点：`OrdTf.aspx`（`btnSortGo`・`btnPageGo`・`sortKey` の隠し部品、`#pageNo`、見出しの script と `#pageNo` の keydown）、`OrdTf.aspx.cs`（並べ替えの許可リスト 1 か所〔`CallSearch`〕、`ViewState` の `PSortColumn`・`PSortDescending`、`UOC_btnSortGo_Click`・`UOC_btnPageGo_Click`、`MovePage`・`ParsePageInput`、各ハンドラの先頭の `ClearMessages`）。B層・`Shared` は変えていない。
+- **壊す確かめ（表の 5 章。実装を 1 か所ずつ壊して該当のテストだけ流した。環境の事故〔IIS Express の起動失敗・接続拒否〕で落ちた回は、同じ壊し方で流し直した）**
+
+| 壊し方 | 落ちたケース（実測） | 落ち方の例 |
+| --- | --- | --- |
+| 見出しの列の取り違え | W-1 の 7 列すべて | `Locator expected to have text '98424' / But was: '98426'`（先頭行の受注番号） |
+| 毎回反転する／昇順から始めない | W-1 の 7 列・W-2 の 2 件（9 件） | 同上 |
+| 並べ替えでページを 1 に戻さない | W-4 | `'1 / 3 ページ' / But was: '2 / 3 ページ'` |
+| 並べ替えで入力欄の値で検索する | W-5 | `Locator expected to have count '3' / But was: '1'` |
+| 検索で並べ替えを忘れる | W-6（2 件） | 先頭行の受注番号の食い違い |
+| ページ移動・ページ番号で並べ替えを忘れる | W-7（2 件）・P-5 | 同上 |
+| 検証エラーのとき並べ替えを捨てる | W-8（2 件） | 同上 |
+| 並べ替えの方向だけを忘れる | W-6・W-7・W-8・P-5 の `要求納期の降順`（4 件）。昇順の 3 件は通った（昇順が既定の方向と同じため。見込みどおり） | 先頭行が D の先頭でなく A の先頭 |
+| 並べ替えの列だけを忘れる | W-6・W-7・W-8・P-5 の 7 件（`受注日の昇順`も落ちる） | 先頭行の食い違い |
+| 前の検索のエラーを持ち越す | N-3 の 6 件（`carry` の壊し方〔並べ替えと `MovePage` の先頭の `ClearMessages` を外す〕で流した 7 件のうち 6 件〔`関連チェック`・`項目の違反` × `次へ`・`並べ替え`・`ページ番号`〕が落ちた。**通った 1 件は `メッセージ_0件の知らせは並べ替えの後も出し続け_前の検索のエラーは消える`**（流した filter に入っていた別のケース）。理由：0 件の経路は `AddMessage(false, MsgNone)` を呼び、その中の `RenderMessages` が `#messageArea` をこの要求のリスト〔空〕から作り直すので、ViewState で持ち越された前のエラーの行が `ClearMessages` が無くても消える。`ClearMessages` の効きを見るのは 0 件でない経路の 6 件で、それらは落ちた。理由は `OrdTf.aspx.cs` の `ClearMessages`・`AddMessage`・`RenderMessages`・`ShowList` を読んで付けた〔通った 1 件だけを壊した版で流し直してはいない〕） | `行の数が違う（期待 0：／実際 1：[(text-danger) 受注日の開始は終了以前を指定してください。]）` |
+| `#pageNo` を 1 ページ以下で非活性にする | N-5（2 件） | `Locator expected to be enabled` |
+| 0 件の Enter で知らせを消す／移らない（`skip0`） | N-6・N-7（`99`・`0`）の 3 件 | `Locator expected to have value '1' / But was: '5'` |
+| 1 ページで範囲外を詰めない | N-7（`99`） | `expected to have value '1' / But was: '99'` |
+| 0 件のとき知らせを消す（`nomsg`） | W-9 の 2 件 | `行の数が違う（期待 1：Info:該当するデータがありません。／実際 0：[]）` |
+| 見出しが 0 件で出ない（`noheader0`） | W-9 の 2 件 | `Locator expected to be enabled / Error: element(s) not found` |
+| 不可の列の見出しに操作を付ける | W-3（`合計金額`・`状況`） | `Locator expected to have count '0' / But was: '1'` |
+| `#pageNo` の Enter を script で捕まえない（`noscript`） | P-2（2 件）・P-5 | `'3 / 3 ページ' / But was: '1 / 3 ページ'`（検索ボタンが押される） |
+| 範囲外を詰めない／桁あふれ（`pageover`・`digits`） | P-3・P-4（範囲外の 7 件のうち、最終ページへ詰める 2 件と、1 ページ・移動先が無い 3 件が落ちる。先頭へ詰める 3 件は壊した箇所に当たらず通る） | `'3 / 3 ページ' / But was: '99 / 3 ページ'`。桁あふれは 11 桁・20 桁の 2 件が `'2 / 3 ページ'` |
+| 整数でない値で移る（`nonint`） | P-4 の 3 件（`abc`・`1.5`・空） | `Locator expected to have value '2' / But was: '1'` |
+| 検証エラーの後に入力欄の条件を使う（`move_inputcond`） | P-6（2 件）・入力欄だけ変える 1 件 | `'2 / 3 ページ' / But was: '0 / 0 ページ'` |
+| 今のページ番号を出さない（`pagevalue`） | P-1 | `Locator expected to have value '1' / But was: ''` |
+| 構成 `FxDoubleTransmissionCheck` を `off`（`cfg_off`。`送信_` の 9 件を流した） | 7 件（前の回の S-1・S-2 と S-3・S-4）が落ちた。通った 2 件は S-5 の `abc`・空（ダイアログを出さないことの確かめで、`off` ではもともと出ないため） | `処理中ダイアログが出ていない`・`2 回目の送信が止められていない（POST の件数）` |
+| `theForm.submit()` の直呼び（`formsubmit`） | S-3・S-4 の `ページ番号のEnter`（2 件） | `処理中ダイアログが出ていない（送信の処理が呼ばれていない）` |
+| 止める検証より先に `Fx_OnSubmit()`（`fx_first`） | S-5（2 件） | `Locator expected to have count '0' / But was: '1'` |
+
+- 表に無い・確かめなかったもの：「P層が B層の戻り値でなく入力を詰めた値で出す」（P-7）は専用の壊し方を作らず、`pageover` の壊し方（ページ情報を入力値のままにする）が `最終ページ` のケースを落とした（`'3 / 1 ページ'`）ことで代えた。
+- 環境の事故：壊す確かめの途中で、IIS Express の起動失敗（`exit -1`）・接続拒否・タイムアウトが数回あった（落ち方が「アサーション」でない回は、集計に入れず流し直した）。**SQL Server のコンテナの再起動が、使用量の上限による中断の間にもう一度あったが、テストの最中ではなく、テストのデータは DB に残っていない。手で消した行は無い**。
+- 戻した後：Green の版をコピーで戻し、更新時刻を今にして Web を組み直し、全件を流し直した（失敗 0・合格 79）。`OrdTf.aspx`・`.aspx.cs` は Green の版と一致している。
+- 後始末の確かめ：Northwind2 の件数は、始めも終わりも 受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21 件で同じ。`iisexpress`・`testhost` は残っていない。NorthwindDbSampleSpec に差分は無い。

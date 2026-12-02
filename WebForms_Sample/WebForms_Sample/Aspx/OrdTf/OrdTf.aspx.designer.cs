@@ -24,6 +24,33 @@ namespace WebForms_Sample.Aspx.OrdTf
         protected global::System.Web.UI.HtmlControls.HtmlGenericControl messageArea;
 
         /// <summary>
+        /// sortKey コントロール。
+        /// </summary>
+        /// <remarks>
+        /// 自動生成されたフィールド。
+        /// 変更するには、フィールドの宣言をデザイナー ファイルから分離コード ファイルに移動します。
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.HiddenField sortKey;
+
+        /// <summary>
+        /// btnSortGo コントロール。
+        /// </summary>
+        /// <remarks>
+        /// 自動生成されたフィールド。
+        /// 変更するには、フィールドの宣言をデザイナー ファイルから分離コード ファイルに移動します。
+        /// </remarks>
+        protected global::Touryo.Infrastructure.CustomControl.WebCustomButton btnSortGo;
+
+        /// <summary>
+        /// btnPageGo コントロール。
+        /// </summary>
+        /// <remarks>
+        /// 自動生成されたフィールド。
+        /// 変更するには、フィールドの宣言をデザイナー ファイルから分離コード ファイルに移動します。
+        /// </remarks>
+        protected global::Touryo.Infrastructure.CustomControl.WebCustomButton btnPageGo;
+
+        /// <summary>
         /// CustomerID コントロール。
         /// </summary>
         /// <remarks>
@@ -130,6 +157,15 @@ namespace WebForms_Sample.Aspx.OrdTf
         /// 変更するには、フィールドの宣言をデザイナー ファイルから分離コード ファイルに移動します。
         /// </remarks>
         protected global::Touryo.Infrastructure.CustomControl.WebCustomButton btnPagePrev;
+
+        /// <summary>
+        /// pageNo コントロール。
+        /// </summary>
+        /// <remarks>
+        /// 自動生成されたフィールド。
+        /// 変更するには、フィールドの宣言をデザイナー ファイルから分離コード ファイルに移動します。
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.TextBox pageNo;
 
         /// <summary>
         /// btnPageNext コントロール。
