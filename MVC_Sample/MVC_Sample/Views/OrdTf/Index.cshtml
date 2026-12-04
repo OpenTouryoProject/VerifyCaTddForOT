@@ -16,6 +16,7 @@
     //*  2026/11/13  実装役            新規作成
     //*  2026/12/01  実装役            共通メッセージ領域を 1 件 1 行にし、検証エラーと 0 件の知らせを両方出す（OrdTfMessagesCase13）。二重送信の防止に return を付けた
     //*  2026/12/01  実装役            列見出しの並べ替え（EV-ORD-105）とページ番号の入力欄（DEC-CMN-08・13）を足した（OrdTfListCase13）
+    //*  2026/12/04  実装役            受注 ID の選択（EV-ORD-106）と新規登録（B03。EV-ORD-107）を足した（OrdTfDetailCase13）
     //**********************************************************************************
 *@
 
@@ -68,6 +69,12 @@
     @Html.HiddenFor(m => m.PSortDescending)
     @Html.HiddenFor(m => m.PPageNo)
     @Html.HiddenFor(m => m.PTotalPages)
+
+    @* 新規登録（B03。一覧の上部。遷移だけのボタンなのでメインボタンに含めない。規約「画面共通」）。
+       フォームを送らない遷移（type="button"）。一覧状態は検索・ページ移動・並べ替えのたびに Session に入っている（EV-ORD-107・DEC-ORD-86） *@
+    <div class="mb-2">
+        <button type="button" id="btnNew" class="btn btn-primary" onclick="location.href='@Url.Content("~/OrdTf/Edit?mode=new")'">新規登録</button>
+    </div>
 
     @* 共通メッセージ領域：同時に当たるメッセージをすべて出す。1 件 1 行、種類は行ごとの class
        （エラー text-danger・情報 text-info）。並びはエラー → 情報。領域自身は class を持たない *@
@@ -129,7 +136,7 @@
             @foreach (OrdTfRow row in Model.Rows)
             {
                 <tr class="@(row.Status == "納期遅延" ? "table-danger" : "")">
-                    <td>@row.OrderID</td>
+                    <td><a href="@Url.Content("~/OrdTf/Detail?id=" + row.OrderID)">@row.OrderID</a></td>
                     <td>@row.CustomerName</td>
                     <td>@row.EmployeeName</td>
                     <td>@(row.OrderDate.HasValue ? row.OrderDate.Value.ToString("yyyy/MM/dd", inv) : "")</td>

@@ -16,6 +16,7 @@
 //*  2026/12/01  実装役            共通メッセージ領域を 1 件 1 行にし、検証エラーと 0 件の知らせを両方出す（OrdTfMessagesCase13）。二重送信の防止に return を付けた
 //*  2026/12/01  実装役            一覧の並べ替え（EV-ORD-105）・ページ番号の入力（DEC-CMN-08・13）を足した（OrdTfListCase13）
 //*  2026/12/01  実装役            並べ替えの列キーの許可リスト照合を CallSearch に寄せた（どの経路でも B層へ渡す前に通す）
+//*  2026/12/04  実装役            受注詳細（EV-ORD-201）・削除（EV-ORD-203）・一覧への復帰（EV-ORD-206）を足し、一覧状態を Session に保持した（OrdTfDetailCase13）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -33,7 +34,7 @@ namespace MVC_Sample.Controllers
 {
     /// <summary>
     /// 受注一覧（SC-ORD-01）のコントローラ
-    /// 一覧状態（最後に実行した検索の条件・現在ページ）は hidden で保持する。
+    /// 一覧状態（最後に実行した検索の条件・現在ページ）は hidden で保持し、一覧の操作のたびに Session にも保持する（詳細・新規登録から戻るときの復元用）。
     /// </summary>
     [Authorize]
     public class OrdTfController : MyBaseMVController
@@ -72,31 +73,9 @@ namespace MVC_Sample.Controllers
             // 検索条件は未指定、ページは 1（保持された一覧状態の復元は範囲外）
             this.Retain(model, model.CustomerID, model.EmployeeID, model.OrderDateFrom, model.OrderDateTo, model.ShippedStatus);
             this.ExecuteSearch(model, 1);
+            this.SaveState(model);   // 既定の一覧状態（直接開いたときは保持した状態を使わない。DEC-ORD-20）
 
             return this.Display(model);
-        }
-
-        /// <summary>
-        /// 受注詳細（段 2 の土台。要素なし。表示は段 4 で作る）
-        /// GET: /OrdTf/Detail?id=
-        /// </summary>
-        /// <param name="id">受注 ID</param>
-        /// <returns>受注詳細の画面（ViewResult）</returns>
-        [HttpGet]
-        public ActionResult Detail(int id)
-        {
-            return this.View("Detail");
-        }
-
-        /// <summary>
-        /// 一覧への復帰（段 2 の土台。復元は段 4 で作る）
-        /// GET: /OrdTf/Back
-        /// </summary>
-        /// <returns>一覧（RedirectResult）</returns>
-        [HttpGet]
-        public ActionResult Back()
-        {
-            return this.RedirectToAction("Index");
         }
 
         /// <summary>
@@ -131,6 +110,7 @@ namespace MVC_Sample.Controllers
                 this.Retain(model, model.CustomerID, model.EmployeeID, model.OrderDateFrom, model.OrderDateTo, model.ShippedStatus);
                 this.ShowList(model, rv);
                 this.RetainPage(model, rv);
+                this.SaveState(model);
             }
 
             return this.Display(model);
@@ -168,6 +148,7 @@ namespace MVC_Sample.Controllers
                 model.PSortColumn, model.PSortDescending);
             this.ShowList(model, rv);
             this.RetainPage(model, rv);   // 取り直した総ページ数での最終ページを含む（DEC-ORD-06）
+            this.SaveState(model);
 
             return this.Display(model);
         }
@@ -205,8 +186,149 @@ namespace MVC_Sample.Controllers
                 model.PSortColumn, model.PSortDescending);
             this.ShowList(model, rv);   // 0 件なら 0 件の知らせを出し続ける（DEC-ORD-17）
             this.RetainPage(model, rv);
+            this.SaveState(model);
 
             return this.Display(model);
+        }
+
+        #endregion
+
+        #region 受注詳細・一覧への復帰（Detail・Delete・Back）
+
+        /// <summary>Session のキー：一覧状態（OrdTfListState）</summary>
+        private const string StateKey = "OrdTfListState";
+
+        /// <summary>TempData のキー：一覧へ戻ったときの共通メッセージ領域のエラー（1 件）</summary>
+        private const string TempError = "OrdTfBackError";
+
+        /// <summary>TempData のキー：一覧へ戻ったときの共通メッセージ領域の情報（1 件）</summary>
+        private const string TempInfo = "OrdTfBackInfo";
+
+        /// <summary>
+        /// 受注詳細（照会）のページ読み込み（EV-ORD-201）
+        /// GET: /OrdTf/Detail?id=
+        /// </summary>
+        /// <param name="id">受注 ID</param>
+        /// <returns>画面（ViewResult）。受注が無ければ一覧へ戻る（ERR-NOTFOUND）</returns>
+        [HttpGet]
+        public ActionResult Detail(int id)
+        {
+            OrdTfReturnValue rv = this.CallDetail(id);
+            if (rv.ErrorFlag)
+            {
+                return this.BackWithMessage(rv.ErrorMessage, true);
+            }
+            return this.View("Detail", new OrdTfDetailViewModel { Data = rv });
+        }
+
+        /// <summary>
+        /// 受注の削除（EV-ORD-203。確認ダイアログはビューの window.confirm）
+        /// POST: /OrdTf/Delete
+        /// </summary>
+        /// <param name="id">受注 ID</param>
+        /// <param name="rowVersion">画面が保持していた Orders.RowVersion</param>
+        /// <returns>一覧（完了・ERR-NOTFOUND）または詳細の再表示（ERR-CONFLICT・ERR-BIZ）</returns>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public ActionResult Delete(int id, int rowVersion)
+        {
+            OrdTfParameterValue pv = new OrdTfParameterValue(this.ControllerName, "-", "OrdTfDelete", "SQL", this.UserInfo);
+            pv.OrderID = id;
+            pv.RowVersion = rowVersion;
+            OrdTfReturnValue rv = (OrdTfReturnValue)new OrdTfBusiness().DoBusinessLogic(pv, Iso);
+
+            if (!rv.ErrorFlag)
+            {
+                // 手順 6：完了メッセージ（情報）を出し、保持された一覧状態で一覧へ（一覧は再検索する）
+                return this.BackWithMessage("受注 ID " + id + " を削除しました。", false);
+            }
+
+            // 失敗：最新を読み直す。受注が無ければ ERR-NOTFOUND（一覧へ）、あれば詳細を最新で再表示する（ERR-CONFLICT・ERR-BIZ。DEC-ORD-81）
+            OrdTfReturnValue latest = this.CallDetail(id);
+            if (latest.ErrorFlag)
+            {
+                return this.BackWithMessage(latest.ErrorMessage, true);
+            }
+            OrdTfDetailViewModel dm = new OrdTfDetailViewModel { Data = latest };
+            dm.Messages.Add(OrdTfMessageRow.Error(rv.ErrorMessage));
+            return this.View("Detail", dm);
+        }
+
+        /// <summary>
+        /// 一覧への復帰（EV-ORD-206・EV-ORD-101 手順 3）：保持された一覧状態を復元して再検索する。無ければ既定の一覧
+        /// GET: /OrdTf/Back
+        /// </summary>
+        /// <returns>一覧（ViewResult）</returns>
+        [HttpGet]
+        public ActionResult Back()
+        {
+            OrdTfViewModel model = new OrdTfViewModel();
+            this.BuildChoices(model);
+
+            OrdTfListState st = this.LoadState();
+            if (st == null)
+            {
+                st = new OrdTfListState { ShippedStatus = StatusValues[0], PageNo = 1 };
+            }
+
+            // 入力欄と保持する状態を、保持された一覧状態で復元する（最後に実行した検索の条件。DEC-ORD-19・DEC-ORD-86）
+            model.CustomerID = st.CustomerID;
+            model.EmployeeID = st.EmployeeID;
+            model.OrderDateFrom = st.OrderDateFrom;
+            model.OrderDateTo = st.OrderDateTo;
+            model.ShippedStatus = st.ShippedStatus;
+            this.Retain(model, st.CustomerID, st.EmployeeID, st.OrderDateFrom, st.OrderDateTo, st.ShippedStatus);
+            model.PSortColumn = st.SortColumn;
+            model.PSortDescending = st.SortDescending;
+
+            // 戻ったときのメッセージ（削除の完了・ERR-NOTFOUND）。0 件の知らせは ShowList が後ろに足す
+            string error = TempData[TempError] as string;
+            string info = TempData[TempInfo] as string;
+            if (!string.IsNullOrEmpty(error)) model.ErrorMessages.Add(error);
+            if (!string.IsNullOrEmpty(info)) model.InfoMessages.Add(info);
+
+            // 再検索する（復元するページが無くなっていたら B層が最終ページにする。DEC-ORD-23）
+            this.ExecuteSearch(model, st.PageNo < 1 ? 1 : st.PageNo);
+            this.SaveState(model);
+
+            return this.Display(model);
+        }
+
+        /// <summary>B層（OrdTfDetail）を呼ぶ</summary>
+        private OrdTfReturnValue CallDetail(int id)
+        {
+            OrdTfParameterValue pv = new OrdTfParameterValue(this.ControllerName, "-", "OrdTfDetail", "SQL", this.UserInfo);
+            pv.OrderID = id;
+            return (OrdTfReturnValue)new OrdTfBusiness().DoBusinessLogic(pv, Iso);
+        }
+
+        /// <summary>メッセージを持たせて、一覧への復帰（/OrdTf/Back）へ移る</summary>
+        private ActionResult BackWithMessage(string message, bool isError)
+        {
+            TempData[isError ? TempError : TempInfo] = message;
+            return this.RedirectToAction("Back");
+        }
+
+        /// <summary>一覧状態（最後に実行した検索の条件・現在ページ・並べ替え）を Session に保持する</summary>
+        private void SaveState(OrdTfViewModel model)
+        {
+            this.Session[StateKey] = new OrdTfListState
+            {
+                CustomerID = model.PCustomerID,
+                EmployeeID = model.PEmployeeID,
+                OrderDateFrom = model.POrderDateFrom,
+                OrderDateTo = model.POrderDateTo,
+                ShippedStatus = model.PShippedStatus,
+                SortColumn = model.PSortColumn,
+                SortDescending = model.PSortDescending,
+                PageNo = model.PPageNo
+            };
+        }
+
+        /// <summary>保持された一覧状態を読む（無ければ null）</summary>
+        private OrdTfListState LoadState()
+        {
+            return this.Session[StateKey] as OrdTfListState;
         }
 
         #endregion
