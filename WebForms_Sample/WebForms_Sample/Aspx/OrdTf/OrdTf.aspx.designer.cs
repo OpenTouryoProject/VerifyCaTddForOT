@@ -51,6 +51,33 @@ namespace WebForms_Sample.Aspx.OrdTf
         protected global::Touryo.Infrastructure.CustomControl.WebCustomButton btnPageGo;
 
         /// <summary>
+        /// openId コントロール。
+        /// </summary>
+        /// <remarks>
+        /// 自動生成されたフィールド。
+        /// 変更するには、フィールドの宣言をデザイナー ファイルから分離コード ファイルに移動します。
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.HiddenField openId;
+
+        /// <summary>
+        /// btnOpenGo コントロール。
+        /// </summary>
+        /// <remarks>
+        /// 自動生成されたフィールド。
+        /// 変更するには、フィールドの宣言をデザイナー ファイルから分離コード ファイルに移動します。
+        /// </remarks>
+        protected global::Touryo.Infrastructure.CustomControl.WebCustomButton btnOpenGo;
+
+        /// <summary>
+        /// btnNew コントロール。
+        /// </summary>
+        /// <remarks>
+        /// 自動生成されたフィールド。
+        /// 変更するには、フィールドの宣言をデザイナー ファイルから分離コード ファイルに移動します。
+        /// </remarks>
+        protected global::Touryo.Infrastructure.CustomControl.WebCustomButton btnNew;
+
+        /// <summary>
         /// CustomerID コントロール。
         /// </summary>
         /// <remarks>

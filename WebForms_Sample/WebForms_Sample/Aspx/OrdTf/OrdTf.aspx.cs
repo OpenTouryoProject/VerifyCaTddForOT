@@ -15,6 +15,7 @@
 //*  2026/11/14  実装役            新規作成
 //*  2026/12/01  実装役            共通メッセージ領域を 1 件 1 行にし、検証エラーと 0 件の知らせを両方出す（OrdTfMessagesCase13）
 //*  2026/12/02  実装役            一覧の並べ替え（EV-ORD-105）・ページ番号の入力（DEC-CMN-08・13）を足した（OrdTfListCase13）
+//*  2026/12/04  実装役            受注 ID の選択（EV-ORD-106）・新規登録（EV-ORD-107）・一覧状態の Session への保持と復帰（EV-ORD-206）を足した（OrdTfDetailCase13）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -102,10 +103,41 @@ namespace WebForms_Sample.Aspx.OrdTf
             // 選択肢の構築（手順 1・2）。先頭は空白（すべて）。出荷状況は「すべて」を選択
             this.BuildChoices();
 
-            // 検索条件は未指定、ページは 1（保持された一覧状態の復元は範囲外）。手順 3〜7
-            this.Retain(this.CustomerID.SelectedValue, this.EmployeeID.SelectedValue,
-                this.OrderDateFrom.Text, this.OrderDateTo.Text, this.ShippedStatus.SelectedValue);
-            this.ExecuteSearch(1);
+            // 一覧への復帰（?back=1。EV-ORD-206・EV-ORD-101 手順 3）のときだけ、保持された一覧状態を復元して再検索する。
+            // 復帰以外（メニューからと同じ直接の表示）は、保持した状態を使わず既定の一覧を表示する（DEC-ORD-20）
+            bool back = this.Request.QueryString["back"] == "1";
+            OrdTfListState st = back ? OrdTfListState.Load() : null;
+            int pageNo = 1;
+            if (st != null)
+            {
+                // 入力欄を復元する（最後に実行した検索の条件。入力欄の今の値でない。DEC-ORD-19）。選択肢に無い値は選べないので既定のまま
+                SelectIfExists(this.CustomerID, st.CustomerID);
+                SelectIfExists(this.EmployeeID, st.EmployeeID);
+                this.OrderDateFrom.Text = st.OrderDateFrom;
+                this.OrderDateTo.Text = st.OrderDateTo;
+                SelectIfExists(this.ShippedStatus, st.ShippedStatus);
+                this.Retain(st.CustomerID, st.EmployeeID, st.OrderDateFrom, st.OrderDateTo, st.ShippedStatus);
+                this.PSortColumn = st.SortColumn;
+                this.PSortDescending = st.SortDescending;
+                pageNo = st.PageNo < 1 ? 1 : st.PageNo;   // ページが無くなっていれば B層が最終ページにする（DEC-ORD-23）
+            }
+            else
+            {
+                // 検索条件は未指定、ページは 1。手順 3〜7
+                this.Retain(this.CustomerID.SelectedValue, this.EmployeeID.SelectedValue,
+                    this.OrderDateFrom.Text, this.OrderDateTo.Text, this.ShippedStatus.SelectedValue);
+            }
+
+            if (back)
+            {
+                // 戻ったときのメッセージ（削除の完了・ERR-NOTFOUND。1 回だけ出す）。並びはエラー → 情報。0 件の知らせは ShowList が後ろに足す
+                string error = OrdTfListState.TakeMessage(OrdTfListState.ErrorKey);
+                string info = OrdTfListState.TakeMessage(OrdTfListState.InfoKey);
+                if (!string.IsNullOrEmpty(error)) this.AddMessage(true, error);
+                if (!string.IsNullOrEmpty(info)) this.AddMessage(false, info);
+            }
+
+            this.ExecuteSearch(pageNo);
         }
 
         /// <summary>Page LoadのUOCメソッド（個別：Post Back）</summary>
@@ -153,6 +185,29 @@ namespace WebForms_Sample.Aspx.OrdTf
             }
 
             return string.Empty;
+        }
+
+        /// <summary>
+        /// 受注 ID の選択（EV-ORD-106）。受注 ID のリンクの script が、受注 ID を openId に入れて見えない送信元 btnOpenGo を押す。
+        /// 一覧状態（最後に実行した検索の条件・ページ・並べ替え）は、実行した検索のたびに Session に保持してあるので、ここでは詳細の URL を返すだけ
+        /// </summary>
+        /// <param name="fxEventArgs">Event Handlerの共通引数</param>
+        /// <returns>URL（詳細。Redirect）。受注 ID が整数でなければ遷移しない</returns>
+        protected string UOC_btnOpenGo_Click(FxEventArgs fxEventArgs)
+        {
+            int id;
+            if (!int.TryParse(this.openId.Value, NumberStyles.None, CultureInfo.InvariantCulture, out id)) return string.Empty;
+            return "~/Aspx/OrdTf/OrdTfDetail.aspx?id=" + id.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// 新規登録（EV-ORD-107）。一覧状態は保持してあるので（入力欄だけ変えた値は含まない。DEC-ORD-86）、受注登録の URL を返すだけ
+        /// </summary>
+        /// <param name="fxEventArgs">Event Handlerの共通引数</param>
+        /// <returns>URL（受注登録。Redirect）</returns>
+        protected string UOC_btnNew_Click(FxEventArgs fxEventArgs)
+        {
+            return "~/Aspx/OrdTf/OrdTfEdit.aspx?mode=new";
         }
 
         /// <summary>
@@ -352,6 +407,27 @@ namespace WebForms_Sample.Aspx.OrdTf
         {
             this.PPageNo = rv.PageNo;
             this.PTotalPages = rv.TotalPages;
+
+            // 実行した検索のたびに、一覧状態を Session にも保持する（EV-ORD-102 手順 5。遷移・復帰をまたぐ）。
+            // 検証エラーで中断した検索は、ここを通らないので更新しない（DEC-ORD-03）
+            OrdTfListState.Save(new OrdTfListState
+            {
+                CustomerID = this.PCustomerID,
+                EmployeeID = this.PEmployeeID,
+                OrderDateFrom = this.POrderDateFrom,
+                OrderDateTo = this.POrderDateTo,
+                ShippedStatus = this.PShippedStatus,
+                SortColumn = this.PSortColumn,
+                SortDescending = this.PSortDescending,
+                PageNo = this.PPageNo
+            });
+        }
+
+        /// <summary>選択肢にある値なら選ぶ（無ければ既定のまま）</summary>
+        private static void SelectIfExists(DropDownList ddl, string value)
+        {
+            System.Web.UI.WebControls.ListItem item = ddl.Items.FindByValue(value ?? "");
+            if (item != null) ddl.SelectedValue = item.Value;
         }
 
         /// <summary>共通メッセージ領域のエラー（今回の要求で出すもの。1 件 1 行。同じ文言は重ねない）</summary>
@@ -416,6 +492,13 @@ namespace WebForms_Sample.Aspx.OrdTf
             }
             for (int i = 0; i < this.orderList.Rows.Count; i++)
             {
+                // 1 列目の受注 ID は詳細へのリンク（EV-ORD-106。リンクの script が見えない送信元 btnOpenGo を押す）
+                System.Web.UI.WebControls.TableCell idCell = this.orderList.Rows[i].Cells[0];
+                idCell.Controls.Clear();
+                idCell.Controls.Add(new System.Web.UI.LiteralControl(
+                    "<a href=\"javascript:void(0)\" onclick=\"return OrdTfOpen('" + rows[i].OrderID + "');\">" +
+                    HttpUtility.HtmlEncode(rows[i].OrderID) + "</a>"));
+
                 // 納期遅延の行は強調（他の行は class を持たない）
                 if (rows[i].Status == "納期遅延") this.orderList.Rows[i].CssClass = "table-danger";
             }
@@ -476,6 +559,79 @@ namespace WebForms_Sample.Aspx.OrdTf
         }
 
         #endregion
+    }
+
+    /// <summary>
+    /// 受注一覧の一覧状態（最後に実行した検索の条件・現在ページ・並べ替え）。遷移・復帰をまたぐので Session に保持する
+    /// （EV-ORD-102 手順 5・EV-ORD-206。Session は StateServer なので直列化できること）
+    /// </summary>
+    [Serializable]
+    public class OrdTfListState
+    {
+        /// <summary>Session のキー：一覧状態</summary>
+        private const string StateKey = "OrdTfListState";
+
+        /// <summary>Session のキー：一覧へ戻ったときのエラー（1 件。1 回だけ出す）</summary>
+        public const string ErrorKey = "OrdTfBackError";
+
+        /// <summary>Session のキー：一覧へ戻ったときの情報（1 件。1 回だけ出す）</summary>
+        public const string InfoKey = "OrdTfBackInfo";
+
+        /// <summary>顧客 ID</summary>
+        public string CustomerID { get; set; }
+
+        /// <summary>担当者 ID</summary>
+        public string EmployeeID { get; set; }
+
+        /// <summary>受注日（開始）</summary>
+        public string OrderDateFrom { get; set; }
+
+        /// <summary>受注日（終了）</summary>
+        public string OrderDateTo { get; set; }
+
+        /// <summary>出荷状況</summary>
+        public string ShippedStatus { get; set; }
+
+        /// <summary>並べ替えの列のキー</summary>
+        public string SortColumn { get; set; }
+
+        /// <summary>降順か</summary>
+        public bool SortDescending { get; set; }
+
+        /// <summary>現在ページ</summary>
+        public int PageNo { get; set; }
+
+        /// <summary>一覧状態を保持する</summary>
+        /// <param name="state">一覧状態</param>
+        public static void Save(OrdTfListState state)
+        {
+            HttpContext.Current.Session[StateKey] = state;
+        }
+
+        /// <summary>保持された一覧状態を読む（無ければ null）</summary>
+        /// <returns>一覧状態</returns>
+        public static OrdTfListState Load()
+        {
+            return HttpContext.Current.Session[StateKey] as OrdTfListState;
+        }
+
+        /// <summary>一覧へ戻ったときに出すメッセージを持たせる</summary>
+        /// <param name="key">ErrorKey か InfoKey</param>
+        /// <param name="message">メッセージ</param>
+        public static void PutMessage(string key, string message)
+        {
+            HttpContext.Current.Session[key] = message;
+        }
+
+        /// <summary>持たせたメッセージを取り出して消す（1 回だけ出す）</summary>
+        /// <param name="key">ErrorKey か InfoKey</param>
+        /// <returns>メッセージ（無ければ null）</returns>
+        public static string TakeMessage(string key)
+        {
+            string m = HttpContext.Current.Session[key] as string;
+            HttpContext.Current.Session.Remove(key);
+            return m;
+        }
     }
 
     /// <summary>受注一覧の 1 行の表示用（GridView へバインドする。値は表示の書式の文字列）</summary>

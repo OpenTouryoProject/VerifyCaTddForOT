@@ -21,6 +21,17 @@
     <cc1:WebCustomButton ID="btnSortGo" ClientIDMode="Static" runat="server" Text="" style="display:none" TabIndex="-1" />
     <cc1:WebCustomButton ID="btnPageGo" ClientIDMode="Static" runat="server" Text="" style="display:none" TabIndex="-1" />
 
+    <%-- 受注 ID の選択（EV-ORD-106）の送信元。一覧の受注 ID のリンクの script が、受注 ID を openId に入れて btnOpenGo を押す
+         （見えない送信元。UOC_btnOpenGo_Click が詳細の URL を返す＝Redirect。フォームの onSubmit〔二重送信の防止〕を通る） --%>
+    <asp:HiddenField ID="openId" ClientIDMode="Static" runat="server" />
+    <cc1:WebCustomButton ID="btnOpenGo" ClientIDMode="Static" runat="server" Text="" style="display:none" TabIndex="-1" />
+
+    <%-- 新規登録（SC-ORD-01-B03。一覧の上部。常時活性）。遷移だけのボタンで、メインボタンに含めない（規約「画面共通」）。
+         選ぶと、保持された一覧状態（最後に実行した検索の条件。DEC-ORD-86）のまま、受注登録（mode=new）の URL へ遷移する（EV-ORD-107） --%>
+    <div class="mb-2">
+        <cc1:WebCustomButton ID="btnNew" ClientIDMode="Static" runat="server" Text="新規登録" CssClass="btn btn-primary btn-sm" />
+    </div>
+
     <%-- 検索条件（SC-ORD-01-I01〜I05） --%>
     <div class="row">
         <div class="form-group col-6">
@@ -88,6 +99,13 @@
 <asp:Content ID="cphFooterScripts" ContentPlaceHolderID="cphFooterScripts" Runat="Server">
     <!-- Footer 部の ContentPlaceHolder -->
     <script type="text/javascript">
+        // 受注 ID のリンク：選んだ受注 ID を入れて、見えない送信元 btnOpenGo を押す（フォームの onSubmit〔Fx_OnSubmit〕を通る）。
+        function OrdTfOpen(id) {
+            document.getElementById('openId').value = id;
+            document.getElementById('btnOpenGo').click();
+            return false;
+        }
+
         // 見出しのリンク：並べ替える列のキーを入れて、見えない送信元 btnSortGo を押す（フォームの onSubmit〔Fx_OnSubmit〕を通る）。
         function OrdTfSort(key) {
             document.getElementById('sortKey').value = key;

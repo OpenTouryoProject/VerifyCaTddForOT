@@ -13,25 +13,331 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/04  実装役            新規作成（OrdTfDetailCase13 段 2：開ける最小の土台）
+//*  2026/12/04  実装役            受注詳細の照会（EV-ORD-201）・削除（EV-ORD-203。YES/NO 確認ダイアログ）を実装した（OrdTfDetailCase13）
+//*  2026/12/04  実装役            DB の文字列を Label に入れるときは HtmlEncode を通すようにした（OrdTfDetailCase13 のレビューの指摘）
 //**********************************************************************************
 
+using WSIFType_sample;
+using WSServer_sample.Business;
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Web;
+using System.Web.UI.WebControls;
+
 using Touryo.Infrastructure.Business.Presentation;
+using Touryo.Infrastructure.CustomControl;
+using Touryo.Infrastructure.Framework.Presentation;
+using Touryo.Infrastructure.Public.Db;
 
 namespace WebForms_Sample.Aspx.OrdTf
 {
-    /// <summary>受注詳細（SC-ORD-02）の画面コード（段 2：要素の無い土台）</summary>
+    /// <summary>
+    /// 受注詳細（SC-ORD-02）の画面コード（照会モード。入力欄なし）
+    /// 削除は、メインボタン btnMain1 → YES/NO 確認ダイアログ（1 回目のポストバック。DB は読まない）→ 「はい」（2 回目のポストバック。削除）。
+    /// 確認をまたぐので、受注 ID・RowVersion・活性・明細・メッセージは ViewState で持ち越す（毎回読み直さない）。
+    /// </summary>
     public partial class OrdTfDetail : MyBaseController
     {
-        /// <summary>Page LoadのUOCメソッド（個別：初回Load）</summary>
+        #region 定数
+
+        /// <summary>警告：商品マスタに無い明細がある（DEC-ORD-73）</summary>
+        private const string MsgMissing = "商品マスタに無い商品の明細があります。";
+
+        /// <summary>一覧への復帰の URL（保持された一覧状態を復元する。EV-ORD-206）</summary>
+        private const string BackUrl = "~/Aspx/OrdTf/OrdTf.aspx?back=1";
+
+        /// <summary>B層呼び出しの分離レベル（一覧と同じ。読み取りと削除）</summary>
+        private const DbEnum.IsolationLevelEnum Iso = DbEnum.IsolationLevelEnum.ReadCommitted;
+
+        #endregion
+
+        #region 画面状態（ViewState。削除の確認をまたいで持つ）
+
+        /// <summary>保持：受注 ID</summary>
+        private int POrderId { get { object o = this.ViewState["POrderId"]; return o == null ? 0 : (int)o; } set { this.ViewState["POrderId"] = value; } }
+
+        /// <summary>保持：読み込み時の Orders.RowVersion（削除の楽観排他。EV-ORD-201 手順 7）</summary>
+        private int PRowVersion { get { object o = this.ViewState["PRowVersion"]; return o == null ? 0 : (int)o; } set { this.ViewState["PRowVersion"] = value; } }
+
+        /// <summary>保持：編集・削除の活性（ShippedDate が NULL のとき true。DEC-ORD-78）</summary>
+        private bool PCanEdit { get { object o = this.ViewState["PCanEdit"]; return o != null && (bool)o; } set { this.ViewState["PCanEdit"] = value; } }
+
+        #endregion
+
+        #region Page LoadのUOCメソッド
+
+        /// <summary>Page LoadのUOCメソッド（個別：初回Load）。受注詳細のページ読み込み（EV-ORD-201）</summary>
         /// <remarks>実装必須</remarks>
         protected override void UOC_FormInit()
         {
+            int id;
+            if (!int.TryParse(this.Request.QueryString["id"], NumberStyles.None, CultureInfo.InvariantCulture, out id))
+            {
+                // 受注 ID が無い・数値でない URL は定めない（DEC-ORD-21）。保持された一覧状態の一覧へ戻す（メッセージなし）
+                this.FxRedirect(BackUrl);
+                return;
+            }
+
+            OrdTfReturnValue rv = this.CallDetail(id);
+            if (rv.ErrorFlag)
+            {
+                // 受注が無い（ERR-NOTFOUND）：エラーを持たせて、保持された一覧状態の一覧へ戻る（手順 2・DEC-ORD-28）
+                OrdTfListState.PutMessage(OrdTfListState.ErrorKey, rv.ErrorMessage);
+                this.FxRedirect(BackUrl);
+                return;
+            }
+
+            this.Show(rv);
         }
 
-        /// <summary>Page LoadのUOCメソッド（個別：ポストバック）</summary>
+        /// <summary>Page LoadのUOCメソッド（個別：Post Back）</summary>
         /// <remarks>実装必須</remarks>
         protected override void UOC_FormInit_PostBack()
         {
+            // マスタ上のボタンの状態は ViewState で復元されるが、毎回明示する（削除の活性は保持した値）
+            this.SetFooterButtons(this.PCanEdit);
+            this.SetHeaderSection();
         }
+
+        #endregion
+
+        #region イベント ハンドラ
+
+        /// <summary>
+        /// 削除（EV-ORD-203 手順 1）。マスタ上の btnMain1（削除）の Click。確認ダイアログ（YES/NO）を出すだけで、DB は読まない
+        /// </summary>
+        /// <param name="fxEventArgs">Event Handlerの共通引数</param>
+        /// <returns>URL（遷移しないので空）</returns>
+        protected string UOC_footerScreen_btnMain1_Click(FxEventArgs fxEventArgs)
+        {
+            this.ShowYesNoMessageDialog("OrdTfDeleteConfirm",
+                "受注 ID " + this.POrderId.ToString(CultureInfo.InvariantCulture) + " を削除します。よろしいですか？", "確認");
+            return string.Empty;
+        }
+
+        /// <summary>編集（EV-ORD-202）。この回は範囲外のため、押したときの振る舞いは作らない（OnClientClick でポストバックもしない）</summary>
+        /// <param name="fxEventArgs">Event Handlerの共通引数</param>
+        /// <returns>URL（遷移しないので空）</returns>
+        protected string UOC_btnEdit_Click(FxEventArgs fxEventArgs)
+        {
+            return string.Empty;
+        }
+
+        /// <summary>
+        /// 削除の確認の「はい」（別のポストバック。EV-ORD-203 手順 2〜6）。成功なら、保持された一覧状態の一覧へ戻る。
+        /// 失敗（ERR-CONFLICT・ERR-BIZ）は最新を読み直して詳細に留まり、受注が無ければ（ERR-NOTFOUND）一覧へ戻る。
+        /// 業務例外（BusinessApplicationException）は B層が ErrorFlag に変えて返す（ここで catch しない）
+        /// </summary>
+        /// <param name="parentFxEventArgs">確認を出したボタンのイベント引数</param>
+        protected override void UOC_YesNoDialog_Yes_Click(FxEventArgs parentFxEventArgs)
+        {
+            int id = this.POrderId;
+
+            OrdTfParameterValue pv = new OrdTfParameterValue(this.ContentPageFileNoEx, "-", "OrdTfDelete", "SQL", this.UserInfo);
+            pv.OrderID = id;
+            pv.RowVersion = this.PRowVersion;
+            OrdTfReturnValue rv = (OrdTfReturnValue)new OrdTfBusiness().DoBusinessLogic(pv, Iso);
+
+            if (!rv.ErrorFlag)
+            {
+                // 手順 6：完了メッセージ（情報）を出して、保持された一覧状態の一覧へ（一覧は再検索する）
+                OrdTfListState.PutMessage(OrdTfListState.InfoKey, "受注 ID " + id.ToString(CultureInfo.InvariantCulture) + " を削除しました。");
+                this.FxRedirect(BackUrl);
+                return;
+            }
+
+            // 失敗：最新を読み直す（DEC-ORD-81）。受注が無ければ ERR-NOTFOUND で一覧へ、あれば詳細を最新で再表示してエラーを出す
+            OrdTfReturnValue latest = this.CallDetail(id);
+            if (latest.ErrorFlag)
+            {
+                OrdTfListState.PutMessage(OrdTfListState.ErrorKey, latest.ErrorMessage);
+                this.FxRedirect(BackUrl);
+                return;
+            }
+
+            this.Show(latest);
+            this.AddMessage(MsgKind.Error, rv.ErrorMessage);
+        }
+
+        /// <summary>削除の確認の「いいえ」（別のポストバック）。何もしない（受注・明細・表示はそのまま）</summary>
+        /// <param name="parentFxEventArgs">確認を出したボタンのイベント引数</param>
+        protected override void UOC_YesNoDialog_No_Click(FxEventArgs parentFxEventArgs)
+        {
+        }
+
+        /// <summary>削除の確認の「×」（別のポストバック）。何もしない</summary>
+        /// <param name="parentFxEventArgs">確認を出したボタンのイベント引数</param>
+        protected override void UOC_YesNoDialog_X_Click(FxEventArgs parentFxEventArgs)
+        {
+        }
+
+        #endregion
+
+        #region 部品
+
+        /// <summary>B層（OrdTfDetail）を呼ぶ</summary>
+        private OrdTfReturnValue CallDetail(int id)
+        {
+            OrdTfParameterValue pv = new OrdTfParameterValue(this.ContentPageFileNoEx, "-", "OrdTfDetail", "SQL", this.UserInfo);
+            pv.OrderID = id;
+            return (OrdTfReturnValue)new OrdTfBusiness().DoBusinessLogic(pv, Iso);
+        }
+
+        /// <summary>フッタ部のメインボタンのキャプションと活性を決める（削除だけ。出荷済は非活性。残りは非活性のまま）</summary>
+        private void SetFooterButtons(bool canDelete)
+        {
+            WebCustomButton main1 = (WebCustomButton)this.GetMasterWebControl("btnMain1");
+            main1.Text = "削除";
+            main1.Enabled = canDelete;
+            for (int i = 2; i <= 5; i++)
+            {
+                WebCustomButton b = (WebCustomButton)this.GetMasterWebControl("btnMain" + i);
+                b.Enabled = false;
+            }
+        }
+
+        /// <summary>明細の見出しを thead に出す（ViewState から復元した GridView も同じ）</summary>
+        private void SetHeaderSection()
+        {
+            if (this.detailList.HeaderRow != null)
+            {
+                this.detailList.HeaderRow.TableSection = TableRowSection.TableHeader;
+            }
+        }
+
+        /// <summary>B層の戻り値を画面に出す（I01〜I20・メインボタンと編集の活性・商品マスタに無い明細の警告）。メッセージは作り直す</summary>
+        private void Show(OrdTfReturnValue rv)
+        {
+            CultureInfo inv = CultureInfo.InvariantCulture;
+
+            this.POrderId = rv.OrderID;
+            this.PRowVersion = rv.RowVersion;
+            this.PCanEdit = rv.CanEdit;
+
+            // asp:Label は Text をエンコードせずに出力するので、DB の文字列は HtmlEncode を通して入れる（日付・金額・整数の書式の文字列は記号を含まない）
+            this.orderId.Text = rv.OrderID.ToString(inv);
+            this.status.Text = HttpUtility.HtmlEncode(rv.Status);
+            this.customerName.Text = HttpUtility.HtmlEncode(rv.CustomerName);
+            this.customerPhone.Text = HttpUtility.HtmlEncode(rv.CustomerPhone);
+            this.customerAddress.Text = HttpUtility.HtmlEncode(rv.CustomerAddress);
+            this.employeeName.Text = HttpUtility.HtmlEncode(rv.EmployeeName);
+            this.orderDate.Text = Date(rv.OrderDate);
+            this.requiredDate.Text = Date(rv.RequiredDate);
+            this.shippedDate.Text = Date(rv.ShippedDate);
+            this.shipperName.Text = HttpUtility.HtmlEncode(rv.ShipperName);
+            this.shipName.Text = HttpUtility.HtmlEncode(rv.ShipName);
+            this.shipAddress.Text = HttpUtility.HtmlEncode(rv.ShipAddress);
+            this.shipCity.Text = HttpUtility.HtmlEncode(rv.ShipCity);
+            this.shipRegion.Text = HttpUtility.HtmlEncode(rv.ShipRegion);
+            this.shipPostalCode.Text = HttpUtility.HtmlEncode(rv.ShipPostalCode);
+            this.shipCountry.Text = HttpUtility.HtmlEncode(rv.ShipCountry);
+
+            List<OrdTfDetailRow> rows = new List<OrdTfDetailRow>();
+            bool missing = false;
+            foreach (OrdTfDetailLine l in rv.Lines)
+            {
+                OrdTfDetailRow r = new OrdTfDetailRow();
+                r.ProductName = l.ProductName;
+                r.UnitPrice = Money(l.UnitPrice);
+                r.Discount = Percent(l.Discount);
+                r.Price = Money(l.Price);
+                r.Quantity = l.Quantity.ToString(inv);
+                r.Stock = l.UnitsInStock.HasValue ? l.UnitsInStock.Value.ToString(inv) : "";
+                r.Amount = Money(l.Amount);
+                rows.Add(r);
+                if (l.MissingProduct) missing = true;
+            }
+            this.detailList.DataSource = rows;
+            this.detailList.DataBind();
+            this.SetHeaderSection();
+
+            this.subtotal.Text = Money(rv.Subtotal);
+            this.freight.Text = rv.Freight.HasValue ? Money(rv.Freight.Value) : "";
+            this.total.Text = Money(rv.Total);
+
+            this.btnEdit.Enabled = rv.CanEdit;
+            this.SetFooterButtons(rv.CanEdit);
+
+            // 共通メッセージ領域は今回の表示のものだけにする（ViewState で持ち越した前の表示の警告を重ねない）
+            this.messages.Clear();
+            this.RenderMessages();
+            if (missing) this.AddMessage(MsgKind.Warning, MsgMissing);
+        }
+
+        /// <summary>メッセージの種類（並びはエラー → 警告 → 情報）</summary>
+        private enum MsgKind { Error = 0, Warning = 1, Info = 2 }
+
+        /// <summary>共通メッセージ領域に出すメッセージ（種類、文言）</summary>
+        private readonly List<KeyValuePair<MsgKind, string>> messages = new List<KeyValuePair<MsgKind, string>>();
+
+        /// <summary>共通メッセージ領域に足す（同じ種類・同じ文言は重ねない）</summary>
+        private void AddMessage(MsgKind kind, string text)
+        {
+            KeyValuePair<MsgKind, string> m = new KeyValuePair<MsgKind, string>(kind, text);
+            if (!this.messages.Contains(m)) this.messages.Add(m);
+            this.RenderMessages();
+        }
+
+        /// <summary>共通メッセージ領域を描く：1 件 1 行（div）、種類は行ごとの class。領域自身は class を持たない。エラー → 警告 → 情報</summary>
+        private void RenderMessages()
+        {
+            string[] css = { "text-danger", "text-warning", "text-info" };
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            for (int k = 0; k < 3; k++)
+            {
+                foreach (KeyValuePair<MsgKind, string> m in this.messages)
+                {
+                    if ((int)m.Key == k) sb.Append("<div class=\"").Append(css[k]).Append("\">").Append(HttpUtility.HtmlEncode(m.Value)).Append("</div>");
+                }
+            }
+            this.messageArea.InnerHtml = sb.ToString();
+        }
+
+        /// <summary>日付 yyyy/MM/dd（NULL は空。共通仕様 4 節）</summary>
+        private static string Date(DateTime? v)
+        {
+            return v.HasValue ? v.Value.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture) : "";
+        }
+
+        /// <summary>金額（千区切り・小数 2 桁。小数第 3 位を四捨五入。共通仕様 3 節）</summary>
+        private static string Money(decimal v)
+        {
+            return Math.Round(v, 2, MidpointRounding.AwayFromZero).ToString("#,##0.00", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>割引率の百分率（0.15 → 15%。端数があれば小数で 12.5%。DEC-ORD-25）</summary>
+        private static string Percent(decimal v)
+        {
+            return (v * 100m).ToString("0.##", CultureInfo.InvariantCulture) + "%";
+        }
+
+        #endregion
+    }
+
+    /// <summary>受注詳細の明細 1 行の表示用（GridView へバインドする。値は表示の書式の文字列）</summary>
+    public class OrdTfDetailRow
+    {
+        /// <summary>商品名</summary>
+        public string ProductName { get; set; }
+
+        /// <summary>単価</summary>
+        public string UnitPrice { get; set; }
+
+        /// <summary>割引率</summary>
+        public string Discount { get; set; }
+
+        /// <summary>価格</summary>
+        public string Price { get; set; }
+
+        /// <summary>数量</summary>
+        public string Quantity { get; set; }
+
+        /// <summary>在庫</summary>
+        public string Stock { get; set; }
+
+        /// <summary>明細金額</summary>
+        public string Amount { get; set; }
     }
 }
