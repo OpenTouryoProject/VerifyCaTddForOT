@@ -51,6 +51,8 @@ namespace MVC_Sample.E2ETests
             context = await AppHost.Browser.NewContextAsync(new BrowserNewContextOptions { BaseURL = AppHost.BaseUrl });
             page = await context.NewPageAsync();
             page.SetDefaultTimeout(5000);
+            // 初回のナビゲーション（アプリの再ビルド・ビューのコンパイルの直後）は 5 秒を超えることがあるので、長く待つ
+            page.SetDefaultNavigationTimeout(60000);
             page.Dialog += async (_, d) =>
             {
                 dialogs.Add(d.Message);
@@ -266,7 +268,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#shipOrderId")).Not.ToHaveTextAsync(a.ToString());
         }
 
-        [Test, Basis("EV-ORD-108"), Basis("F-5"), Basis("決定 1")]
+        [Test, Basis("EV-ORD-108"), Basis("F-5"), Basis("決定 1"), Basis("cmn-framework.md の画面共通")]
         public async Task 一覧_出荷更新で元画面の上に重ねて表示される()
         {
             Es e = NewEs();
@@ -292,6 +294,9 @@ namespace MVC_Sample.E2ETests
                 await Expect(Loc("#shipMain" + i)).ToBeVisibleAsync();
                 await Expect(Loc("#shipMain" + i)).ToBeDisabledAsync();
             }
+            // ダイアログのメインボタン 1・2 は、ダイアログの中にあり、見える（規約：画面共通。2 は未出荷なので非活性でも見える。ToBeDisabledAsync は非表示でも通る）
+            for (int i = 1; i <= 2; i++)
+                await Expect(Loc("#shipDialog #shipMain" + i)).ToBeVisibleAsync();
         }
 
         [TestCase(false)]

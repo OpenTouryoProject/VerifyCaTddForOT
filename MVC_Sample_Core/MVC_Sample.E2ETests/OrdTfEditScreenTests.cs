@@ -53,6 +53,8 @@ namespace MVC_Sample.E2ETests
             context = await AppHost.Browser.NewContextAsync(new BrowserNewContextOptions { BaseURL = AppHost.BaseUrl });
             page = await context.NewPageAsync();
             page.SetDefaultTimeout(5000);
+            // 初回のナビゲーション（アプリの再ビルド・ビューのコンパイルの直後）は 5 秒を超えることがあるので、長く待つ
+            page.SetDefaultNavigationTimeout(60000);
             page.Dialog += async (_, d) =>
             {
                 dialogs.Add(d.Message);
@@ -201,7 +203,7 @@ namespace MVC_Sample.E2ETests
         // ================================================================ 登録の表示（EV-ORD-301）
 
         [Test, Basis("EV-ORD-301"), Basis("SC-ORD-03-I01"), Basis("SC-ORD-03-I06"), Basis("SC-ORD-03-I09"), Basis("SC-ORD-03-I16"),
-            Basis("SC-ORD-03-I17"), Basis("SC-ORD-03-I18"), Basis("SC-ORD-03-B01"), Basis("SC-ORD-03-B03"), Basis("SC-ORD-03-B04"), Basis("DEC-ORD-39")]
+            Basis("SC-ORD-03-I17"), Basis("SC-ORD-03-I18"), Basis("SC-ORD-03-B01"), Basis("SC-ORD-03-B03"), Basis("SC-ORD-03-B04"), Basis("DEC-ORD-39"), Basis("cmn-framework.md の画面共通")]
         public async Task 登録_初期表示()
         {
             NewCtx();
@@ -230,6 +232,9 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#contents #btnMain1")).ToBeEnabledAsync();
             await Expect(Loc("#btnMain1")).ToHaveTextAsync("保存");
             for (int i = 2; i <= 5; i++) await Expect(Loc("#btnMain" + i)).ToBeDisabledAsync();
+            // メインボタンは、コンテンツのフッタ部（#footer-buttons）の中にあり、見える（規約：画面共通。#contents はフッタを含み、活性・非活性の確かめは非表示でも通るので、上の確かめでは外でも見えなくても通る）
+            for (int i = 1; i <= 5; i++)
+                await Expect(Loc("#footer-buttons #btnMain" + i)).ToBeVisibleAsync();
             await Expect(Loc("#btnCancel")).ToBeEnabledAsync();
             await Expect(Loc("#footer-buttons #btnCancel")).ToHaveCountAsync(0);
             await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);

@@ -89,7 +89,7 @@
   | 4 | `Index.cshtml`：`#btnMain1` に `style="width:0;height:0;padding:0;border:0;overflow:hidden"` を付ける（アクセシブル名・活性は保ち、外接矩形だけ空にする） | `初期表示_ボタン` | C-I の `#btnMain1` の `ToBeVisibleAsync` **だけ**（既存の `:193`・`:194` は通る。ケース 2 の既存は 1 の可視を見ていない＝今回の穴） |
   | 5 | `Edit.cshtml`：保存の `#btnMain1` をセクションの外へ | `登録_初期表示` | C-E（`#btnMain1`）。既存の `#contents #btnMain1` の活性（`:230`）・キャプション（`:231`）は通る |
   | 6 | `Edit.cshtml`：`#btnMain3` に同じ `style` を付ける（`#btnMain2`〜`5` の `@for` の中で、`i == 3` のときだけ） | `登録_初期表示` | C-E の `#btnMain3` の `ToBeVisibleAsync` **だけ**。既存の `#btnMain3` の非活性（`:232`。`ToBeDisabledAsync` は非表示でも通る）は通る |
-  | 7 | `Report.cshtml`：`#btnMain1`〜`5` の `@for` をセクションの外へ | `帳票_メインボタン`（`印刷_フッタのボタンも除く` は `#footer-buttons` の囲みだけ見るので通る） | C-R（`#btnMain1`）。既存の `#contents #btnMain` の可視・非活性（`:504`・`:505`）は通る |
+  | 7 | `Report.cshtml`：`#btnMain1`〜`5` の `@for` をセクションの外へ | `帳票_メインボタン`（`印刷_フッタのボタンも除く` は、予定では囲みだけ見るので通るとしたが、実測は、ボタンが空になった囲みが見えなくなって落ちた。9 章） | C-R（`#btnMain1`）。既存の `#contents #btnMain` の可視・非活性（`:504`・`:505`）は通る |
   | 8 | `Ship.cshtml`：`#shipMain1` に同じ `style` を付ける | `一覧_出荷更新で元画面の上に重ねて表示される` | C-S の `#shipDialog #shipMain1` の `ToBeVisibleAsync` **だけ**（既存の `ToHaveCountAsync(1)`・`#shipMain3〜5` の確かめは通る） |
   | 9 | `Ship.cshtml`：`#shipMain2` に同じ `style` を付ける（`id="shipMain2"` の 1 行） | 同上 | C-S の `#shipDialog #shipMain2` の `ToBeVisibleAsync` **だけ** |
 
@@ -121,3 +121,30 @@
 1. **既存のケースに足す形にした**（ケースを足す形にしない）。理由：同じ画面を開く手間が増えず、ケースの数・Basis の組を変えない（ケース 1・3 と同じ）。壊す確かめで、足した確かめが**実際に落ちる**ことを 5 章の表で確かめる。
 2. **確かめは `#footer-buttons #btnMainN`（出荷ダイアログは `#shipDialog #shipMainN`）の `ToBeVisibleAsync`**（補助メソッドにしない。ケース 1・3 と同じ形）。
 3. **段 4 の実装の変更は無い見込み**（5 章の「最初から通る」）。通らないときは、作りの誤りとして決定のレポートに書いて止まる（対象の仕様「範囲外」）。
+
+## 9. 段 2 の実測（実装役。モデル claude-sonnet-5-5）
+
+- 変えたファイル：`MVC_Sample_Core\MVC_Sample.E2ETests\` の `OrdTfScreenTests.cs`・`OrdTfDetailScreenTests.cs`・`OrdTfEditScreenTests.cs`・`OrdTfShipScreenTests.cs`・`OrdTfReportScreenTests.cs`（5 クラスの `[SetUp]` に `SetDefaultNavigationTimeout(60000)` とコメント 1 行・C-I・C-D・C-E・C-S・C-R・`[Basis]` の追加 3 つ）。ビュー・P層・B層は変えていない（`git status` はテストの 5 ファイルだけ）。
+- **差分**：削除された行は 3 行（`初期表示_ボタン`・`登録_初期表示`〔2 行目の `Basis` の行〕・`一覧_出荷更新で…` の属性の行を、`Basis("cmn-framework.md の画面共通")` を足した行で置き換えた。元の `Basis` は全部残っている）。そのほかは追加だけ。`Expect(`・`Assert.` の削除・変更は 0 行。
+- **数**：実際に数えた（trx）。**合計 221 メソッド・282 テストケース**。クラスごと：`OrdTfDetailScreenTests` 28 メソッド・29 テストケース、`OrdTfScreenTests` 58 メソッド・106 テストケース、`OrdTfEditScreenTests` 69 メソッド・75 テストケース、`OrdTfShipScreenTests` 49 メソッド・51 テストケース、`OrdTfReportScreenTests` 17 メソッド・21 テストケース。足したのは確かめだけで、メソッド・テストケースは増えていない。
+- **最初から通ったケース**（HEAD の実装で実測。`dotnet test … --no-build --filter`。19:42。trx は `C:\Users\nishi\AppData\Local\Temp\e2e-trx\c2s2_first.trx`）：`詳細_メインボタンと編集の活性`（2 通り）・`初期表示_ボタン`・`登録_初期表示`・`帳票_メインボタン`・`一覧_出荷更新で元画面の上に重ねて表示される`。**合格 6／6**。足した確かめ（C-I・C-D・C-E・C-S・C-R）のすべてが最初から通った（Red にならない）。
+- **壊す確かめ**（`Views\OrdTf\` を 1 か所ずつ壊し、その壊し方が効くケースを流し、戻した。`dotnet run` がビルドし直して起動する。trx は `e2e-trx\c2s2_brk<番号>.trx`。壊すスクリプトと元のビューの退避は `…\Temp\e2e-brk\c2brk.py`・`c2_*.orig`。**どの回も、ビルド・起動と `GotoAsync` が時間切れにならなかった**）：
+
+  | # | 壊した箇所 | 結果 | 落ちた確かめ（テストのファイルの行）と落ち方 |
+  | --- | --- | --- | --- |
+  | 1 | `Detail.cshtml`：削除の `#btnMain1` をセクションの外（`_OrdTfMessages` の描画の直後）へ | 詳細 2 通りとも落ちた | C-D（`OrdTfDetailScreenTests.cs:261`）。`Locator expected to be visible`、`Error: element(s) not found`、`Locator("#footer-buttons #btnMain1")`。失敗は 261 行だけで、既存の `#contents #btnMain1` の確かめ（`:241`〜`243`）は通った |
+  | 2 | `Detail.cshtml`：`#btnMain2`〜`5` の `@for` をセクションの外へ | 詳細 2 通りとも落ちた | C-D（`:261`）。`Locator("#footer-buttons #btnMain2")`、`element(s) not found`。既存の `#contents #btnMain2〜5` は通った |
+  | 3 | `Index.cshtml`：検索の `#btnMain1` をセクションの外（`FooterScriptsSection` の前）へ | `初期表示_ボタン` が落ちた | C-I（`OrdTfScreenTests.cs:204`）。`Locator("#footer-buttons #btnMain1")`、`element(s) not found`。既存の `#contents #btnMain1` は通った |
+  | 4 | `Index.cshtml`：`#btnMain1` に `style="width:0;height:0;padding:0;border:0;overflow:hidden"` | `初期表示_ボタン` が落ちた | C-I の `#btnMain1`（`:204`）。`Locator expected to be visible`、`locator resolved to <button type="submit" id="btnMain1" form="OrdTfForm" … >検索</button>`、`unexpected value "hidden"`。既存の `:193`・`:194` は通った |
+  | 5 | `Edit.cshtml`：保存の `#btnMain1` をセクションの外（`lineTemplate` の前）へ | `登録_初期表示` が落ちた | C-E（`OrdTfEditScreenTests.cs:237`）。`Locator("#footer-buttons #btnMain1")`、`element(s) not found`。既存の `#contents #btnMain1` の活性・キャプションは通った |
+  | 6 | `Edit.cshtml`：`#btnMain3` だけに同じ `style`（`i == 3` のとき） | `登録_初期表示` が落ちた | C-E の `#btnMain3`（`:237`）。`locator resolved to <button type="button" id="btnMain3" disabled="disabled" class="btn btn-secondary"></button>`、`unexpected value "hidden"`。既存の `#btnMain3` の非活性の確かめは通った（非表示でも通る＝今回の穴） |
+  | 7 | `Report.cshtml`：`#btnMain1`〜`5` の `@for` をセクションの外へ | `帳票_メインボタン` が落ちた。**`印刷_フッタのボタンも除く` も落ちた**（予定の表では「通る」と書いたが、実測は違った） | C-R（`OrdTfReportScreenTests.cs:512`）。`Locator("#footer-buttons #btnMain1")`、`element(s) not found`。**`印刷_フッタのボタンも除く`（`:488`、既存）は、`#footer-buttons` の `ToBeVisibleAsync` で `unexpected value "hidden"`（`<div id="footer-buttons">` が空になり、高さ 0）で落ちた**。ボタンが空になったフッタの囲みは、既存の確かめでも見えなくなる（予定の「囲みだけを見るので通る」は誤り）。C-R が落ちることには影響しない |
+  | 8 | `Ship.cshtml`：`#shipMain1` に同じ `style`（`flex` の中の幅 0） | `一覧_出荷更新で元画面の上に重ねて表示される` が落ちた | C-S（`OrdTfShipScreenTests.cs:299`）。`Locator expected to be visible`、`locator resolved to <button type="button" id="shipMain1" class="btn btn-primary">出荷確定</button>`、`unexpected value "hidden"`（**`flex` の中でも幅・高さ 0 で `hidden` になることを実測した**）。既存の確かめ（個数・`#shipMain3〜5`）は通った |
+  | 9 | `Ship.cshtml`：`#shipMain2` に同じ `style` | 同上 | C-S（`:299`）。`locator resolved to <button type="button" id="shipMain2" disabled="disabled" class="btn btn-danger">出荷取消</button>`、`unexpected value "hidden"` |
+
+  - 失敗の場所は、足した確かめの `for` の行（C-D `:261`・C-I `:204`・C-E `:237`・C-R `:512`・C-S `:299`）。7 の `印刷_フッタのボタンも除く`（`:488`）だけが例外（上記）。意図した落ち方になっている（`element(s) not found` はフッタの外に出した 1〜3・5・7、`unexpected value "hidden"` は外接矩形を空にした 4・6・8・9）。
+  - 壊したビューの Razor のコンパイル・起動は、1〜9 とも通った（6 の `Html.Raw` の三項演算子を含む）。
+- **戻した後**：9 回とも、退避した元のファイルをコピーして更新時刻を今にした。**`git status` で `Views\` が未変更であることを確かめた**（差分はテストの 5 ファイルだけ）。
+- **全件**（ケース 2 の E2E。クラスごと。`--no-build`。trx は `e2e-trx\c2s2_full_<クラス>.trx`）：`OrdTfDetailScreenTests` 合格 29／29（19:48〜19:49。1 分 13 秒）、`OrdTfScreenTests` 合格 106／106（19:49〜19:55。5 分 35 秒）、`OrdTfEditScreenTests` 合格 75／75（19:55〜19:58。2 分 40 秒）、`OrdTfShipScreenTests` 合格 51／51（19:58〜20:00。1 分 50 秒）、`OrdTfReportScreenTests` 合格 21／21（20:00〜20:01。36 秒）。合計 282 テストケース・失敗 0。**揺れて落ちたものなし**。
+- **動いていたほかのプロセス**：始め（19:42）・全件の前（19:48）・全件の後（20:01）とも、iisexpress・testhost・dotnet test・vstest・`dotnet run` のアプリは 0 件（外のものも無し）。重なりも揺れも無かった。
+- データ：始め（19:42）と終わり（20:01）に、受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21・受注 ID の最大 11077（始めの値のまま）を確かめた。

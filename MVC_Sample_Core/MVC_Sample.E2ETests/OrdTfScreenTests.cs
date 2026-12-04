@@ -40,6 +40,8 @@ namespace MVC_Sample.E2ETests
             context = await AppHost.Browser.NewContextAsync(new BrowserNewContextOptions { BaseURL = AppHost.BaseUrl });
             page = await context.NewPageAsync();
             page.SetDefaultTimeout(5000);
+            // 初回のナビゲーション（アプリの再ビルド・ビューのコンパイルの直後）は 5 秒を超えることがあるので、長く待つ
+            page.SetDefaultNavigationTimeout(60000);
 
             // ログイン（/Home/Login。利用者名を入れれば通る）
             await page.GotoAsync("/Home/Login");
@@ -180,7 +182,7 @@ namespace MVC_Sample.E2ETests
             });
         }
 
-        [Test, Basis("EV-ORD-101"), Basis("SC-ORD-01-B01"), Basis("SC-ORD-01-B05")]
+        [Test, Basis("EV-ORD-101"), Basis("SC-ORD-01-B01"), Basis("SC-ORD-01-B05"), Basis("cmn-framework.md の画面共通")]
         public async Task 初期表示_ボタン()
         {
             string k = data.NewCustomer('K');
@@ -197,6 +199,9 @@ namespace MVC_Sample.E2ETests
                 await Expect(Loc("#contents #btnMain" + i)).ToBeVisibleAsync();
                 await Expect(Loc("#contents #btnMain" + i)).ToBeDisabledAsync();
             }
+            // メインボタンは、コンテンツのフッタ部（#footer-buttons）の中にあり、見える（規約：画面共通。#contents はフッタを含み、活性・非活性の確かめは非表示でも通るので、上の確かめでは外でも見えなくても通る）
+            for (int i = 1; i <= 5; i++)
+                await Expect(Loc("#footer-buttons #btnMain" + i)).ToBeVisibleAsync();
             // 1 ページ目：先頭・前は非活性、次・末尾は活性
             await ExpectPagerAsync(false, false, true, true);
         }
