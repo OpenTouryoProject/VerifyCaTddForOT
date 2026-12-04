@@ -119,7 +119,7 @@
   | 5 | `Detail.cshtml`：`#btnBack` に同じ `style` を付ける | 3（TestCase 3 通りとも） | A-2（`ToBeVisibleAsync`）**だけ**。既存（`:286`・`:287`）は通る |
   | 6 | `Index.cshtml`：`#btnNew` に同じ `style` を付ける | 31 | B-1（`ToBeVisibleAsync`。1 時点目）**だけ**。既存（`OrdTfScreenTests.cs:1525`・`:1526`）は通る |
   | 7 | `Detail.cshtml`：`#btnBack` を `<table id="detailList">` の `<caption>` の中へ移す（`#detailList` の子孫。文書の順では後ろ） | 3（TestCase 3 通りとも） | A-4（子孫でないことも求める判定。`FOLLOWING` だけを見る判定なら通ってしまうので、判定が効くことの確かめ） |
-  | 8 | `Index.cshtml`：`#btnNew` の `<div>` を `@if (Request.HttpMethod == "POST") { … }` で、POST（検索 `Search`・ページ移動 `Move` の後の描画）のときだけ `<table id="orderList">` の**後**に出し、`else`（GET の初期表示）では元の位置（`#orderList` の前）に出す。**`TotalCount` は条件に使えない**：`/OrdTf` の GET の初期表示も既定の条件で検索し（`EV-ORD-101` 手順 3 以降）、Northwind2 に受注が 830 件あるので `TotalCount > 0` が真になり、1 時点目から崩れる | 31 | **B-3 だけ**（B-1・B-2 は GET の初期表示なので通る。B-3 が独自に落ちることの確かめ。実測で、1 時点目が通り 2 時点目だけが落ちることを書く） |
+  | 8 | `Index.cshtml`：`#btnNew` の `<div>` を `if (Request.HttpMethod == "POST") { … }`（`#btnNew` の元の位置は `if (Request.HttpMethod != "POST") { … }` で囲む。`@using { … }` の中はコードの文脈なので `@` を付けない。`@if` はコンパイルできない）で、POST（検索 `Search`・ページ移動 `Move` の後の描画）のときだけ `<table id="orderList">` の**後**に出し、`else`（GET の初期表示）では元の位置（`#orderList` の前）に出す。**`TotalCount` は条件に使えない**：`/OrdTf` の GET の初期表示も既定の条件で検索し（`EV-ORD-101` 手順 3 以降）、Northwind2 に受注が 830 件あるので `TotalCount > 0` が真になり、1 時点目から崩れる | 31 | **B-3 だけ**（B-1・B-2 は GET の初期表示なので通る。B-3 が独自に落ちることの確かめ。実測で、1 時点目が通り 2 時点目だけが落ちることを書く） |
 
   - 壊した後は、`aspnet_compiler` は要らない（要素の位置・style だけの変更）。IIS Express で動くアプリが、ビューの変更を読み直すこと（net48 のビューは実行時コンパイル）を確かめてから流す。
   - **MVC の検索はページ全体を描き直す**（`Index.cshtml` の `Html.BeginForm("Search", …, FormMethod.Post)` の送信。`#btnNew` も検索のたびに描き直される）ので、検索の後の描画だけで配置が崩れる壊れ方がありうる。8 はそれで（GET の初期表示では元の位置、POST の後だけ後ろ）、B-3 だけが独自に落ちる（B-1・B-2 は GET の初期表示なので通る）。
@@ -127,3 +127,24 @@
 - **既存のケース**：足した後に、`OrdTfDetailScreenTests`・`OrdTfScreenTests` の既存の 116 テストケースを全件流して 1 件も落ちないことを確かめる（`MVC_Sample.E2ETests`）。
 - **B層のテストは流さない**。
 - テストのファイル：`MVC_Sample\MVC_Sample.E2ETests\OrdTfDetailScreenTests.cs`・`OrdTfScreenTests.cs`（確かめの追加と `ExpectBeforeAsync`）。`TestData.cs`・`MessageRows.cs`・`SubmitGuard.cs` は変えない。
+
+## 9. 段 2 の実測（実装役。モデル claude-sonnet-5-5）
+
+- 変えたファイル：`MVC_Sample\MVC_Sample.E2ETests\OrdTfDetailScreenTests.cs`（#3 に A-1〜A-4、`ExpectBeforeAsync`）・`OrdTfScreenTests.cs`（#31 に B-1〜B-3〔B-1・B-2 は `OpenAsync` の直後、B-3 は検索・ページ移動の後〕、`ExpectBeforeAsync`）。`git diff` で削除された行は 0 行（足しただけ）。`ExpectBeforeAsync` は 1 章のとおり（`FOLLOWING` かつ包含なし）。
+- **最初から通ったケース**（HEAD の実装で実測。結果：合格 4／4）：`詳細_メインボタンと編集と削除の活性と状況`（3 通り）・`新規登録_一覧状態を保持して登録のURLへ遷移する`。足した確かめのすべてが最初から通った（Red にならない。8 章のとおり）。
+- **壊す確かめ**（1 か所ずつ入れ、2 つのケース〔4 テストケース〕を流し、戻した。結果の trx は `C:\Users\nishi\AppData\Local\Temp\e2e-trx\brk<番号>.trx`。ビューを書き換えた直後の 1 回目は、ビューのコンパイルで `GotoAsync` が 5 秒を超えるので、1 回流して捨て、2 回目を記録した）：
+
+  | # | 壊した箇所 | 結果 | 落ちた確かめ（テストのファイルの行）と落ち方 |
+  | --- | --- | --- | --- |
+  | 1 | `Detail.cshtml`：`#btnEdit` の `<div>` を `#detailList` の後へ | 3 通りとも落ちた（`#3` 以外は通った） | A-3（`OrdTfDetailScreenTests.cs:305`）。`#btnEdit が #detailList より前にない（文書の順）`、`Expected: True`、`But was:  False` |
+  | 2 | `Detail.cshtml`：`#btnBack` の `<div>` を `#detailList` の前へ | 3 通りとも落ちた | A-4（`:306`）。`#detailList が #btnBack より前にない（文書の順）`、`Expected: True`、`But was:  False` |
+  | 3 | `Index.cshtml`：`#btnNew` の `<div>` を `#orderList` の後へ | `新規登録_…` が落ちた | B-2（1 時点目。`OrdTfScreenTests.cs:1540`）。`#btnNew が #orderList より前にない（文書の順）`、`Expected: True`、`But was:  False` |
+  | 4 | `Detail.cshtml`：`#btnEdit` に `style="width:0;height:0;padding:0;border:0;overflow:hidden"` | 3 通りとも落ちた | A-1（`:303`）。`Locator expected to be visible`、`unexpected value "hidden"`。**既存の `ToHaveAccessibleNameAsync`・`ToBeEnabledAsync`・`ToBeDisabledAsync` は通った**（失敗は `:303` だけ） |
+  | 5 | `Detail.cshtml`：`#btnBack` に同じ `style` | 3 通りとも落ちた | A-2（`:304`）。`Locator expected to be visible`、`unexpected value "hidden"`。既存の確かめは通った（失敗は `:304` だけ） |
+  | 6 | `Index.cshtml`：`#btnNew` に同じ `style` | `新規登録_…` が落ちた | B-1（`OrdTfScreenTests.cs:1538`）。`Locator expected to be visible`、`unexpected value "hidden"`。既存の `ToHaveAccessibleNameAsync`（`:1537`）は通った |
+  | 7 | `Detail.cshtml`：`#btnBack` を `<table id="detailList">` の `<caption>` の中へ | 3 通りとも落ちた | A-4（`:306`）。`#detailList が #btnBack より前にない（文書の順）`、`But was:  False`（子孫。`FOLLOWING` だけを見る判定なら通る。包含も見る判定で落ちた） |
+  | 8 | `Index.cshtml`：`if (Request.HttpMethod != "POST") { #btnNew の div }`（元の位置）＋ `if (Request.HttpMethod == "POST") { #btnNew の div }`（`#orderList` の後） | `新規登録_…` が落ちた | **B-3 だけ**（2 時点目。`OrdTfScreenTests.cs:1548`）。`#btnNew が #orderList より前にない（文書の順）`、`But was:  False`。1 時点目（`:1538`〜`:1540`）は通った |
+
+  - 8 章の壊し方 8 を実測に合わせて直した（実測で分かったこと）：壊し方 8 は、ビューの `@using { … }` の中（コードの文脈）では `@if` と書くと `ASPPARSE: "@" の後に予期しない "if"` でコンパイルできない。`if (…)` と書く（`@` を付けない）。最初に `@if` で入れたときは、ビューのコンパイルの失敗でエラー画面へ移り、B-1 より前の既存の確かめ（`#contents #btnNew` のアクセシブル名。`:1537`）が落ちた＝意図した落ち方でなかったので、直して流し直した（`aspnet_compiler` でコンパイルできることを確かめた上で）。
+- **戻した後**：8 件ともビューを元に戻し（退避したファイルからコピーし、更新時刻を今にした）、`git status` で未変更を確かめた（ビューは差分なし）。IIS Express の残りなし（診断用に 8095 で起動したものは停止した）。
+- **全件**（ケース 1 の E2E。クラスごと。`--no-build`）：`OrdTfDetailScreenTests` 合格 31／31（1 分 22 秒。`C:\Users\nishi\AppData\Local\Temp\e2e-trx\full_detail.trx`）、`OrdTfScreenTests` 合格 85／85（4 分 5 秒。`full_list.trx`）。合計 116 テストケース・失敗 0。揺れて落ちたものなし。

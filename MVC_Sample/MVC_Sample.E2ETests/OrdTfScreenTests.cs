@@ -85,6 +85,18 @@ namespace MVC_Sample.E2ETests
             await page.GotoAsync("/OrdTf");
         }
 
+        /// <summary>文書の順で first が second より前にあること（second が first の子孫のときは、CONTAINED_BY と FOLLOWING が両方立つので、包含の関係が無いことも求める）</summary>
+        private async Task ExpectBeforeAsync(string first, string second)
+        {
+            await Expect(Loc(first)).ToHaveCountAsync(1);
+            await Expect(Loc(second)).ToHaveCountAsync(1);
+            bool ok = await page.EvaluateAsync<bool>(
+                "([a, b]) => { const p = document.querySelector(a).compareDocumentPosition(document.querySelector(b)); " +
+                "return !!(p & Node.DOCUMENT_POSITION_FOLLOWING) && !(p & (Node.DOCUMENT_POSITION_CONTAINS | Node.DOCUMENT_POSITION_CONTAINED_BY)); }",
+                new[] { first, second });
+            Assert.That(ok, Is.True, first + " が " + second + " より前にない（文書の順）");
+        }
+
         /// <summary>検索（#btnMain1）</summary>
         private async Task SearchAsync()
         {
@@ -1523,13 +1535,17 @@ namespace MVC_Sample.E2ETests
 
             await OpenAsync();
             await Expect(Loc("#contents #btnNew")).ToHaveAccessibleNameAsync("新規登録");
+            await Expect(Loc("#btnNew")).ToBeVisibleAsync();
             await Expect(Loc("#btnNew")).ToBeEnabledAsync();
+            await ExpectBeforeAsync("#btnNew", "#orderList");   // 配置：一覧の上部（SC-ORD-01-B03）
             await SelectAsync("#CustomerID", k);
             await SearchAsync();
             await ClickAsync("#btnPageNext");
             await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+            await Expect(Loc("#btnNew")).ToBeVisibleAsync();
             await Expect(Loc("#btnNew")).ToBeEnabledAsync();
+            await ExpectBeforeAsync("#btnNew", "#orderList");   // 検索・ページ移動の後（2 時点目）も一覧の上部
             await Expect(Loc("#footer-buttons #btnNew")).ToHaveCountAsync(0);
             await Expect(Loc("#contents #btnMain1")).ToHaveAccessibleNameAsync("検索");
             await Expect(Loc("#contents #btnMain1")).ToBeEnabledAsync();

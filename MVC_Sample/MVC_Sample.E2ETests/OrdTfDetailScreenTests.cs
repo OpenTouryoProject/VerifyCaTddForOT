@@ -120,6 +120,18 @@ namespace MVC_Sample.E2ETests
 
         private async Task OpenDetailAsync(int orderId) { await page.GotoAsync("/OrdTf/Detail?id=" + orderId); }
 
+        /// <summary>文書の順で first が second より前にあること（second が first の子孫のときは、CONTAINED_BY と FOLLOWING が両方立つので、包含の関係が無いことも求める）</summary>
+        private async Task ExpectBeforeAsync(string first, string second)
+        {
+            await Expect(Loc(first)).ToHaveCountAsync(1);
+            await Expect(Loc(second)).ToHaveCountAsync(1);
+            bool ok = await page.EvaluateAsync<bool>(
+                "([a, b]) => { const p = document.querySelector(a).compareDocumentPosition(document.querySelector(b)); " +
+                "return !!(p & Node.DOCUMENT_POSITION_FOLLOWING) && !(p & (Node.DOCUMENT_POSITION_CONTAINS | Node.DOCUMENT_POSITION_CONTAINED_BY)); }",
+                new[] { first, second });
+            Assert.That(ok, Is.True, first + " が " + second + " より前にない（文書の順）");
+        }
+
         private async Task SearchAsync() { await ClickAsync("#btnMain1"); }
 
         /// <summary>顧客を選んで検索する</summary>
@@ -287,6 +299,11 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#btnBack")).ToBeEnabledAsync();
             await Expect(Loc("#footer-buttons #btnEdit")).ToHaveCountAsync(0);
             await Expect(Loc("#footer-buttons #btnBack")).ToHaveCountAsync(0);
+            // 配置：見えること、編集は明細一覧より前（画面上部）、一覧へ戻るは明細一覧より後（画面下部）（SC-ORD-02-B01・B06）
+            await Expect(Loc("#btnEdit")).ToBeVisibleAsync();
+            await Expect(Loc("#btnBack")).ToBeVisibleAsync();
+            await ExpectBeforeAsync("#btnEdit", "#detailList");
+            await ExpectBeforeAsync("#detailList", "#btnBack");
         }
 
         [Test, Basis("EV-ORD-201"), Basis("SC-ORD-02-I17"), Basis("共通仕様 4 節（空値の表示）")]
