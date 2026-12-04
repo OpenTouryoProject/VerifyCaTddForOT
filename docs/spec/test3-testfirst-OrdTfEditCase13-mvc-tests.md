@@ -50,6 +50,7 @@
 | 出荷先（I10〜I15） | `<input id="ShipName">`・`ShipAddress`・`ShipCity`・`ShipRegion`・`ShipPostalCode`・`ShipCountry` |
 | 項目単位のエラー（`DEC-CMN-05`） | `#<入力の id>Error`（例 `#OrderDateError`・`#FreightError`・`#ShipNameError`）。違反が無いときは空。class に `text-danger` |
 | 明細入力表（I16） | `<table id="lineList">`。`tbody tr` が行。行の中：`.line-product`（`<select>`。先頭に空白の option）・`.line-unitprice`・`.line-discount`・`.line-quantity`（`<input>`）・`.line-price`・`.line-stock`・`.line-amount`（テキスト）・`.line-remove`（「行削除」。B02）・行内の項目単位のエラー `.line-product-error`・`.line-unitprice-error`・`.line-discount-error`・`.line-quantity-error`（空か `text-danger`） |
+| 必須の見出し（C-1） | 顧客・担当者・受注日の見出しは `<label for="CustomerID">`・`for="EmployeeID"`・`for="OrderDate"`。明細の列見出しは `#lineList thead th` |
 | 小計・合計（I17・I18） | `#subtotal`・`#total`（通貨記号なしの千区切り＋小数 2 桁。価格・明細金額も同じ） |
 | 共通メッセージ領域 | `#messageArea`（直下の子要素 1 つが 1 件。種類は行の class：エラー `text-danger`・警告 `text-warning`・情報 `text-info`。領域自身は class を持たない） |
 | 明細行追加（B01。明細表の上部） | `#btnAddLine`（「明細行追加」。常時活性。フッタの外） |

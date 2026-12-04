@@ -34,15 +34,17 @@ namespace WebForms_Sample.E2ETests
     {
         public MsgKind Kind;
         public string Text;
+        /// <summary>文言でなく正規表現で確かめるとき（DEC-ORD-31：文言は定めない、の「空でない文言」など）</summary>
+        public Regex Pattern;
 
         public bool Matches(string actual)
         {
-            return actual == Text;
+            return Pattern != null ? Pattern.IsMatch(actual) : actual == Text;
         }
 
         public override string ToString()
         {
-            return Kind + ":" + Text;
+            return Kind + ":" + (Pattern != null ? "/" + Pattern + "/" : Text);
         }
     }
 
@@ -55,6 +57,7 @@ namespace WebForms_Sample.E2ETests
         public static MsgRow ErrorRow(string text) { return new MsgRow { Kind = MsgKind.Error, Text = text }; }
         public static MsgRow WarningRow(string text) { return new MsgRow { Kind = MsgKind.Warning, Text = text }; }
         public static MsgRow InfoRow(string text) { return new MsgRow { Kind = MsgKind.Info, Text = text }; }
+        public static MsgRow ErrorRow(Regex pattern) { return new MsgRow { Kind = MsgKind.Error, Pattern = pattern }; }
 
         private static readonly string[] Classes = { "text-danger", "text-warning", "text-info" };
 

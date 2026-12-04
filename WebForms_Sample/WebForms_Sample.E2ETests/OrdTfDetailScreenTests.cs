@@ -962,5 +962,107 @@ namespace WebForms_Sample.E2ETests
             Assert.That(posts.Count, Is.EqualTo(2), "確認を出す 1 件と「はい」の 1 件（前の操作の送信済みの印で止められていない）");
             Assert.That(TestData.CountOrders(t), Is.EqualTo(0));
         }
+
+        // ================================================================ 詳細の「編集」（EV-ORD-202。OrdTfEditCase13 の C-26〜C-28・C-73）
+        // 仕様：docs/spec/test3-testfirst-OrdTfEditCase13-webforms-tests.md（NorthwindDbSampleSpec@80dbe49）の 4.3・4.11。
+
+        private const string MsgShippedEdit = "出荷済の受注は編集できません。出荷を取り消してから編集してください。";
+
+        /// <summary>
+        /// ポストバックを起こす操作（#btnEdit）。押す前に文書に印を付け、POST の応答の後、印が消える（新しい文書に替わる）のを待つ
+        /// （応答の時点では前のページが残ることがあり、「遷移しない」「〜のまま」の期待が古い画面で先に通るのを防ぐ。仕様 1.4）
+        /// </summary>
+        private async Task ClickEditAsync()
+        {
+            await Expect(Loc("#btnEdit")).ToBeEnabledAsync();
+            await page.EvaluateAsync("() => { window.__pbOld = true; }");
+            try
+            {
+                await page.RunAndWaitForResponseAsync(() => page.ClickAsync("#btnEdit"), r => r.Request.Method == "POST",
+                    new PageRunAndWaitForResponseOptions { Timeout = 15000 });
+            }
+            catch (TimeoutException)
+            {
+                Assert.Fail("#btnEdit を押してもポストバックしない（POST の応答が無い。EV-ORD-202）");
+            }
+            await page.WaitForFunctionAsync("() => !window.__pbOld", null, new PageWaitForFunctionOptions { Timeout = 60000 });
+        }
+
+        /// <summary>未出荷の受注 1 件（顧客 K・担当者 E）を作る</summary>
+        private int NewEditableOrder(out string k)
+        {
+            k = data.NewCustomer('K');
+            int e = data.NewEmployee(TestData.NewLastName('E'), TestData.NewFirstName('F'));
+            return data.NewOrder(customerId: k, employeeId: e, orderDate: new DateTime(2198, 3, 5), requiredDate: new DateTime(2198, 4, 1), freight: 5.00m);
+        }
+
+        [Test, Basis("EV-ORD-202"), Basis("SC-ORD-02-B01")]
+        public async Task 詳細の編集_編集画面へ遷移する()
+        {
+            string k;
+            int o = NewEditableOrder(out k);
+            await OpenDetailAsync(o);
+
+            await ClickEditAsync();
+
+            await Expect(page).ToHaveURLAsync(new Regex(@"/Aspx/OrdTf/OrdTfEdit\.aspx\?(?=.*\bmode=edit\b)(?=.*\bid=" + o + @"\b)", RegexOptions.IgnoreCase),
+                new PageAssertionsToHaveURLOptions { Timeout = 60000 });
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString(), new LocatorAssertionsToHaveTextOptions { Timeout = 60000 });
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+        }
+
+        [Test, Basis("EV-ORD-202"), Basis("ORD-T4"), Basis("ERR-BIZ"), Basis("規約：同時に当たるメッセージ")]
+        public async Task 詳細の編集_表示後に出荷確定されたら遷移せずエラー()
+        {
+            string k;
+            int o = NewEditableOrder(out k);
+            await OpenDetailAsync(o);
+            await Expect(Loc("#btnEdit")).ToBeEnabledAsync();
+
+            TestData.ShipOrder(o);
+            await ClickEditAsync();
+
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgShippedEdit));
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await Expect(Loc("#CustomerID")).ToHaveCountAsync(0);
+        }
+
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("EV-ORD-202"), Basis("ORD-T4"), Basis("ERR-BIZ"), Basis("DEC-ORD-73")]
+        public async Task 詳細の編集_出荷済のエラーと商品マスタに無い明細の警告が両方出る()
+        {
+            int o = NewOrderWithMissing();
+            await OpenDetailAsync(o);
+            await ExpectRowsAsync(Loc("#messageArea"), WarningRow(MsgMissing));
+            await Expect(Loc("#btnEdit")).ToBeEnabledAsync();
+
+            TestData.ShipOrder(o);
+            await ClickEditAsync();
+
+            await Expect(Loc("#CustomerID")).ToHaveCountAsync(0);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgShippedEdit), WarningRow(MsgMissing));
+        }
+
+        [Test, Basis("EV-ORD-202"), Basis("EV-ORD-301"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28"), Basis("ERR-NOTFOUND")]
+        public async Task 詳細の編集_消された受注は一覧へ()
+        {
+            string k = data.NewCustomer('K');
+            int e = data.NewEmployee(TestData.NewLastName('E'), TestData.NewFirstName('F'));
+            List<int> ids = data.NewOrdersSequence(k, 25, Start2198, employeeId: e);
+            await OpenAndSearchAsync(k);
+            await ClickAsync("#btnPageNext");
+            await ExpectPageAsync("2 / 2 ページ", "全 25 件");
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[4].ToString());
+            await Expect(Loc("#btnEdit")).ToBeEnabledAsync();
+
+            TestData.DeleteOrder(ids[4]);
+            await ClickEditAsync();
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+            await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await ExpectPageAsync("2 / 2 ページ", "全 24 件");
+        }
     }
 }

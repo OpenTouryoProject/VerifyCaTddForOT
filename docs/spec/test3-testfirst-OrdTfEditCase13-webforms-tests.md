@@ -58,6 +58,7 @@ Web Forms の前の回（書式と、Web Forms の確かめ方の手本。**こ�
 | 出荷先（I10〜I15） | `<input id="ShipName">`・`ShipAddress`・`ShipCity`・`ShipRegion`・`ShipPostalCode`・`ShipCountry` |
 | 項目単位のエラー（`DEC-CMN-05`） | `#<入力の id>Error`（例 `#OrderDateError`・`#FreightError`・`#ShipNameError`）。違反が無いときは空。class に `text-danger` |
 | 明細入力表（I16） | `<table id="lineList">`（`GridView`）。`thead th` が見出し、`tbody tr` が行。行の中：`.line-product`（`<select>`。先頭に空白の option）・`.line-unitprice`・`.line-discount`・`.line-quantity`（`<input>`）・`.line-price`・`.line-stock`・`.line-amount`（テキスト）・`.line-remove`（「行削除」。B02）・行内の項目単位のエラー `.line-product-error`・`.line-unitprice-error`・`.line-discount-error`・`.line-quantity-error`（空か `text-danger`）。**空のセルは、空白だけ**（`GridView` は空文字を `&nbsp;` で出す。テストは `^\s*$` で確かめる） |
+| 必須の見出し（C-1） | 顧客・担当者・受注日の見出しは `<label for="CustomerID">`・`for="EmployeeID"`・`for="OrderDate"`（Web Forms は `Label` の `AssociatedControlID`）。明細の列見出しは `#lineList thead th` |
 | 小計・合計（I17・I18） | `#subtotal`・`#total`（通貨記号なしの千区切り＋小数 2 桁。価格・明細金額も同じ） |
 | 共通メッセージ領域 | `#messageArea`（`<div id="messageArea" runat="server">`。直下の子要素 1 つが 1 件。種類は行の class：エラー `text-danger`・警告 `text-warning`・情報 `text-info`。領域自身は class を持たない） |
 | 明細行追加（B01。明細表の上部） | `#btnAddLine`（「明細行追加」。常時活性。`#contents` の中で `#footer-buttons` の外） |
@@ -87,7 +88,7 @@ Web Forms の前の回（書式と、Web Forms の確かめ方の手本。**こ�
   - 「変わらない・〜のまま・0 件」の期待は、印が消えた後（新しい文書）で確かめる。C-7・C-12・C-23・C-39 もこの待ちを通した後の期待である。
   - 使う操作：`SelectOptionAsync`（顧客・商品。`.line-product`・`#CustomerID`）、`BlurAsync` による確定（`#Freight`・`.line-unitprice`・`.line-discount`・`.line-quantity`。`FillAsync` の後に確定）、`#btnAddLine`・`.line-remove`・`#btnCancel`・`#btnMain1`・`#btnEdit` を押す。**ポストバックしない入力**（`#EmployeeID`・`#ShipVia`・`#OrderDate`・`#RequiredDate`・`#ShipName`〜`#ShipCountry` の入力）は `PostbackAsync` に通さない。
   - 値が変わらない確定（同じ値の入力）は change が起きずポストバックしないので、テストは必ず**違う値**を入れる。
-- **反映の待ちは `Expect` で結果を見る**：商品の選択の後は、`.line-unitprice` の `ToHaveValueAsync(NumRe(単価))` で反映を待ってから、単価・数量を入れる・保存を押す（`LineSelectAsync(row, product)` の部品がこれを含む。商品を空白に戻す操作は、`.line-unitprice` が空になるのを待つ）。顧客の選択の後は `#customerPhone` を待つ（空に戻す操作は空になるのを待つ）。行の追加・削除の後は `#lineList tbody tr` の行数を待つ。
+- **反映の待ちは `Expect` で結果を見る**：商品の選択の後は、`.line-unitprice` の `ToHaveValueAsync(NumRe(単価))` で反映を待ってから、単価・数量を入れる・保存を押す（**`LineSelectAsync(row, product)` は `PostbackAsync` の印の待ち〔新しい文書に替わる〕だけを含む。単価の反映を `Expect` で待つのは、続けて入力・保存する所だけ**：`FillRegisterAsync`・C-22・C-33・C-35・C-55・C-56（`SwapToNAsync`）・C-70。C-16・C-17・C-24・C-51 は値の期待として確かめる。C-78 は `.line-product` の値で待つ。商品を空白に戻す操作は印の待ちだけで、C-19 は単価が空になることを期待として確かめる）。顧客の選択の後は `#customerPhone` を待つ（空に戻す操作は空になるのを待つ）。行の追加・削除の後は `#lineList tbody tr` の行数を待つ。
 - **ポストバックの後に Redirect する操作**（保存の成功・`ERR-NOTFOUND`・キャンセルの承認・確認ダイアログの「はい」で遷移するもの・`#btnEdit`）：応答（302）まで `PostbackAsync` で待ち、その後の画面は **`Expect` で遷移先の要素・URL を長い待ち（60 秒）で待つ**。DB を読むのは、保存の POST の応答の後（応答の前に読むと、保存の処理より前で、必ず元の値になり通ってしまう）。
 - **確認ダイアログの操作**（`OrdTfEditScreenTests` の中の部品。前の回の `AskDeleteAsync`・`AnswerAsync` と同じ形）：確認を出すポストバック（`PostbackAsync`）の後に、`#AjaxYesNoPseudoDialog` が見えるのを待つ（10 秒）。確認の文言は `page.FrameLocator("#AjaxYesNoPseudoDialog > #FxIFrame").Locator("#lblmessage")`。`AnswerAsync(yes)` は `#btnYes`／`#btnNo` が見えるのを待ってから、フォームの送信の応答（POST）を待って押す（Redirect のときは遷移先を `Expect` で待つ）。**「確認ダイアログが出ない」の確かめ**：直前のポストバックの結果（例：`#ShipName` が K の会社名に変わった）を `Expect` で待ってから、`#AjaxYesNoPseudoDialog` が 0 件であること。
 - **日付の入力は `yyyy-MM-dd`**（決定 1：D-1）。
