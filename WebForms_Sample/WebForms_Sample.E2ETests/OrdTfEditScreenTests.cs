@@ -2120,5 +2120,147 @@ namespace WebForms_Sample.E2ETests
             await Expect(Loc("#ShipCity").Locator("xpath=..").Locator("em")).ToHaveCountAsync(0);
             await Expect(Loc("#ShipCityError em")).ToHaveCountAsync(0);
         }
+
+        // ================================================================ 入力途中の日付と、値を反映するポストバック・キャンセル（C-79〜C-83）
+        // 仕様：docs/spec/test3-testfirst-OrdTfEditCase13-webforms-tests.md の 4.12（決定 8・決定 9）。
+        // 値を反映・保存する送信は画面の script が止めて形式の違反を出す。入力を捨てる送信（キャンセル）は止めない。
+
+        [TestCase("#OrderDate", "顧客の選択")]
+        [TestCase("#RequiredDate", "商品の選択")]
+        [TestCase("#OrderDate", "送料の確定")]
+        [TestCase("#RequiredDate", "明細行追加")]
+        [TestCase("#OrderDate", "行削除")]
+        [Basis("規約：日付の入力（入力途中の値は形式の違反。未入力として扱わない）"), Basis("VAL-DATE"), Basis("DEC-ORD-29"), Basis("DEC-ORD-30"), Basis("DEC-CMN-05"), Basis("決定 8（値を反映する送信は止める）")]
+        public async Task 日付入力途中_値を反映する操作は送信されず形式の違反が出る(string field, string op)
+        {
+            Ctx c = NewCtx();
+            await OpenNewAsync();
+            await SelectAsync("#CustomerID", c.K);
+            await SelectAsync("#EmployeeID", c.E.ToString());
+            await LineSelectAsync(0, c.P1);
+            await Expect(Row(0).Locator(".line-unitprice")).ToHaveValueAsync(NumRe(10.00m));
+            if (op == "行削除")
+            {
+                await ClickAsync("#btnAddLine");
+                await Expect(Lines).ToHaveCountAsync(2);
+                await LineSelectAsync(1, c.P2);
+                await Expect(Row(1).Locator(".line-unitprice")).ToHaveValueAsync(NumRe(20.00m));
+            }
+            await Expect(Loc("#total")).ToHaveTextAsync(op == "行削除" ? "30.00" : "10.00");
+            string phone = await Loc("#customerPhone").InnerTextAsync();
+            List<string> posts = DateInput.RecordPosts(page);
+            await DateInput.TypePartialAsync(page, field);   // 入力途中の値
+
+            if (op == "顧客の選択") await page.SelectOptionAsync("#CustomerID", c.K2);
+            else if (op == "商品の選択") await Row(0).Locator(".line-product").SelectOptionAsync(c.P2.ToString());
+            else if (op == "送料の確定") { await Loc("#Freight").FillAsync("7"); await Loc("#Freight").BlurAsync(); }
+            else if (op == "明細行追加") await page.ClickAsync("#btnAddLine");
+            else await Row(0).Locator(".line-remove").ClickAsync();
+
+            string error = field + "Error";
+            string other = (field == "#OrderDate" ? "#RequiredDate" : "#OrderDate") + "Error";
+            await Expect(Loc(error)).ToHaveTextAsync(NonEmpty);
+            await Expect(Loc(error)).ToHaveClassAsync(Danger);
+            await Expect(Loc(other)).ToHaveTextAsync(Empty);
+            Assert.That(await DateInput.IsBadInputAsync(page, field), Is.True, "入力途中のまま");
+            await SubmitGuard.ExpectNoProgressDialogAsync(page);
+            await DateInput.ExpectNoPostAsync(page, posts);
+            await ExpectNoDialogAsync();
+            await Expect(Loc("#orderId")).ToHaveTextAsync("（登録時に採番）");
+            if (op == "顧客の選択") await Expect(Loc("#customerPhone")).ToHaveTextAsync(phone);
+            else if (op == "商品の選択") await Expect(Row(0).Locator(".line-unitprice")).ToHaveValueAsync(NumRe(10.00m));
+            else if (op == "送料の確定") await Expect(Loc("#total")).ToHaveTextAsync("10.00");
+            else if (op == "明細行追加") await Expect(Lines).ToHaveCountAsync(1);
+            else await Expect(Lines).ToHaveCountAsync(2);
+            Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(0));
+        }
+
+        [Test, Basis("規約：送信を止めたときは送信の処理を呼ばない（送信済みの印を残さない）"), Basis("VAL-DATE"), Basis("DEC-ORD-30"), Basis("EV-ORD-306"), Basis("決定 8（値を反映する送信は止める）")]
+        public async Task 日付入力途中_止めた後に直して操作すると送信され反映される()
+        {
+            Ctx c = NewCtx();
+            int p3 = data.NewProduct(mark: 'C', unitPrice: 30.00m, unitsInStock: 100);
+            await OpenNewAsync();
+            await SelectAsync("#CustomerID", c.K);
+            await SelectAsync("#EmployeeID", c.E.ToString());
+            await LineSelectAsync(0, c.P1);
+            await Expect(Row(0).Locator(".line-unitprice")).ToHaveValueAsync(NumRe(10.00m));
+            List<string> posts = DateInput.RecordPosts(page);
+            await DateInput.TypePartialAsync(page, "#RequiredDate");   // 入力途中の値
+            await Row(0).Locator(".line-product").SelectOptionAsync(c.P2.ToString());   // 止まる
+            await Expect(Loc("#RequiredDateError")).ToHaveTextAsync(NonEmpty);
+            await SubmitGuard.ExpectNoProgressDialogAsync(page);
+            await DateInput.ExpectNoPostAsync(page, posts);
+
+            posts = DateInput.RecordPosts(page);
+            await SetAsync("#RequiredDate", "2198-04-01");
+            await LineSelectAsync(0, p3);   // サーバ側の選択は P1 のまま。P3 への変更として処理される
+
+            await Expect(Row(0).Locator(".line-unitprice")).ToHaveValueAsync(NumRe(30.00m));
+            await Expect(Loc("#RequiredDateError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#RequiredDate")).ToHaveValueAsync("2198-04-01");
+            Assert.That(posts.Count, Is.EqualTo(1), "反映の送信が出ている（POST：" + string.Join(", ", posts) + "）");
+            Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(0));
+        }
+
+        [Test, Basis("EV-ORD-309"), Basis("画面遷移 F-3"), Basis("DEC-ORD-37"), Basis("決定 8（入力途中の日付は変更ありとみなす）")]
+        public async Task キャンセル_日付が入力途中なら変更ありとみなして確認する()
+        {
+            Ctx c = NewCtx();
+            await OpenNewAsync();
+            await DateInput.TypePartialAsync(page, "#RequiredDate");   // 入力途中の値
+            List<string> posts = DateInput.RecordPosts(page);
+
+            await ClickNoPostAsync("#btnCancel");   // 送信が出るかどうかは、確認の表示（Expect）で見る（送られなければ確認が出ない）
+
+            await ExpectDialogAsync(MsgCancel);
+            Assert.That(posts.Count, Is.EqualTo(1), "キャンセルの送信は止めない（POST：" + string.Join(", ", posts) + "）");
+            await Expect(Loc("#RequiredDateError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#orderId")).ToHaveTextAsync("（登録時に採番）");
+        }
+
+        [Test, Basis("EV-ORD-309"), Basis("画面遷移 F-2"), Basis("画面遷移 F-3"), Basis("VAL-DATE"), Basis("決定 8（入力を捨てる送信は止めない）"), Basis("DEC-ORD-86")]
+        public async Task キャンセル_日付が入力途中でも承認すると送信が止まらず一覧へ戻る()
+        {
+            string k = data.NewCustomer('K');
+            data.NewOrder(customerId: k, orderDate: new DateTime(2198, 1, 1));
+            await page.GotoAsync(ListUrl);
+            await ClickAsync("#btnNew");
+            await DateInput.TypePartialAsync(page, "#RequiredDate");   // 入力途中の値
+            List<string> posts = DateInput.RecordPosts(page);
+            await ClickNoPostAsync("#btnCancel");   // 送信が出るかどうかは、確認の表示（Expect）で見る
+            await ExpectDialogAsync(MsgCancel);
+
+            await AnswerAsync(true);
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+            await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+            await Expect(Loc("#messageArea .text-danger")).ToHaveCountAsync(0);
+            Assert.That(posts.Count, Is.GreaterThanOrEqualTo(1), "送信が止まっていない（POST：" + string.Join(", ", posts) + "）");
+            Assert.That(TestData.CountOrdersOfCustomer(k), Is.EqualTo(1));
+        }
+
+        [Test, Basis("規約：日付の入力（入力途中の値は形式の違反。未入力として扱わない）"), Basis("EV-ORD-309"), Basis("画面遷移 F-3"), Basis("VAL-DATE"), Basis("DEC-ORD-30"), Basis("決定 9（「いいえ」の後の描き直しで、その欄の直下に形式の違反を出す。文言は画面の script と同じ）")]
+        public async Task キャンセル_日付が入力途中のまま取り消すとその欄の直下に形式の違反が出る()
+        {
+            Ctx c = NewCtx();
+            await OpenNewAsync();
+            await DateInput.TypePartialAsync(page, "#RequiredDate");   // 入力途中の値
+            await ClickNoPostAsync("#btnMain1");   // 画面の script が出す文言を控える
+            await Expect(Loc("#RequiredDateError")).ToHaveTextAsync(NonEmpty);
+            string text = (await Loc("#RequiredDateError").InnerTextAsync()).Trim();
+
+            await ClickNoPostAsync("#btnCancel");   // 送信が出るかどうかは、確認の表示（Expect）で見る
+            await ExpectDialogAsync(MsgCancel);
+            await AnswerAsync(false);
+
+            await Expect(Loc("#orderId")).ToHaveTextAsync("（登録時に採番）");
+            await Expect(Loc("#RequiredDateError")).ToHaveTextAsync(NonEmpty);
+            await Expect(Loc("#RequiredDateError")).ToHaveClassAsync(Danger);
+            await Expect(Loc("#RequiredDateError")).ToHaveTextAsync(text);
+            await Expect(Loc("#OrderDateError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+            Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(0));
+        }
     }
 }
