@@ -131,13 +131,14 @@ namespace WebForms_Sample.E2ETests
             await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
         }
 
-        /// <summary>文書の順で first が second より前にあること</summary>
+        /// <summary>文書の順で first が second より前にあること（second が first の子孫のときは、CONTAINED_BY と FOLLOWING が両方立つので、包含の関係が無いことも求める）</summary>
         private async Task ExpectBeforeAsync(string first, string second)
         {
             await Expect(Loc(first)).ToHaveCountAsync(1);
             await Expect(Loc(second)).ToHaveCountAsync(1);
             bool ok = await page.EvaluateAsync<bool>(
-                "([a, b]) => !!(document.querySelector(a).compareDocumentPosition(document.querySelector(b)) & Node.DOCUMENT_POSITION_FOLLOWING)",
+                "([a, b]) => { const p = document.querySelector(a).compareDocumentPosition(document.querySelector(b)); " +
+                "return !!(p & Node.DOCUMENT_POSITION_FOLLOWING) && !(p & (Node.DOCUMENT_POSITION_CONTAINS | Node.DOCUMENT_POSITION_CONTAINED_BY)); }",
                 new[] { first, second });
             Assert.That(ok, Is.True, first + " が " + second + " より前にない（文書の順）");
         }
@@ -355,6 +356,9 @@ namespace WebForms_Sample.E2ETests
             // 編集は明細一覧より前（画面上部）、一覧へ戻るは明細一覧より後（画面下部）
             await ExpectBeforeAsync("#btnEdit", "#detailList");
             await ExpectBeforeAsync("#detailList", "#btnBack");
+            // メインボタンは、コンテンツのフッタ部（#footer-buttons）の中にあり、見える（規約：画面共通。#contents はフッタを含むので、上の確かめでは外でも通る）
+            for (int i = 1; i <= 5; i++)
+                await Expect(Loc("#footer-buttons #btnMain" + i)).ToBeVisibleAsync();
         }
 
         [Test, Basis("EV-ORD-201"), Basis("SC-ORD-02-I17"), Basis("共通仕様 4 節（空値の表示）")]

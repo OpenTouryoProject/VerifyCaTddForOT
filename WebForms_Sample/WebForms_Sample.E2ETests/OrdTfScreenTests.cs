@@ -185,7 +185,7 @@ namespace WebForms_Sample.E2ETests
             });
         }
 
-        [Test, Basis("EV-ORD-101"), Basis("SC-ORD-01-B01"), Basis("SC-ORD-01-B05")]
+        [Test, Basis("EV-ORD-101"), Basis("SC-ORD-01-B01"), Basis("SC-ORD-01-B05"), Basis("規約：画面共通")]
         public async Task 初期表示_ボタン()
         {
             string k = data.NewCustomer('K');
@@ -203,6 +203,9 @@ namespace WebForms_Sample.E2ETests
                 await Expect(Loc("#contents #btnMain" + i)).ToBeVisibleAsync();
                 await Expect(Loc("#contents #btnMain" + i)).ToBeDisabledAsync();
             }
+            // メインボタンは、コンテンツのフッタ部（#footer-buttons）の中にあり、見える（規約：画面共通。#contents はフッタを含むので、上の確かめでは外でも通る）
+            for (int i = 1; i <= 5; i++)
+                await Expect(Loc("#footer-buttons #btnMain" + i)).ToBeVisibleAsync();
             // 1 ページ目：先頭・前は非活性、次・末尾は活性
             await ExpectPagerAsync(false, false, true, true);
         }

@@ -122,3 +122,26 @@
 1. **補助メソッドは `OrdTfDetailScreenTests` の中に 1 つのまま**強める（共通のファイルにまとめない。ケース 1 の補助メソッドと同じ判定。14 回目の実装の決定のとおり）。
 2. **C は `#footer-buttons #btnMainN` の 5 つの `ToBeVisibleAsync`**（補助メソッドにしない）。理由：2 か所（詳細・一覧）で 3 行ずつの `for`。既存の `#contents #btnMain` の `for` と同じ形で読め、ケース 1 と同じ形。
 3. **段 4 の実装の変更は無い見込み**（5 章の「最初から通る」）。通らないときは、作りの誤りとして決定のレポートに書いて止まる（対象の仕様「範囲外」）。マスタ ページ・共通の部分は変えない。
+
+## 9. 段 2 の実測（実装役。モデル claude-sonnet-5-5）
+
+- 変えたファイル：`WebForms_Sample\WebForms_Sample.E2ETests\OrdTfDetailScreenTests.cs`（`ExpectBeforeAsync` の判定と `/// <summary>` の強化・#3 に C-1）・`OrdTfScreenTests.cs`（`初期表示_ボタン` に C-2 と `[Basis("規約：画面共通")]`）。`.aspx`・`.master`・P層・B層は変えていない（`git status` はテストの 2 ファイルだけ）。
+- **差分**：削除された行は 3 行で、2 章の列挙のとおり（`ExpectBeforeAsync` の判定の式の行・`/// <summary>` の行・`初期表示_ボタン` の属性の行）。そのほかは追加だけ。`Assert.That(…)` の行・文言は変えていない。`Expect(`・`Assert.` の削除は 0 行。
+- **数**：実際に数えた（trx）。`OrdTfDetailScreenTests` 29 メソッド・31 テストケース、`OrdTfScreenTests` 50 メソッド・85 テストケース。**合計 79 メソッド・116 テストケース**。足したのは確かめだけで、メソッド・テストケースは増えていない。
+- **最初から通ったケース**（HEAD の実装で実測。`dotnet test … --no-build --filter`。18:53。trx は `C:\Users\nishi\AppData\Local\Temp\e2e-trx\c3s2_first.trx`）：`詳細_メインボタンと編集と削除の活性と状況`（3 通り）・`初期表示_ボタン`。**合格 4／4**。強めた `ExpectBeforeAsync`（既存の 2 回）・C-1・C-2 のすべてが最初から通った（Red にならない）。
+- **壊す確かめ**（1 か所ずつ入れ、2 ケース〔4 テストケース〕を流し、戻した。結果の trx は `e2e-trx\c3s2_brk<番号>.trx`。壊すスクリプトと元のファイルの退避は `…\Temp\e2e-brk\c3brk.py`・`c3_*.orig`）：
+
+  | # | 壊した箇所 | 結果 | 落ちた確かめ（テストのファイルの行）と落ち方 |
+  | --- | --- | --- | --- |
+  | 1 | `OrdTfDetail.aspx`：`#btnBack` を `#detailList` の見出し（`<asp:TemplateField><HeaderTemplate>`）の中へ移し、元の `<div class="mt-2">` の中の `<a>` を外す | 詳細 3 通りとも落ちた（`初期表示_ボタン` は通った） | 強めた `ExpectBeforeAsync("#detailList", "#btnBack")`（`OrdTfDetailScreenTests.cs:143` の `Assert`）。`#detailList が #btnBack より前にない（文書の順）`、`Expected: True`、`But was:  False`（子孫なので `CONTAINED_BY` が立つ）。失敗は 143 行だけ（既存の `#contents #btnBack` の確かめは通った） |
+  | 1x | 1 と同じ壊し方で、`ExpectBeforeAsync` の判定を**強化前の式**（`FOLLOWING` だけ）に一時的に戻し、ビルドし直して流した | **詳細 3 通りとも通ってしまった**（合格 3／3） | 穴が実在したことの確かめ（強化前の判定なら、`#btnBack` が `#detailList` の中にあっても通る）。確かめたら、テストのファイルを元（強めた版）に戻して再ビルドした |
+  | 2 | `footerScreen.master`：`btnMain1` の行を `<div id="footer-buttons">` の閉じタグの直後（外）へ | 詳細 3 通りと `初期表示_ボタン` の 4 件とも落ちた | C-1（`OrdTfDetailScreenTests.cs:361`）・C-2（`OrdTfScreenTests.cs:208`）。`Locator expected to be visible`、`Error: element(s) not found`、`Locator("#footer-buttons #btnMain1")`。失敗は足した `for` の行だけ（既存の `#contents #btnMain1` の可視・アクセシブル名・活性は通った） |
+  | 3 | `footerScreen.master`：`btnMain2`〜`5` の 4 行を `#footer-buttons` の外へ | 4 件とも落ちた | C-1（`:361`）・C-2（`:208`）。`Locator("#footer-buttons #btnMain2")`、`element(s) not found`。既存の `#contents #btnMain2〜5` は通った |
+  | 4 | `footerScreen.master`：`<div id="footer-buttons">` の id を `footer-buttons-x` に変える | 4 件とも落ちた | C-1（`:361`）・C-2（`:208`）。`Locator("#footer-buttons #btnMain1")`、`element(s) not found`。**既存の `#footer-buttons #btnEdit`・`#btnBack` の `ToHaveCountAsync(0)`（`:353`・`:354`）は、囲みが無いので素通りで通った**（失敗が `:361` だけであることで確かめた） |
+
+  - 失敗の場所は、どれも強めた判定の `Assert`（`:143`）か、足した確かめの `for` の行だけ。意図した落ち方になっている。
+  - 壊したビュー・マスタ ページの ASP.NET のコンパイルは通った（1 の `TemplateField` を含む）。壊した直後の 1 回目で `GotoAsync` が時間切れになった回は無かった（ナビゲーションの待ち 60 秒で足りた）。
+- **戻した後**：5 回とも（壊す 1〜4 と 1x）、退避した元のファイルをコピーし、更新時刻を今にした。**毎回 `git status` で、`.aspx`・`.master` が未変更であることを確かめた**（差分はテストの 2 ファイルと、司令役の決定のレポートだけ）。1x のあと、テストのプロジェクトを再ビルドした（エラー 0）。
+- **全件**（ケース 3 の E2E。クラスごと。`--no-build`。trx は `e2e-trx\c3s2_full_OrdTfDetailScreenTests.trx`・`c3s2_full_OrdTfScreenTests.trx`）：`OrdTfDetailScreenTests` 合格 31／31（18:57〜19:00。2 分 8 秒）、`OrdTfScreenTests` 合格 85／85（19:00〜19:06。5 分 25 秒）。合計 116 テストケース・失敗 0。**揺れて落ちたものなし**。
+- **動いていたほかのプロセス**：始め（18:53）・全件の前（18:57）は、iisexpress・testhost・dotnet test・vstest とも 0 件（外のものも無し）。全件の後（19:07）は、`dotnet.exe`（MSBuild のノード。PID 5568。19:04 開始。テストのプロセスではない）だけ。重なりも揺れも無かった。
+- データ：始め（18:53）と終わり（19:07）に、受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21・受注 ID の最大 11077（始めの値のまま）を確かめた。
