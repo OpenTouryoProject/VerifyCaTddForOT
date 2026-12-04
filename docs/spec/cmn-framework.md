@@ -8,6 +8,8 @@
   - 置き換えるのは `[Northwind]` と `N'Northwind'` だけ（スクリプトは DB 名を決め打ちにしている）。NorthwindDbSampleSpec の原本は直さない。
   - `sqlcmd` で流す（SQL 認証は `-U sa -P <パスワード>`。スクリプトは BOM 付き UTF-8 でコメントに日本語があるので `-f 65001`）。
   - 3 つとも再実行できる（`02` は表を消して作り直し、`03` はデータを消して入れ直す）。流し直すと、テストが入れた行も消える。
+- テストのデータの件数は **`powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/db-counts.ps1`** で取る（受注・明細・顧客・商品の件数、在庫の合計、未出荷の件数、受注 ID の最大を 1 行で出す。読むだけ）。
+  接続文字列（パスワードを含む）はスクリプトが読み、出さない。**レビュー役も、接続文字列のファイルを読まずにこれで確かめる**（このコマンドだけを `.claude/settings.json` で許してある。#22 の 16 回目に、レビュー役が接続文字列を読めず件数を確かめられなかった）。
 - 接続文字列は、アプリ・テスト・ツールの構成ファイル（`Web.config`・`App.config`・`appsettings.json` など）のすべてで `Initial Catalog=Northwind2` にする（サンプルの既定は `Northwind`）。
 
 ## 画面共通
