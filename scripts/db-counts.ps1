@@ -26,6 +26,7 @@ $q = "SET NOCOUNT ON; SELECT 'Orders=' + CAST((SELECT COUNT(*) FROM Orders) AS v
      " + ' Unshipped=' + CAST((SELECT COUNT(*) FROM Orders WHERE ShippedDate IS NULL) AS varchar)" +
      " + ' MaxOrderID=' + CAST((SELECT MAX(OrderID) FROM Orders) AS varchar)"
 $env:SQLCMDPASSWORD = $kv['password']
+$ErrorActionPreference = 'Continue'   # sqlcmd's stderr must not throw (WinPS 5.1); judged by exit code below
 try {
     $out = & sqlcmd -S $server -U $kv['user id'] -C -d $db -h -1 -l 10 -b -Q $q 2>&1
     $code = $LASTEXITCODE
