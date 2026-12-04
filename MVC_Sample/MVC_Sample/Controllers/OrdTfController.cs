@@ -77,6 +77,29 @@ namespace MVC_Sample.Controllers
         }
 
         /// <summary>
+        /// 受注詳細（段 2 の土台。要素なし。表示は段 4 で作る）
+        /// GET: /OrdTf/Detail?id=
+        /// </summary>
+        /// <param name="id">受注 ID</param>
+        /// <returns>受注詳細の画面（ViewResult）</returns>
+        [HttpGet]
+        public ActionResult Detail(int id)
+        {
+            return this.View("Detail");
+        }
+
+        /// <summary>
+        /// 一覧への復帰（段 2 の土台。復元は段 4 で作る）
+        /// GET: /OrdTf/Back
+        /// </summary>
+        /// <returns>一覧（RedirectResult）</returns>
+        [HttpGet]
+        public ActionResult Back()
+        {
+            return this.RedirectToAction("Index");
+        }
+
+        /// <summary>
         /// 受注の検索（EV-ORD-102）
         /// POST: /OrdTf/Search
         /// </summary>

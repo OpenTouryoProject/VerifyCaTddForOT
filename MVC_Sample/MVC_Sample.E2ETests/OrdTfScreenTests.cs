@@ -1494,5 +1494,105 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 1 件");
             await MessageRows.ExpectNoRowsAsync(Loc("#messageArea"));
         }
+
+        // ================================================================ 受注詳細・新規登録への遷移（EV-ORD-106・107。OrdTfDetailCase13）
+        // 仕様：docs/spec/test3-testfirst-OrdTfDetailCase13-mvc-tests.md（NorthwindDbSampleSpec@de77dfc）の 4.2。
+
+        [Test, Basis("EV-ORD-106"), Basis("SC-ORD-01-I06")]
+        public async Task 一覧_受注IDを選ぶと詳細へ遷移する()
+        {
+            string k = data.NewCustomer('K');
+            int o = data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 1));
+
+            await OpenAndSearchAsync(k);
+            ILocator link = Cell(0, 0).Locator("a");
+            await Expect(link).ToHaveTextAsync(o.ToString());
+            await link.ClickAsync();
+
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            Uri u = new Uri(page.Url);
+            Assert.That(u.AbsolutePath, Is.EqualTo("/OrdTf/Detail"));
+            Assert.That(u.Query, Does.Match(@"(^|[?&])id=" + o + "($|&)"));
+        }
+
+        [Test, Basis("EV-ORD-107"), Basis("SC-ORD-01-B03"), Basis("規約：画面共通"), Basis("EV-ORD-206")]
+        public async Task 新規登録_一覧状態を保持して登録のURLへ遷移する()
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 45, Start2198);
+
+            await OpenAsync();
+            await Expect(Loc("#contents #btnNew")).ToHaveAccessibleNameAsync("新規登録");
+            await Expect(Loc("#btnNew")).ToBeEnabledAsync();
+            await SelectAsync("#CustomerID", k);
+            await SearchAsync();
+            await ClickAsync("#btnPageNext");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+            await Expect(Loc("#btnNew")).ToBeEnabledAsync();
+            await Expect(Loc("#footer-buttons #btnNew")).ToHaveCountAsync(0);
+            await Expect(Loc("#contents #btnMain1")).ToHaveAccessibleNameAsync("検索");
+            await Expect(Loc("#contents #btnMain1")).ToBeEnabledAsync();
+            for (int i = 2; i <= 5; i++)
+                await Expect(Loc("#contents #btnMain" + i)).ToBeDisabledAsync();
+            await page.ClickAsync("#btnNew");
+
+            await Expect(page).ToHaveURLAsync(new Regex(@"/OrdTf/Edit\?"));
+            Uri u = new Uri(page.Url);
+            Assert.That(u.AbsolutePath, Is.EqualTo("/OrdTf/Edit"));
+            Assert.That(u.Query, Does.Contain("mode=new"));
+            Assert.That(u.Query, Does.Not.Contain("id="));
+
+            await page.GotoAsync("/OrdTf/Back");
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+            await ExpectListAsync(Range(ids, 25, 6));
+        }
+
+        [Test, Basis("EV-ORD-104"), Basis("DEC-CMN-08"), Basis("EV-ORD-206"), Basis("画面遷移 F-2"), Basis("共通仕様 4 節（検索条件の保持）")]
+        public async Task 一覧_ページ番号の入力で移ったページが詳細から戻ると復元される()
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 45, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await GoPageAsync("3");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("3 / 3 ページ");
+            await ExpectListAsync(Range(ids, 5, 1));
+            ILocator link = Cell(0, 0).Locator("a");
+            await Expect(link).ToBeVisibleAsync();
+            await link.ClickAsync();
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[4].ToString());
+            await ClickAsync("#btnBack");
+
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("3 / 3 ページ");
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+            await ExpectListAsync(Range(ids, 5, 1));
+            await Expect(Loc("#pageNo")).ToHaveValueAsync("3");
+            await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+        }
+
+        [Test, Basis("DEC-ORD-86"), Basis("EV-ORD-107"), Basis("EV-ORD-206"), Basis("DEC-ORD-04"), Basis("DEC-ORD-19")]
+        public async Task 新規登録_入力欄だけ変えても最後に検索した条件で復元される()
+        {
+            string k = data.NewCustomer('K');
+            string l = data.NewCustomer('L');
+            List<int> ids = data.NewOrdersSequence(k, 3, Start2198);
+            data.NewOrder(customerId: l, orderDate: new DateTime(2198, 3, 1));
+
+            await OpenAndSearchAsync(k);
+            await ExpectListAsync(Range(ids, 3, 1));
+            await SelectAsync("#CustomerID", l);   // 検索しない
+            await ClickAsync("#btnNew");
+            await Expect(page).ToHaveURLAsync(new Regex(@"/OrdTf/Edit\?"));
+            Assert.That(new Uri(page.Url).Query, Does.Contain("mode=new"));
+
+            await page.GotoAsync("/OrdTf/Back");
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await ExpectListAsync(Range(ids, 3, 1));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 3 件");
+            await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+        }
     }
 }
