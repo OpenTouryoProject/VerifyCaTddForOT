@@ -1,0 +1,962 @@
+﻿//**********************************************************************************
+//* サンプル アプリ・テスト
+//**********************************************************************************
+
+//**********************************************************************************
+//* クラス名        ：OrdTfDetailScreenTests
+//* クラス日本語名  ：受注詳細（照会・削除）と一覧からの遷移・復帰の画面のテスト（E2E）
+//*
+//* 作成日時        ：2026/12/04
+//* 作成者          ：実装役
+//* 更新履歴        ：
+//*
+//*  日時        更新者            内容
+//*  ----------  ----------------  -------------------------------------------------
+//*  2026/12/04  実装役            新規作成
+//**********************************************************************************
+
+using System;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using Microsoft.Playwright;
+using NUnit.Framework;
+using static Microsoft.Playwright.Assertions;
+using static WebForms_Sample.E2ETests.MessageRows;
+
+namespace WebForms_Sample.E2ETests
+{
+    /// <summary>
+    /// 受注詳細（SC-ORD-02）と、受注一覧からの遷移・一覧状態の復元の画面のテスト（WebForms_Sample ＝ net48 ASP.NET Web Forms）。
+    /// 仕様：docs/spec/test3-testfirst-OrdTfDetailCase13-webforms-tests.md（NorthwindDbSampleSpec@de77dfc）の 4.1。
+    /// B層で確かめること（状況の判定・金額の丸め・削除の範囲とロールバック）は繰り返さない。
+    /// 削除の確認は OpenTouryo の YES/NO 確認ダイアログ（擬似ダイアログ。window.confirm でない）。
+    /// </summary>
+    public class OrdTfDetailScreenTests
+    {
+        private const string MsgNotFound = "対象のデータは存在しません。";
+        private const string MsgConflict = "他の利用者によって更新されています。最新の内容を読み込み直してください。";
+        private const string MsgShipped = "出荷済の受注は削除できません。";
+        private const string MsgMissing = "商品マスタに無い商品の明細があります。";
+        private const string MsgNone = "該当するデータがありません。";
+        private const string MsgLate = "納期遅延";
+
+        /// <summary>E2E の受注日は 2198 年（B層のテストは 2199 年）</summary>
+        private static readonly DateTime Start2198 = new DateTime(2198, 1, 1);
+
+        private static readonly Regex Empty = new Regex(@"^\s*$");
+
+        private IBrowserContext context;
+        private IPage page;
+        private TestData data;
+
+        [SetUp]
+        public async Task SetUpAsync()
+        {
+            data = new TestData();
+            context = await AppHost.Browser.NewContextAsync(new BrowserNewContextOptions { BaseURL = AppHost.BaseUrl });
+            page = await context.NewPageAsync();
+            page.SetDefaultTimeout(5000);
+            // Web Forms は初回のアクセスで .aspx・マスタページを動的にコンパイルするので、ナビゲーションは長く待つ
+            page.SetDefaultNavigationTimeout(60000);
+
+            // ログイン（/Aspx/start/login.aspx。利用者名を入れれば通る。サーバ コントロールの id には接頭辞が付くので末尾一致で指す）
+            await page.GotoAsync("/Aspx/start/login.aspx");
+            await Expect(Loc("[id$='txtUserID']")).ToBeVisibleAsync();
+            await page.FillAsync("[id$='txtUserID']", "e2e");
+            await page.ClickAsync("[id$='btnButton1']");
+            // 認証後は defaultUrl（Aspx/Start/menu.aspx）へ移る。大文字小文字は区別しない
+            await page.WaitForURLAsync(new Regex(@"/Aspx/start/menu\.aspx", RegexOptions.IgnoreCase));
+        }
+
+        [TearDown]
+        public async Task TearDownAsync()
+        {
+            if (context != null) await context.CloseAsync();   // ブラウザを閉じてからデータを消す
+            context = null; page = null;
+            if (data != null) { TestData d = data; data = null; d.CleanUp(); }
+        }
+
+        // ================================================================ 操作の部品
+        // 要素が無いときに、操作が待ち続けて TimeoutException になるのではなく、Expect で落ちるように、操作の前に Expect で待つ。
+
+        private ILocator Loc(string selector) { return page.Locator(selector); }
+
+        private ILocator Rows { get { return page.Locator("#orderList tbody tr"); } }
+
+        private ILocator Cell(int row, int col) { return Rows.Nth(row).Locator("td").Nth(col); }
+
+        private ILocator DetailRows { get { return page.Locator("#detailList tbody tr"); } }
+
+        private ILocator DetailCell(int row, int col) { return DetailRows.Nth(row).Locator("td").Nth(col); }
+
+        private async Task SelectAsync(string selector, string value)
+        {
+            await Expect(Loc(selector)).ToBeVisibleAsync();
+            await page.SelectOptionAsync(selector, value);
+        }
+
+        private async Task FillAsync(string selector, string value)
+        {
+            await Expect(Loc(selector)).ToBeVisibleAsync();
+            await page.FillAsync(selector, value);
+        }
+
+        /// <summary>押した後のポストバックの完了まで待つ（待たないと、押す前の画面に対する Expect が古い画面で通る）</summary>
+        private async Task ClickAsync(string selector)
+        {
+            await Expect(Loc(selector)).ToBeEnabledAsync();
+            await page.RunAndWaitForResponseAsync(() => page.ClickAsync(selector), r => r.Request.Method == "POST",
+                new PageRunAndWaitForResponseOptions { Timeout = 60000 });
+            await page.WaitForLoadStateAsync(LoadState.Load);
+        }
+
+        private const string ListUrl = "/Aspx/OrdTf/OrdTf.aspx";
+
+        private async Task OpenListAsync() { await page.GotoAsync(ListUrl); }
+
+        private async Task OpenDetailAsync(int orderId) { await page.GotoAsync("/Aspx/OrdTf/OrdTfDetail.aspx?id=" + orderId); }
+
+        /// <summary>一覧への復帰の URL（EV-ORD-206。受注登録の画面が無いので、遷移の後に直接開くのに使う）</summary>
+        private async Task OpenListBackAsync() { await page.GotoAsync(ListUrl + "?back=1"); }
+
+        /// <summary>画面の移動が済んだ後の画面で確かめる（初回のコンパイルを待つため、待ちは長い）</summary>
+        private static readonly LocatorAssertionsToBeVisibleOptions Long = new LocatorAssertionsToBeVisibleOptions { Timeout = 60000 };
+
+        /// <summary>「一覧へ戻る」（#btnBack。リンクでもボタンでもよい）を押して、一覧が出るのを待つ</summary>
+        private async Task BackAsync()
+        {
+            await Expect(Loc("#btnBack")).ToBeEnabledAsync();
+            await page.ClickAsync("#btnBack");
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+        }
+
+        /// <summary>文書の順で first が second より前にあること</summary>
+        private async Task ExpectBeforeAsync(string first, string second)
+        {
+            await Expect(Loc(first)).ToHaveCountAsync(1);
+            await Expect(Loc(second)).ToHaveCountAsync(1);
+            bool ok = await page.EvaluateAsync<bool>(
+                "([a, b]) => !!(document.querySelector(a).compareDocumentPosition(document.querySelector(b)) & Node.DOCUMENT_POSITION_FOLLOWING)",
+                new[] { first, second });
+            Assert.That(ok, Is.True, first + " が " + second + " より前にない（文書の順）");
+        }
+
+        // ---------------------------------------------------------------- 削除の確認ダイアログ（OpenTouryo の YES/NO 擬似ダイアログ。テスト仕様 1.2・1.4）
+
+        private ILocator ConfirmDialog { get { return page.Locator("#AjaxYesNoPseudoDialog"); } }
+
+        private IFrameLocator ConfirmFrame { get { return page.FrameLocator("#AjaxYesNoPseudoDialog > #FxIFrame"); } }
+
+        /// <summary>削除（#btnMain1）を押し、ポストバックの応答を待ち、確認ダイアログが出るのを待つ</summary>
+        private async Task AskDeleteAsync()
+        {
+            await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+            await page.RunAndWaitForResponseAsync(() => page.ClickAsync("#btnMain1"), r => r.Request.Method == "POST",
+                new PageRunAndWaitForResponseOptions { Timeout = 60000 });
+            await Expect(ConfirmDialog).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10000 });
+        }
+
+        private async Task ExpectConfirmMessageAsync(int orderId)
+        {
+            await Expect(ConfirmFrame.Locator("#lblmessage")).ToHaveTextAsync("受注 ID " + orderId + " を削除します。よろしいですか？");
+        }
+
+        /// <summary>確認ダイアログの「はい」（#btnYes）か「いいえ」（#btnNo）を押す。どちらもフォームを送信するので、その応答を待つ</summary>
+        private async Task AnswerAsync(bool yes)
+        {
+            ILocator button = ConfirmFrame.Locator(yes ? "#btnYes" : "#btnNo");
+            await Expect(button).ToBeVisibleAsync();
+            await page.RunAndWaitForResponseAsync(() => button.ClickAsync(), r => r.Request.Method == "POST",
+                new PageRunAndWaitForResponseOptions { Timeout = 60000 });
+            await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+        }
+
+        /// <summary>削除 → 確認 → はい／いいえ</summary>
+        private async Task DeleteAsync(bool yes = true)
+        {
+            await AskDeleteAsync();
+            await AnswerAsync(yes);
+        }
+
+        private async Task SearchAsync() { await ClickAsync("#btnMain1"); }
+
+        /// <summary>顧客を選んで検索する</summary>
+        private async Task OpenAndSearchAsync(string customerId)
+        {
+            await OpenListAsync();
+            await SelectAsync("#CustomerID", customerId);
+            await SearchAsync();
+        }
+
+        /// <summary>一覧の行の受注 ID（1 列目のセルの &lt;a&gt;）を選ぶ</summary>
+        private async Task ClickOrderIdAsync(int row)
+        {
+            ILocator link = Cell(row, 0).Locator("a");
+            await Expect(link).ToBeVisibleAsync();
+            await link.ClickAsync();
+            // 見えない送信元のポストバックの後の Redirect。アドレスが詳細になるのを待つ
+            await Expect(page).ToHaveURLAsync(new Regex(@"/Aspx/OrdTf/OrdTfDetail\.aspx\?", RegexOptions.IgnoreCase),
+                new PageAssertionsToHaveURLOptions { Timeout = 60000 });
+        }
+
+        private async Task ExpectListAsync(IList<int> ids)
+        {
+            await Expect(Rows).ToHaveCountAsync(ids.Count);
+            for (int i = 0; i < ids.Count; i++)
+                await Expect(Cell(i, 0)).ToHaveTextAsync(ids[i].ToString());
+        }
+
+        private async Task ExpectPageAsync(string pageInfo, string totalCount)
+        {
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync(pageInfo);
+            await Expect(Loc("#totalCount")).ToHaveTextAsync(totalCount);
+        }
+
+        /// <summary>i 番目（1 から）の受注 = ids[i - 1]。新しい順（i の降順）で topI から bottomI まで</summary>
+        private static List<int> Range(List<int> ids, int topI, int bottomI)
+        {
+            List<int> r = new List<int>();
+            for (int i = topI; i >= bottomI; i--) r.Add(ids[i - 1]);
+            return r;
+        }
+
+        /// <summary>i の昇順で fromI から toI まで</summary>
+        private static List<int> RangeAsc(List<int> ids, int fromI, int toI)
+        {
+            List<int> r = new List<int>();
+            for (int i = fromI; i <= toI; i++) r.Add(ids[i - 1]);
+            return r;
+        }
+
+        /// <summary>既定の一覧（保持した一覧状態を使わない）が表示されていること</summary>
+        private async Task ExpectDefaultListAsync()
+        {
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync("");
+            await Expect(Loc("#EmployeeID")).ToHaveValueAsync("");
+            await Expect(Loc("#OrderDateFrom")).ToHaveValueAsync("");
+            await Expect(Loc("#OrderDateTo")).ToHaveValueAsync("");
+            await Expect(Loc("#ShippedStatus option:checked")).ToHaveTextAsync("すべて");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync(new Regex(@"^1 / \d+ ページ$"));
+        }
+
+        // ================================================================ 受注詳細の表示（EV-ORD-201）
+
+        [Test, Basis("EV-ORD-201"), Basis("SC-ORD-02-I01"), Basis("SC-ORD-02-I02"), Basis("SC-ORD-02-I03"), Basis("SC-ORD-02-I04"),
+            Basis("SC-ORD-02-I06"), Basis("SC-ORD-02-I07"), Basis("SC-ORD-02-I08"), Basis("SC-ORD-02-I09"), Basis("SC-ORD-02-I10"),
+            Basis("SC-ORD-02-I11"), Basis("SC-ORD-02-I12"), Basis("SC-ORD-02-I13"), Basis("SC-ORD-02-I14"), Basis("SC-ORD-02-I15"),
+            Basis("SC-ORD-02-I16"), Basis("SC-ORD-02-I17"), Basis("SC-ORD-02-I18"), Basis("SC-ORD-02-I19"),
+            Basis("SC-ORD-02-I20"), Basis("EMP-T1"), Basis("共通仕様 3 節（金額の表示）"), Basis("共通仕様 4 節（日付・空値の表示）"), Basis("DEC-ORD-73")]
+        public async Task 詳細_受注情報と明細と金額の表示()
+        {
+            string k = data.NewCustomer('K', phone: "03-1234-5678");
+            string last = TestData.NewLastName('L');
+            string first = TestData.NewFirstName('F');
+            int e = data.NewEmployee(last, first);
+            int s = data.NewShipper();
+            int pa = data.NewProduct(mark: 'A', unitsInStock: 5);
+            int pm = data.NewProduct(mark: 'M', unitsInStock: 17);
+            int px = data.NewProduct(mark: 'X', unitsInStock: 0);
+            int o = data.NewOrder(customerId: k, employeeId: e, orderDate: new DateTime(2198, 3, 5, 15, 30, 0),
+                requiredDate: new DateTime(2198, 4, 1), shippedDate: null, shipVia: s, freight: 34.50m,
+                shipName: "ShipTo Co", shipAddress: "4-5-6 Ginza", shipCity: "Chuo", shipRegion: "Tokyo",
+                shipPostalCode: "104-0061", shipCountry: "Japan");
+            data.NewDetail(o, pm, 50.00m, 2, 0.25f);   // M・X・A の順に登録する
+            data.NewDetail(o, px, 20.00m, 3, 0.05f);
+            data.NewDetail(o, pa, 100.00m, 12, 0.15f);
+
+            await OpenDetailAsync(o);
+
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await Expect(Loc("#status")).ToHaveTextAsync("未出荷");
+            await Expect(Loc("#customerName")).ToHaveTextAsync(data.CustomerNames[k]);
+            await Expect(Loc("#customerPhone")).ToHaveTextAsync("03-1234-5678");
+            await Expect(Loc("#employeeName")).ToHaveTextAsync(last + " " + first);
+            await Expect(Loc("#orderDate")).ToHaveTextAsync("2198/03/05");
+            await Expect(Loc("#requiredDate")).ToHaveTextAsync("2198/04/01");
+            await Expect(Loc("#shippedDate")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#shipperName")).ToHaveTextAsync(data.ShipperNames[s]);
+            await Expect(Loc("#shipName")).ToHaveTextAsync("ShipTo Co");
+            await Expect(Loc("#shipAddress")).ToHaveTextAsync("4-5-6 Ginza");
+            await Expect(Loc("#shipCity")).ToHaveTextAsync("Chuo");
+            await Expect(Loc("#shipRegion")).ToHaveTextAsync("Tokyo");
+            await Expect(Loc("#shipPostalCode")).ToHaveTextAsync("104-0061");
+            await Expect(Loc("#shipCountry")).ToHaveTextAsync("Japan");
+
+            await Expect(Loc("#detailList thead th")).ToHaveTextAsync(new[]
+            {
+                "商品名", "単価", "割引率", "価格", "数量", "在庫", "明細金額",
+            });
+            await Expect(DetailRows).ToHaveCountAsync(3);
+            await Expect(DetailRows.Nth(0).Locator("td")).ToHaveTextAsync(new[]
+                { data.ProductNames[pa], "100.00", "15%", "85.00", "12", "5", "1,020.00" });
+            await Expect(DetailRows.Nth(1).Locator("td")).ToHaveTextAsync(new[]
+                { data.ProductNames[pm], "50.00", "25%", "37.50", "2", "17", "75.00" });
+            await Expect(DetailRows.Nth(2).Locator("td")).ToHaveTextAsync(new[]
+                { data.ProductNames[px], "20.00", "5%", "19.00", "3", "0", "57.00" });
+            await Expect(Loc("#subtotal")).ToHaveTextAsync("1,152.00");
+            await Expect(Loc("#freight")).ToHaveTextAsync("34.50");
+            await Expect(Loc("#total")).ToHaveTextAsync("1,186.50");
+            await Expect(Loc("#total")).ToHaveClassAsync(new Regex(@"\bfw-bold\b"));
+
+            // 照会モード：入力欄を置かない
+            await Expect(Loc("#contents input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=image]):not([type=reset]), #contents select, #contents textarea"))
+                .ToHaveCountAsync(0);
+            // 商品マスタに無い明細が無ければ警告を出さない（DEC-ORD-73）
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+        }
+
+        [Test, Basis("SC-ORD-02-I05"), Basis("DEC-ORD-18")]
+        public async Task 詳細_顧客住所は空の要素を詰めて連結する()
+        {
+            string k = data.NewCustomer('K', address: "A1", city: "C1", region: null, postalCode: "", country: "Jp");
+            int o = data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 5));
+
+            await OpenDetailAsync(o);
+
+            // 区切り文字は期待にしない（DEC-ORD-18）。要素が順に並び、空の要素の分の区切りが残らない
+            await Expect(Loc("#customerAddress")).ToHaveTextAsync(new Regex(@"^A1([\s\S]*)C1\1Jp$"));
+        }
+
+        [TestCase(null, "未出荷", true)]
+        [TestCase("2198/03/10", "出荷済", false)]
+        [TestCase("2198/04/02", MsgLate, false)]
+        [Basis("EV-ORD-201"), Basis("SC-ORD-02-I02"), Basis("ORD-T7"), Basis("ORD-T4"), Basis("SC-ORD-02-B01"), Basis("SC-ORD-02-B02"),
+            Basis("SC-ORD-02-B06"), Basis("規約：画面共通"), Basis("DEC-ORD-78")]
+        public async Task 詳細_メインボタンと編集と削除の活性と状況(string shipped, string status, bool editEnabled)
+        {
+            DateTime? shippedDate = shipped == null ? (DateTime?)null : DateTime.ParseExact(shipped, "yyyy/MM/dd", System.Globalization.CultureInfo.InvariantCulture);
+            int o = data.NewOrder(orderDate: new DateTime(2198, 3, 1), requiredDate: new DateTime(2198, 4, 1), shippedDate: shippedDate);
+
+            await OpenDetailAsync(o);
+
+            await Expect(Loc("#status")).ToHaveTextAsync(status);
+            // メインボタンはコンテンツのフッタ部に 5 つ。削除だけ活性（出荷済は非活性。DEC-ORD-78。編集と同じ条件）
+            await Expect(Loc("#contents #btnMain1")).ToHaveAccessibleNameAsync("削除");
+            if (editEnabled) await Expect(Loc("#contents #btnMain1")).ToBeEnabledAsync();
+            else await Expect(Loc("#contents #btnMain1")).ToBeDisabledAsync();
+            await Expect(Loc("#contents #btnMain1")).ToBeVisibleAsync();
+            for (int i = 2; i <= 5; i++)
+            {
+                await Expect(Loc("#contents #btnMain" + i)).ToBeVisibleAsync();
+                await Expect(Loc("#contents #btnMain" + i)).ToBeDisabledAsync();
+            }
+            // 編集（画面上部）・一覧へ戻る（画面下部）はフッタの外
+            await Expect(Loc("#contents #btnEdit")).ToBeVisibleAsync();
+            await Expect(Loc("#contents #btnBack")).ToBeVisibleAsync();
+            await Expect(Loc("#contents #btnEdit")).ToHaveAccessibleNameAsync("編集");
+            if (editEnabled) await Expect(Loc("#btnEdit")).ToBeEnabledAsync();
+            else await Expect(Loc("#btnEdit")).ToBeDisabledAsync();
+            await Expect(Loc("#contents #btnBack")).ToHaveAccessibleNameAsync("一覧へ戻る");
+            await Expect(Loc("#btnBack")).ToBeEnabledAsync();
+            await Expect(Loc("#footer-buttons #btnEdit")).ToHaveCountAsync(0);
+            await Expect(Loc("#footer-buttons #btnBack")).ToHaveCountAsync(0);
+            // 編集は明細一覧より前（画面上部）、一覧へ戻るは明細一覧より後（画面下部）
+            await ExpectBeforeAsync("#btnEdit", "#detailList");
+            await ExpectBeforeAsync("#detailList", "#btnBack");
+        }
+
+        [Test, Basis("EV-ORD-201"), Basis("SC-ORD-02-I17"), Basis("共通仕様 4 節（空値の表示）")]
+        public async Task 詳細_廃番商品は商品名に付記し_在庫がNULLなら空()
+        {
+            int p = data.NewProduct(mark: 'P', unitsInStock: 5);
+            int q = data.NewProduct(mark: 'Q', discontinued: true, unitsInStock: null);
+            int o = data.NewOrder(orderDate: new DateTime(2198, 3, 1));
+            data.NewDetail(o, p, 10.00m, 1, 0f);
+            data.NewDetail(o, q, 10.00m, 1, 0f);
+
+            await OpenDetailAsync(o);
+
+            await Expect(DetailRows).ToHaveCountAsync(2);
+            await Expect(DetailCell(0, 0)).ToHaveTextAsync(data.ProductNames[p]);
+            await Expect(DetailCell(0, 0)).Not.ToContainTextAsync("（廃番）");
+            await Expect(DetailCell(0, 5)).ToHaveTextAsync("5");
+            await Expect(DetailCell(1, 0)).ToContainTextAsync(data.ProductNames[q]);
+            await Expect(DetailCell(1, 0)).ToContainTextAsync("（廃番）");
+            await Expect(DetailCell(1, 5)).ToHaveTextAsync(Empty);
+        }
+
+        [Test, Basis("DEC-ORD-25"), Basis("DEC-ORD-26"), Basis("SC-ORD-02-I17"), Basis("共通仕様 3 節（画面表示は小数 2 桁）")]
+        public async Task 詳細_割引率と価格の表示()
+        {
+            int pa = data.NewProduct(mark: 'A');
+            int pm = data.NewProduct(mark: 'M');
+            int px = data.NewProduct(mark: 'X');
+            int o = data.NewOrder(orderDate: new DateTime(2198, 3, 1));
+            data.NewDetail(o, pa, 0.50m, 3, 0.15f);
+            data.NewDetail(o, pm, 100.00m, 1, 0.125f);
+            data.NewDetail(o, px, 20.00m, 1, 0f);
+
+            await OpenDetailAsync(o);
+
+            await Expect(DetailRows).ToHaveCountAsync(3);
+            // 価格 0.425 は小数第 3 位で四捨五入して 0.43（切り捨て・偶数丸めなら 0.42）
+            await Expect(DetailCell(0, 2)).ToHaveTextAsync("15%");
+            await Expect(DetailCell(0, 3)).ToHaveTextAsync("0.43");
+            await Expect(DetailCell(0, 6)).ToHaveTextAsync("1.28");
+            await Expect(DetailCell(1, 2)).ToHaveTextAsync("12.5%");
+            await Expect(DetailCell(1, 3)).ToHaveTextAsync("87.50");
+            await Expect(DetailCell(2, 2)).ToHaveTextAsync("0%");
+            await Expect(DetailCell(2, 3)).ToHaveTextAsync("20.00");
+        }
+
+        [Test, Basis("EV-ORD-201"), Basis("共通仕様 4 節（空値の表示）"), Basis("DEC-CMN-02"), Basis("DEC-CMN-03"), Basis("ORD-T7")]
+        public async Task 詳細_NULLは空欄で金額は0()
+        {
+            int o = data.NewOrder(freight: null);   // CustomerID・EmployeeID・日付・ShipVia・Ship*・送料がすべて NULL
+
+            await OpenDetailAsync(o);
+
+            await Expect(Loc("#status")).ToHaveTextAsync("未出荷");
+            foreach (string id in new[] { "#customerName", "#customerPhone", "#customerAddress", "#employeeName", "#orderDate",
+                "#requiredDate", "#shippedDate", "#shipperName", "#shipName", "#shipAddress", "#shipCity", "#shipRegion",
+                "#shipPostalCode", "#shipCountry", "#freight" })
+            {
+                await Expect(Loc(id)).ToHaveTextAsync(Empty);
+            }
+            await Expect(DetailRows).ToHaveCountAsync(0);
+            await Expect(Loc("#subtotal")).ToHaveTextAsync("0.00");
+            await Expect(Loc("#total")).ToHaveTextAsync("0.00");
+        }
+
+        [Test, Basis("EV-ORD-201"), Basis("DEC-ORD-24"), Basis("DEC-ORD-73"), Basis("DEC-ORD-75"), Basis("規約：同時に当たるメッセージ")]
+        public async Task 詳細_商品マスタに無い明細は付記して小計に含め警告を出す()
+        {
+            int za = data.NewProduct(mark: 'Z', unitsInStock: 5);
+            int zb = data.NewProduct(mark: 'Z', unitsInStock: 5);
+            int pa = data.NewProduct(mark: 'A', unitsInStock: 7);
+            int o = data.NewOrder(orderDate: new DateTime(2198, 3, 1), freight: 5.00m);
+            data.NewDetail(o, pa, 10.00m, 2, 0f);   // A・Zb・Za の順に登録する
+            data.NewDetail(o, zb, 20.00m, 3, 0f);
+            data.NewDetail(o, za, 100.00m, 1, 0f);
+            data.DeleteProduct(za);
+            data.DeleteProduct(zb);
+
+            await OpenDetailAsync(o);
+
+            await Expect(DetailRows).ToHaveCountAsync(3);
+            await Expect(DetailCell(0, 0)).ToHaveTextAsync(data.ProductNames[pa]);
+            await Expect(DetailCell(0, 5)).ToHaveTextAsync("7");
+            await Expect(DetailCell(1, 0)).ToHaveTextAsync("（商品マスタに無い：ID " + za + "）");
+            await Expect(DetailCell(1, 0)).Not.ToContainTextAsync("（廃番）");
+            await Expect(DetailCell(1, 5)).ToHaveTextAsync(Empty);
+            await Expect(DetailCell(2, 0)).ToHaveTextAsync("（商品マスタに無い：ID " + zb + "）");
+            await Expect(DetailCell(2, 5)).ToHaveTextAsync(Empty);
+            await Expect(Loc("#subtotal")).ToHaveTextAsync("180.00");
+            await Expect(Loc("#total")).ToHaveTextAsync("185.00");
+            await ExpectRowsAsync(Loc("#messageArea"), WarningRow(MsgMissing));
+        }
+
+        [Test, Basis("EV-ORD-201"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-2"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28"), Basis("規約：同時に当たるメッセージ")]
+        public async Task 詳細_存在しない受注は一覧へ戻りエラーを表示する()
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 25, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await ClickAsync("#btnPageNext");
+            await ExpectPageAsync("2 / 2 ページ", "全 25 件");
+            await ExpectListAsync(Range(ids, 5, 1));
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[4].ToString());
+            TestData.DeleteOrder(ids[4]);
+            await page.ReloadAsync();
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
+            // 保持された一覧状態で戻る（DEC-ORD-28）
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await ExpectPageAsync("2 / 2 ページ", "全 24 件");
+            await ExpectListAsync(Range(ids, 4, 1));
+        }
+
+        [Test, Basis("EV-ORD-201"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-4"), Basis("EV-ORD-101"), Basis("DEC-ORD-20"), Basis("DEC-ORD-28")]
+        public async Task 詳細_存在しない受注を直接開くと既定の一覧にエラーを表示する()
+        {
+            int x = data.NewOrder(orderDate: new DateTime(2198, 3, 1));
+            TestData.DeleteOrder(x);   // 存在しない受注 ID
+            data.NewOrder(orderDate: new DateTime(2198, 12, 31));   // 残す受注（既定の一覧に必ず出る＝0 件の知らせは出ない）
+
+            await OpenDetailAsync(x);   // このブラウザでは一覧を開いていない
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
+            await ExpectDefaultListAsync();
+        }
+
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("DEC-ORD-28"), Basis("EV-ORD-201"), Basis("ERR-NOTFOUND"), Basis("EV-ORD-101"), Basis("DEC-ORD-17"), Basis("DEC-ORD-02"), Basis("EV-ORD-102")]
+        public async Task 詳細_ERR_NOTFOUNDと0件の知らせが両方出る()
+        {
+            string k = data.NewCustomer('K');   // 受注の無い顧客
+            int x = data.NewOrder(orderDate: new DateTime(2198, 3, 1));
+            TestData.DeleteOrder(x);   // 存在しない受注 ID
+
+            await OpenAndSearchAsync(k);
+            await ExpectPageAsync("1 / 1 ページ", "全 0 件");
+            await OpenDetailAsync(x);
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound), InfoRow(MsgNone));
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await ExpectPageAsync("1 / 1 ページ", "全 0 件");
+        }
+
+        // ================================================================ 一覧からの遷移・一覧状態の復元（EV-ORD-106・206）
+
+        [Test, Basis("EV-ORD-106"), Basis("EV-ORD-206"), Basis("EV-ORD-101"), Basis("画面遷移 F-2"), Basis("EventSpec「一覧状態の保持」"), Basis("共通仕様 4 節（検索条件の保持）")]
+        public async Task 一覧_詳細から戻ると検索条件_ページ_並べ替えが復元される()
+        {
+            string k = data.NewCustomer('K');
+            int e = data.NewEmployee(TestData.NewLastName('L'), TestData.NewFirstName('F'));
+            int e2 = data.NewEmployee(TestData.NewLastName('M'), TestData.NewFirstName('G'));
+            List<int> ids = data.NewOrdersSequence(k, 45, Start2198, employeeId: e);
+            // 範囲（i = 5〜44）の中の、担当者・出荷状況の条件で除かれる 2 件
+            data.NewOrder(customerId: k, employeeId: e2, orderDate: new DateTime(2198, 1, 20));
+            data.NewOrder(customerId: k, employeeId: e, orderDate: new DateTime(2198, 2, 10), shippedDate: new DateTime(2198, 2, 11));
+
+            await OpenListAsync();
+            await SelectAsync("#CustomerID", k);
+            await SelectAsync("#EmployeeID", e.ToString());
+            await FillAsync("#OrderDateFrom", "2198/01/06");
+            await FillAsync("#OrderDateTo", "2198/02/14");
+            await SelectAsync("#ShippedStatus", "未出荷");
+            await SearchAsync();
+            await ExpectPageAsync("1 / 2 ページ", "全 40 件");
+            await ClickAsync("#sortOrderDate");
+            await ExpectListAsync(RangeAsc(ids, 5, 24));
+            await ClickAsync("#btnPageNext");
+            await ExpectPageAsync("2 / 2 ページ", "全 40 件");
+            await ExpectListAsync(RangeAsc(ids, 25, 44));
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[24].ToString());
+            await BackAsync();
+
+            // 戻った直後：条件・ページ・並べ替えが復元され、復元した条件で再検索される（x・y を含まない）
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(Loc("#EmployeeID")).ToHaveValueAsync(e.ToString());
+            await Expect(Loc("#OrderDateFrom")).ToHaveValueAsync("2198/01/06");
+            await Expect(Loc("#OrderDateTo")).ToHaveValueAsync("2198/02/14");
+            await Expect(Loc("#ShippedStatus option:checked")).ToHaveTextAsync("未出荷");
+            await ExpectPageAsync("2 / 2 ページ", "全 40 件");
+            await ExpectListAsync(RangeAsc(ids, 25, 44));
+            await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+
+            await ClickAsync("#btnPageFirst");
+            await ExpectPageAsync("1 / 2 ページ", "全 40 件");
+            await ExpectListAsync(RangeAsc(ids, 5, 24));   // 並べ替え（受注日の昇順）も保持
+            await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+        }
+
+        [Test, Basis("EV-ORD-206"), Basis("EV-ORD-101")]
+        public async Task 一覧_詳細から戻ると再検索される()
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 25, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await ClickAsync("#btnPageNext");
+            await ExpectPageAsync("2 / 2 ページ", "全 25 件");
+            await ExpectListAsync(Range(ids, 5, 1));
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[4].ToString());
+            TestData.DeleteOrder(ids[0]);   // i = 1 を、他の利用者が消す
+            await BackAsync();
+
+            await ExpectPageAsync("2 / 2 ページ", "全 24 件");
+            await ExpectListAsync(Range(ids, 5, 2));
+        }
+
+        [Test, Basis("EV-ORD-106"), Basis("EV-ORD-102"), Basis("DEC-ORD-04"), Basis("DEC-ORD-19")]
+        public async Task 一覧_入力欄だけ変えて詳細へ行っても最後に検索した条件で復元される()
+        {
+            string k = data.NewCustomer('K');
+            string l = data.NewCustomer('L');
+            List<int> ids = data.NewOrdersSequence(k, 3, Start2198);
+            data.NewOrder(customerId: l, orderDate: new DateTime(2198, 3, 1));
+
+            await OpenAndSearchAsync(k);
+            await ExpectListAsync(Range(ids, 3, 1));
+            await SelectAsync("#CustomerID", l);   // 検索しない
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[2].ToString());
+            await BackAsync();
+
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await ExpectListAsync(Range(ids, 3, 1));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 3 件");
+        }
+
+        [Test, Basis("DEC-ORD-03"), Basis("DEC-ORD-19"), Basis("EV-ORD-102"), Basis("EventSpec「一覧状態の保持」"), Basis("EV-ORD-206"), Basis("EV-ORD-101")]
+        public async Task 一覧_検証エラーの直後に詳細へ行っても直前に実行した検索の条件で復元される()
+        {
+            string k = data.NewCustomer('K');
+            string l = data.NewCustomer('L');
+            List<int> ids = data.NewOrdersSequence(k, 3, Start2198);
+            data.NewOrder(customerId: l, orderDate: new DateTime(2198, 3, 1));
+
+            await OpenAndSearchAsync(k);
+            await ExpectListAsync(Range(ids, 3, 1));
+            await SelectAsync("#CustomerID", l);
+            await FillAsync("#OrderDateFrom", "abc");
+            await SearchAsync();   // 形式の違反で検索を中断する（一覧は K の 3 行のまま）
+            await Expect(Loc("#OrderDateFromError")).Not.ToHaveTextAsync(Empty);
+            await ExpectListAsync(Range(ids, 3, 1));
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[2].ToString());
+            await BackAsync();
+
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(Loc("#OrderDateFrom")).ToHaveValueAsync("");
+            await ExpectListAsync(Range(ids, 3, 1));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 3 件");
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+        }
+
+        [Test, Basis("EV-ORD-101"), Basis("EV-ORD-206"), Basis("DEC-ORD-20")]
+        public async Task 一覧_詳細を直接開いて戻ると既定の一覧()
+        {
+            string k = data.NewCustomer('K');
+            int o = data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 1));
+
+            await OpenDetailAsync(o);   // このブラウザでは一覧を開いていない
+            await BackAsync();
+
+            await ExpectDefaultListAsync();
+        }
+
+        [Test, Basis("EV-ORD-101"), Basis("DEC-ORD-20")]
+        public async Task 一覧_復帰以外で直接開くと保持した状態は使わない()
+        {
+            string k = data.NewCustomer('K');
+            data.NewOrdersSequence(k, 3, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToBeVisibleAsync();
+            await OpenListAsync();   // メニューからと同じ。#btnBack を使わない
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync("");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync(new Regex(@"^1 / \d+ ページ$"));
+        }
+
+        [Test, Basis("EV-ORD-206"), Basis("DEC-ORD-23"), Basis("DEC-ORD-06"), Basis("DEC-ORD-02")]
+        public async Task 一覧_詳細から戻るとページが無くなっていたら最終ページ()
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await ClickAsync("#btnPageLast");
+            await ExpectPageAsync("3 / 3 ページ", "全 41 件");
+            await ExpectListAsync(new List<int> { ids[0] });
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[0].ToString());
+            TestData.DeleteOrder(ids[0]);   // 最終ページの 1 件を、他の利用者が消す
+            await BackAsync();
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await ExpectPageAsync("2 / 2 ページ", "全 40 件");
+            await ExpectListAsync(Range(ids, 21, 2));
+            await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+        }
+
+        // ================================================================ 受注の削除（EV-ORD-203）
+
+        [Test, Basis("EV-ORD-203"), Basis("共通仕様 4 節（削除の確認）"), Basis("規約：WebForms 確認ダイアログ")]
+        public async Task 削除_確認を取り消すと何も起きない()
+        {
+            int p = data.NewProduct();
+            int o = data.NewOrder(orderDate: new DateTime(2198, 3, 1));
+            data.NewDetail(o, p, 10.00m, 1, 0f);
+
+            await OpenDetailAsync(o);
+            await AskDeleteAsync();
+            await ExpectConfirmMessageAsync(o);
+            await AnswerAsync(false);   // 「いいえ」もフォームを送信する（確認ダイアログの後処理）。何もしない
+
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await Expect(ConfirmDialog).ToHaveCountAsync(0);
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+            Assert.That(TestData.CountOrders(o), Is.EqualTo(1));
+            Assert.That(TestData.CountDetails(o), Is.EqualTo(1));
+        }
+
+        [Test, Basis("EV-ORD-203"), Basis("EV-ORD-206"), Basis("共通仕様 4 節（削除の確認・メッセージの区別）"), Basis("DEC-ORD-22"), Basis("規約：同時に当たるメッセージ"), Basis("規約：WebForms 確認ダイアログ")]
+        public async Task 削除_承認すると削除して保持された一覧状態で一覧へ戻る()
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 45, Start2198);
+            int p = data.NewProduct();
+            data.NewDetail(ids[24], p, 10.00m, 1, 0f);   // 25 番目の受注に明細 1 行
+            int target = ids[24];
+
+            await OpenAndSearchAsync(k);
+            await ClickAsync("#btnPageNext");
+            await ExpectPageAsync("2 / 3 ページ", "全 45 件");
+            await ExpectListAsync(Range(ids, 25, 6));
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(target.ToString());
+            await AskDeleteAsync();
+            await ExpectConfirmMessageAsync(target);
+            await AnswerAsync(true);
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + target + " を削除しました。"));
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await ExpectPageAsync("2 / 3 ページ", "全 44 件");
+            await ExpectListAsync(Range(ids, 24, 5));
+            Assert.That(TestData.CountOrders(target), Is.EqualTo(0));
+            Assert.That(TestData.CountDetails(target), Is.EqualTo(0));
+        }
+
+        [Test, Basis("EV-ORD-203"), Basis("DEC-ORD-06"), Basis("DEC-ORD-02"), Basis("DEC-ORD-23"), Basis("DEC-ORD-22")]
+        public async Task 削除_最後のページの最後の1件を消すと最終ページを表示する()
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await ClickAsync("#btnPageLast");
+            await ExpectPageAsync("3 / 3 ページ", "全 41 件");
+            await ExpectListAsync(new List<int> { ids[0] });
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[0].ToString());
+            await DeleteAsync();
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+            await ExpectPageAsync("2 / 2 ページ", "全 40 件");
+            await ExpectListAsync(Range(ids, 21, 2));
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + ids[0] + " を削除しました。"));
+        }
+
+        [Test, Basis("EV-ORD-203"), Basis("ERR-CONFLICT"), Basis("共通仕様 9.1 節"), Basis("共通仕様 7 節（最新を再表示）"), Basis("EV-ORD-201"),
+            Basis("EV-ORD-101"), Basis("DEC-ORD-20"), Basis("規約：同時に当たるメッセージ")]
+        public async Task 削除_他の利用者が更新していたらERR_CONFLICTで最新を再表示する()
+        {
+            int p = data.NewProduct();
+            int o = data.NewOrder(orderDate: new DateTime(2198, 3, 1), freight: 5.00m);
+            data.NewDetail(o, p, 10.00m, 1, 0f);
+            data.NewOrder(orderDate: new DateTime(2198, 12, 31));   // 残す受注（既定の一覧に必ず出る＝0 件の知らせは出ない）
+
+            await OpenDetailAsync(o);
+            await Expect(Loc("#freight")).ToHaveTextAsync("5.00");
+            TestData.BumpOrder(o, 99.00m);
+            await DeleteAsync();
+
+            // 1 回目：競合。詳細のまま、最新（送料 99.00）を再表示する
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgConflict));
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await Expect(Loc("#freight")).ToHaveTextAsync("99.00");
+            Assert.That(TestData.CountOrders(o), Is.EqualTo(1));
+            Assert.That(TestData.CountDetails(o), Is.EqualTo(1));
+
+            // 2 回目：保持する RowVersion も更新されているので削除できる
+            await DeleteAsync();
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + o + " を削除しました。"));
+            Assert.That(TestData.CountOrders(o), Is.EqualTo(0));
+        }
+
+        [Test, Basis("EV-ORD-203"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-2"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28"), Basis("規約：同時に当たるメッセージ")]
+        public async Task 削除_既に消されていたらERR_NOTFOUNDで一覧へ戻る()
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 25, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await ClickAsync("#btnPageNext");
+            await ExpectPageAsync("2 / 2 ページ", "全 25 件");
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[4].ToString());
+            TestData.DeleteOrder(ids[4]);
+            await DeleteAsync();   // 確認を出す 1 回目は DB を読まない。「はい」で DB を見て ERR-NOTFOUND
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+            await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
+            // 保持された一覧状態で戻る（DEC-ORD-28）
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await ExpectPageAsync("2 / 2 ページ", "全 24 件");
+            await ExpectListAsync(Range(ids, 4, 1));
+        }
+
+        [Test, Basis("EV-ORD-203"), Basis("ERR-BIZ"), Basis("DEC-ORD-78"), Basis("DEC-ORD-81"), Basis("DEC-ORD-80"), Basis("規約：同時に当たるメッセージ")]
+        public async Task 削除_表示の後に出荷されていたらERR_BIZで詳細に留まる()
+        {
+            int p = data.NewProduct();
+            int o = data.NewOrder(orderDate: new DateTime(2198, 3, 1), requiredDate: new DateTime(2198, 4, 1), freight: 5.00m);
+            data.NewDetail(o, p, 10.00m, 1, 0f);
+
+            await OpenDetailAsync(o);
+            await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+            TestData.SetShippedDate(o, new DateTime(2198, 3, 10));   // RowVersion は変えない
+            await DeleteAsync();   // 確認ダイアログは承認する
+
+            // 詳細のまま。出荷済の受注は削除できない
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgShipped));
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await Expect(Loc("#detailList")).ToBeVisibleAsync();
+            Assert.That(TestData.CountOrders(o), Is.EqualTo(1));
+            Assert.That(TestData.CountDetails(o), Is.EqualTo(1));
+            // 詳細が最新に読み直される（DEC-ORD-81）：出荷日あり・削除と編集が非活性
+            await Expect(Loc("#shippedDate")).ToHaveTextAsync("2198/03/10");
+            await Expect(Loc("#status")).ToHaveTextAsync("出荷済");
+            await Expect(Loc("#btnMain1")).ToBeDisabledAsync();
+            await Expect(Loc("#btnEdit")).ToBeDisabledAsync();
+        }
+
+        // ================================================================ メッセージの重なり
+
+        /// <summary>存在する商品 A の明細と、消した商品 Z の明細（商品マスタに無い）のある受注を作る</summary>
+        private int NewOrderWithMissing()
+        {
+            int pa = data.NewProduct(mark: 'A', unitsInStock: 7);
+            int z = data.NewProduct(mark: 'Z', unitsInStock: 5);
+            int o = data.NewOrder(orderDate: new DateTime(2198, 3, 1), requiredDate: new DateTime(2198, 4, 1), freight: 5.00m);
+            data.NewDetail(o, pa, 10.00m, 2, 0f);
+            data.NewDetail(o, z, 100.00m, 1, 0f);
+            data.DeleteProduct(z);
+            return o;
+        }
+
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("DEC-ORD-22"), Basis("EV-ORD-203"), Basis("EV-ORD-101"), Basis("DEC-ORD-17"), Basis("DEC-ORD-02"), Basis("DEC-ORD-23")]
+        public async Task 削除_削除の完了と0件の知らせが両方出る()
+        {
+            string k = data.NewCustomer('K');   // 受注が 1 件だけの顧客
+            int p = data.NewProduct();
+            int o = data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 1), freight: 5.00m);
+            data.NewDetail(o, p, 10.00m, 1, 0f);
+
+            await OpenAndSearchAsync(k);
+            await ExpectPageAsync("1 / 1 ページ", "全 1 件");
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await DeleteAsync();   // 削除（確認は承認）
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + o + " を削除しました。"), InfoRow(MsgNone));
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await ExpectPageAsync("1 / 1 ページ", "全 0 件");
+            Assert.That(TestData.CountOrders(o), Is.EqualTo(0));
+        }
+
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("DEC-ORD-78"), Basis("DEC-ORD-81"), Basis("DEC-ORD-73"), Basis("ERR-BIZ")]
+        public async Task 削除_出荷済のERR_BIZと商品マスタに無い明細の警告が両方出る()
+        {
+            int o = NewOrderWithMissing();
+
+            await OpenDetailAsync(o);
+            await ExpectRowsAsync(Loc("#messageArea"), WarningRow(MsgMissing));
+            await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+            TestData.SetShippedDate(o, new DateTime(2198, 3, 10));   // RowVersion は変えない
+            await DeleteAsync();   // 削除（確認は承認）
+
+            // 詳細のまま最新（出荷済・削除と編集が非活性）。エラーが先、続いて警告
+            await Expect(Loc("#shippedDate")).ToHaveTextAsync("2198/03/10");
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgShipped), WarningRow(MsgMissing));
+            await Expect(Loc("#status")).ToHaveTextAsync("出荷済");
+            await Expect(Loc("#btnMain1")).ToBeDisabledAsync();
+            await Expect(Loc("#btnEdit")).ToBeDisabledAsync();
+            Assert.That(TestData.CountOrders(o), Is.EqualTo(1));
+        }
+
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("ERR-CONFLICT"), Basis("EV-ORD-203"), Basis("DEC-ORD-73")]
+        public async Task 削除_ERR_CONFLICTと商品マスタに無い明細の警告が両方出る()
+        {
+            int o = NewOrderWithMissing();
+
+            await OpenDetailAsync(o);
+            await Expect(Loc("#freight")).ToHaveTextAsync("5.00");
+            TestData.BumpOrder(o, 99.00m);
+            await DeleteAsync();
+
+            await Expect(Loc("#freight")).ToHaveTextAsync("99.00");
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgConflict), WarningRow(MsgMissing));
+            Assert.That(TestData.CountOrders(o), Is.EqualTo(1));
+        }
+
+        // ================================================================ 二重送信の防止（規約「WebForms」：FxDoubleTransmissionCheck が on で、基底クラスがフォームの onSubmit に return Fx_OnSubmit(); を付ける）
+
+        /// <summary>顧客 K の受注 2 件のうち、一覧の 1 行目（新しい方）の詳細を開く。削除する受注 t と残る受注 r を返す</summary>
+        private async Task<int[]> OpenFirstOfTwoAsync()
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 2, Start2198);
+            int t = ids[1], r = ids[0];   // 一覧は受注日の降順なので、1 行目は ids[1]
+            await OpenAndSearchAsync(k);
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(t.ToString());
+            return new[] { t, r };
+        }
+
+        [Test, Basis("規約：WebForms 二重送信の防止"), Basis("EV-ORD-203")]
+        public async Task 削除_送信中の2回目の送信は止める()
+        {
+            int[] o = await OpenFirstOfTwoAsync();
+            int t = o[0], r = o[1];
+            SubmitGuard.PostCounter posts = await SubmitGuard.HoldAndCountPostsAsync(page, SubmitGuard.HoldMs);
+
+            await SubmitGuard.ClickTwiceWhileSendingAsync(page, "#btnMain1", posts);
+
+            // 確認を出す送信の応答が届くと、確認ダイアログが 1 つ出る。その時点で、POST は 1 件（2 回目は止められた）
+            await Expect(ConfirmDialog).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10000 });
+            await ExpectConfirmMessageAsync(t);
+            await Expect(ConfirmDialog).ToHaveCountAsync(1);
+            Assert.That(posts.Count, Is.EqualTo(1), "2 回目の送信が止められていない（POST の件数）");
+
+            await AnswerAsync(true);
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10000 });
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + t + " を削除しました。"));
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 1 件");
+            Assert.That(posts.Count, Is.EqualTo(2), "POST の合計は、確認を出す 1 件と「はい」の 1 件");
+            Assert.That(TestData.CountOrders(t), Is.EqualTo(0));
+            Assert.That(TestData.CountOrders(r), Is.EqualTo(1));
+        }
+
+        [Test, Basis("規約：WebForms 二重送信の防止（送信を止めないときは送信の処理を呼ぶ）"), Basis("EV-ORD-203")]
+        public async Task 削除_押すと処理中ダイアログが出る()
+        {
+            int[] o = await OpenFirstOfTwoAsync();
+            int t = o[0];
+            await SubmitGuard.HoldPostsAsync(page, SubmitGuard.HoldMs);
+            Task<bool> dialog = await SubmitGuard.WatchProgressDialogAsync(page);
+
+            await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+            await page.ClickAsync("#btnMain1", new PageClickOptions { NoWaitAfter = true });
+
+            await SubmitGuard.ExpectProgressDialogAsync(dialog);
+            await Expect(ConfirmDialog).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10000 });
+            await AnswerAsync(true);
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 10000 });
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + t + " を削除しました。"));
+            Assert.That(TestData.CountOrders(t), Is.EqualTo(0));
+        }
+
+        [Test, Basis("EV-ORD-203"), Basis("規約：WebForms 二重送信の防止（送信済みの印を残さない）"), Basis("規約：WebForms 確認ダイアログ")]
+        public async Task 削除_確認でいいえの後に_もう一度削除すると削除される()
+        {
+            int[] o = await OpenFirstOfTwoAsync();
+            int t = o[0];
+
+            await DeleteAsync(false);   // 「いいえ」
+            await Expect(Loc("#orderId")).ToHaveTextAsync(t.ToString());
+            await Expect(ConfirmDialog).ToHaveCountAsync(0);
+            Assert.That(TestData.CountOrders(t), Is.EqualTo(1));
+
+            SubmitGuard.PostCounter posts = await SubmitGuard.HoldAndCountPostsAsync(page, 0);   // POST を数える（待たない）
+            await DeleteAsync(true);
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + t + " を削除しました。"));
+            Assert.That(posts.Count, Is.EqualTo(2), "確認を出す 1 件と「はい」の 1 件（前の操作の送信済みの印で止められていない）");
+            Assert.That(TestData.CountOrders(t), Is.EqualTo(0));
+        }
+    }
+}

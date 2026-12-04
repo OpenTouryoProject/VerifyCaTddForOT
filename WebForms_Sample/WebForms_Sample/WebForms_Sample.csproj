@@ -249,6 +249,7 @@
     <Content Include="Aspx\start\logout.aspx" />
     <Content Include="Aspx\start\menu.aspx" />
     <Content Include="Aspx\OrdTf\OrdTf.aspx" />
+    <Content Include="Aspx\OrdTf\OrdTfDetail.aspx" />
     <Content Include="Aspx\testFxLayerP\nest\testNestMasterScreen.aspx" />
     <Content Include="Aspx\testFxLayerP\nest\testScreen1nest.aspx" />
     <Content Include="Aspx\testFxLayerP\nest\testScreen2nest.aspx" />
@@ -420,6 +421,13 @@
     </Compile>
     <Compile Include="Aspx\OrdTf\OrdTf.aspx.designer.cs">
       <DependentUpon>OrdTf.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="Aspx\OrdTf\OrdTfDetail.aspx.cs">
+      <DependentUpon>OrdTfDetail.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="Aspx\OrdTf\OrdTfDetail.aspx.designer.cs">
+      <DependentUpon>OrdTfDetail.aspx</DependentUpon>
     </Compile>
     <Compile Include="Aspx\Common\Master\sampleScreen.master.cs">
       <DependentUpon>sampleScreen.master</DependentUpon>
