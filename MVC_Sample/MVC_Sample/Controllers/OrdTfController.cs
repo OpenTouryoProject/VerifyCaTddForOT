@@ -17,6 +17,7 @@
 //*  2026/12/01  実装役            一覧の並べ替え（EV-ORD-105）・ページ番号の入力（DEC-CMN-08・13）を足した（OrdTfListCase13）
 //*  2026/12/01  実装役            並べ替えの列キーの許可リスト照合を CallSearch に寄せた（どの経路でも B層へ渡す前に通す）
 //*  2026/12/04  実装役            受注詳細（EV-ORD-201）・削除（EV-ORD-203）・一覧への復帰（EV-ORD-206）を足し、一覧状態を Session に保持した（OrdTfDetailCase13）
+//*  2026/12/04  実装役            受注詳細の登録・編集（EV-ORD-301〜309）と、詳細の「編集」（EV-ORD-202）を足した（OrdTfEditCase13）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -25,6 +26,7 @@ using MVC_Sample.Models.ViewModels;
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Web.Mvc;
 
 using Touryo.Infrastructure.Business.Presentation;
@@ -218,7 +220,10 @@ namespace MVC_Sample.Controllers
             {
                 return this.BackWithMessage(rv.ErrorMessage, true);
             }
-            return this.View("Detail", new OrdTfDetailViewModel { Data = rv });
+            // 保存の完了・出荷済で戻ってきたときのメッセージ（PRG。EV-ORD-308 手順 6・EV-ORD-301 手順 3-2・EV-ORD-202 手順 1）
+            OrdTfDetailViewModel dm = new OrdTfDetailViewModel { Data = rv };
+            dm.Messages.AddRange(this.PopRows(TempDetailMessage));
+            return this.View("Detail", dm);
         }
 
         /// <summary>
@@ -329,6 +334,410 @@ namespace MVC_Sample.Controllers
         private OrdTfListState LoadState()
         {
             return this.Session[StateKey] as OrdTfListState;
+        }
+
+        #endregion
+
+        #region 受注詳細（登録・編集。Edit・Save・EditStart・CustomerInfo・ProductInfo・Missing）
+
+        /// <summary>TempData のキー：編集の画面へ戻ったときの共通メッセージ領域の行（ERR-CONFLICT の再表示）</summary>
+        private const string TempEditMessage = "OrdTfEditMessage";
+
+        /// <summary>TempData のキー：詳細（照会）へ戻ったときの共通メッセージ領域の行（保存の完了・出荷済・ERR-CONFLICT）</summary>
+        private const string TempDetailMessage = "OrdTfDetailMessage";
+
+        /// <summary>出荷済は編集できない（詳細の「編集」。EV-ORD-202 手順 1）</summary>
+        private const string MsgShippedFromDetail = "出荷済の受注は編集できません。出荷を取り消してから編集してください。";
+
+        /// <summary>リダイレクトをまたいで出すメッセージの行を足す（TempData は 1 回読むと消える。Session は StateServer なので文字列で持つ）</summary>
+        private void PushRow(string key, OrdTfMessageRow row)
+        {
+            string cur = TempData.Peek(key) as string;
+            TempData[key] = (string.IsNullOrEmpty(cur) ? "" : cur + "\n") + row.Css + "\t" + row.Text;
+        }
+
+        /// <summary>リダイレクトをまたいだメッセージの行を取り出す（無ければ空）</summary>
+        private List<OrdTfMessageRow> PopRows(string key)
+        {
+            List<OrdTfMessageRow> rows = new List<OrdTfMessageRow>();
+            string s = TempData[key] as string;
+            if (string.IsNullOrEmpty(s)) return rows;
+            foreach (string line in s.Split('\n'))
+            {
+                int t = line.IndexOf('\t');
+                if (t < 0) continue;
+                rows.Add(new OrdTfMessageRow { Css = line.Substring(0, t), Text = line.Substring(t + 1) });
+            }
+            return rows;
+        }
+
+        /// <summary>
+        /// 受注詳細（登録・編集）のページ読み込み（EV-ORD-301）
+        /// GET: /OrdTf/Edit?mode=new または /OrdTf/Edit?mode=edit&amp;id=受注 ID
+        /// </summary>
+        /// <param name="mode">モード（new = 登録、edit = 編集。それ以外は登録）</param>
+        /// <param name="id">受注 ID（編集のみ）</param>
+        /// <returns>画面（ViewResult）。受注が無ければ一覧へ、出荷済なら詳細へ戻る</returns>
+        [HttpGet]
+        public ActionResult Edit(string mode, int? id)
+        {
+            bool isEdit = mode == "edit";
+            OrdTfParameterValue pv = new OrdTfParameterValue(this.ControllerName, "-", "OrdTfEditInit", "SQL", this.UserInfo);
+            pv.Mode = isEdit ? "edit" : "new";
+            pv.OrderID = id ?? 0;
+            OrdTfReturnValue rv = (OrdTfReturnValue)new OrdTfBusiness().DoBusinessLogic(pv, Iso);
+
+            // 保存の ERR-CONFLICT から来たときに持たせた行（DEC-ORD-87。出荷済なら詳細へ、そうでなければ編集の画面へ引き継ぐ）
+            List<OrdTfMessageRow> carried = this.PopRows(TempEditMessage);
+
+            if (rv.ErrorFlag)
+            {
+                if (rv.ErrorMessageID == OrdTfBusiness.MsgIdShipped)
+                {
+                    // 出荷済は編集させず、詳細（照会）へ戻す（手順 3-2。ERR-BIZ）。ERR-CONFLICT から来たときは、2 行（DEC-ORD-87）
+                    foreach (OrdTfMessageRow r in carried) this.PushRow(TempDetailMessage, r);
+                    this.PushRow(TempDetailMessage, OrdTfMessageRow.Error(rv.ErrorMessage));
+                    return this.RedirectToDetail(id ?? 0);
+                }
+                return this.BackWithMessage(rv.ErrorMessage, true);   // ERR-NOTFOUND（一覧状態は保持された状態。DEC-ORD-28）
+            }
+
+            OrdTfEditViewModel model = this.BuildEditModel(rv, isEdit);
+            model.Messages.AddRange(carried);
+            return this.DisplayEdit(model);
+        }
+
+        /// <summary>
+        /// 受注の保存（EV-ORD-308）。成功・ERR-CONFLICT・ERR-NOTFOUND は PRG（リダイレクト）にし、
+        /// 検証エラーだけは入力値を保持して POST の応答で再描画する。
+        /// 入力に &lt; を含んでも受け付ける（要求の検証を外す。値は Razor が HTML エンコードして出す）
+        /// POST: /OrdTf/Save
+        /// </summary>
+        /// <returns>詳細への遷移・編集の再表示・一覧への遷移・検証エラーの再描画</returns>
+        [HttpPost]
+        [ValidateInput(false)]
+        [ValidateAntiForgeryToken]
+        public ActionResult Save()
+        {
+            OrdTfEditViewModel model = this.ReadEditForm();
+
+            OrdTfParameterValue pv = new OrdTfParameterValue(this.ControllerName, "-", "OrdTfSave", "SQL", this.UserInfo);
+            pv.Mode = model.Mode;
+            pv.OrderID = model.OrderID;
+            pv.RowVersion = model.RowVersion;
+            pv.CustomerID = model.CustomerID;
+            pv.EmployeeIDText = model.EmployeeID;
+            pv.OrderDateText = ToSlashDate(model.OrderDate);   // type="date" の yyyy-MM-dd を B層の yyyy/MM/dd に直す（合わない値はそのまま）
+            pv.RequiredDateText = ToSlashDate(model.RequiredDate);
+            pv.ShipViaText = model.ShipVia;
+            pv.FreightText = model.Freight;
+            pv.ShipName = model.ShipName;
+            pv.ShipAddress = model.ShipAddress;
+            pv.ShipCity = model.ShipCity;
+            pv.ShipRegion = model.ShipRegion;
+            pv.ShipPostalCode = model.ShipPostalCode;
+            pv.ShipCountry = model.ShipCountry;
+            foreach (OrdTfEditRow r in model.Lines)
+            {
+                OrdTfSaveLine l = new OrdTfSaveLine();
+                l.ProductIDText = r.ProductID;
+                l.UnitPriceText = r.UnitPrice;
+                l.DiscountText = r.Discount;
+                l.QuantityText = r.Quantity;
+                int op; decimal ou, od; int oq;
+                l.OriginalProductID = int.TryParse(r.OrigProductID, out op) ? (int?)op : null;
+                l.OriginalUnitPrice = decimal.TryParse(r.OrigUnitPrice, NumberStyles.Number, CultureInfo.InvariantCulture, out ou) ? (decimal?)ou : null;
+                l.OriginalDiscount = decimal.TryParse(r.OrigDiscount, NumberStyles.Number, CultureInfo.InvariantCulture, out od) ? (decimal?)od : null;
+                l.OriginalQuantity = int.TryParse(r.OrigQuantity, out oq) ? (int?)oq : null;
+                pv.SaveLines.Add(l);
+            }
+            foreach (string d in model.Deleted)
+            {
+                int p;
+                if (int.TryParse(d, out p)) pv.DeletedProductIDs.Add(p);
+            }
+            OrdTfReturnValue rv = (OrdTfReturnValue)new OrdTfBusiness().DoBusinessLogic(pv, Iso);
+
+            if (!rv.ErrorFlag)
+            {
+                // 手順 6：完了メッセージ（情報。DEC-ORD-35）を出し、受注 ID を引き渡して詳細（照会）へ遷移する（PRG）
+                this.PushRow(TempDetailMessage, OrdTfMessageRow.Info("受注 ID " + rv.OrderID + " を保存しました。"));
+                return this.RedirectToDetail(rv.OrderID);
+            }
+
+            if (rv.ErrorMessageID == OrdTfBusiness.MsgIdConflict)
+            {
+                // ERR-CONFLICT：更新を取り消し、入力を捨てて DB の最新を再表示する（DEC-ORD-34）。編集の画面を読み直す（PRG）。
+                // 読み直した受注が出荷済なら、Edit が詳細へ戻し、このエラーも一緒に出す（DEC-ORD-87）
+                this.PushRow(TempEditMessage, OrdTfMessageRow.Error(rv.ErrorMessage));
+                return this.RedirectToEdit(model.OrderID);
+            }
+            if (rv.ErrorMessageID == OrdTfBusiness.MsgIdNotFound)
+            {
+                return this.BackWithMessage(rv.ErrorMessage, true);   // ERR-NOTFOUND：保持された一覧状態の一覧へ（DEC-ORD-28）
+            }
+
+            // ERR-VALIDATION：更新せず、入力値を保持して画面に留まる。項目単位は項目の直下、関連チェック・個別は共通メッセージ領域（DEC-CMN-04・05）
+            OrdTfParameterValue ipv = new OrdTfParameterValue(this.ControllerName, "-", "OrdTfEditInit", "SQL", this.UserInfo);
+            ipv.Mode = "new";   // 選択肢だけを取る
+            OrdTfReturnValue init = (OrdTfReturnValue)new OrdTfBusiness().DoBusinessLogic(ipv, Iso);
+            model.Customers = init.CustomerOptions;
+            model.Employees = init.EmployeeOptions;
+            model.Shippers = init.ShipperOptions;
+            model.Products = init.ProductOptions;
+            for (int i = 0; i < rv.ErrorFields.Count; i++)
+            {
+                model.Errors[rv.ErrorFields[i]] = i < rv.ErrorFieldMessages.Count ? rv.ErrorFieldMessages[i] : "入力内容を確認してください。";
+            }
+            // 業務のエラーは 1 件 1 行（まとめない。規約）
+            foreach (string em in rv.ErrorMessages)
+            {
+                model.Messages.Add(OrdTfMessageRow.Error(em));
+            }
+            this.FillCustomerInfo(model);
+            return this.DisplayEdit(model);
+        }
+
+        /// <summary>
+        /// 詳細（照会）の「編集」（EV-ORD-202）：出荷日を読み直して判定し、編集の画面へ遷移する。出荷済なら遷移せず詳細へ戻してエラーを出す
+        /// GET: /OrdTf/EditStart?id=受注 ID
+        /// </summary>
+        /// <param name="id">受注 ID</param>
+        /// <returns>編集の画面または詳細・一覧への遷移</returns>
+        [HttpGet]
+        public ActionResult EditStart(int id)
+        {
+            OrdTfReturnValue rv = this.CallDetail(id);
+            if (rv.ErrorFlag)
+            {
+                return this.BackWithMessage(rv.ErrorMessage, true);   // ERR-NOTFOUND（PRE-EXIST）
+            }
+            if (!rv.CanEdit)
+            {
+                this.PushRow(TempDetailMessage, OrdTfMessageRow.Error(MsgShippedFromDetail));   // 手順 1（ORD-T4。ERR-BIZ）
+                return this.RedirectToDetail(id);
+            }
+            return this.RedirectToEdit(id);   // 手順 2
+        }
+
+        /// <summary>
+        /// 顧客選択の変更（EV-ORD-302 手順 2〜4）：顧客情報と出荷先の既定値を JSON で返す。無ければ ok = false
+        /// GET: /OrdTf/CustomerInfo?id=顧客 ID
+        /// </summary>
+        /// <param name="id">顧客 ID</param>
+        /// <returns>JSON</returns>
+        [HttpGet]
+        public ActionResult CustomerInfo(string id)
+        {
+            OrdTfParameterValue pv = new OrdTfParameterValue(this.ControllerName, "-", "OrdTfCustomer", "SQL", this.UserInfo);
+            pv.CustomerID = id;
+            OrdTfReturnValue rv = (OrdTfReturnValue)new OrdTfBusiness().DoBusinessLogic(pv, Iso);
+            if (rv.ErrorFlag) return Json(new { ok = false }, JsonRequestBehavior.AllowGet);
+            return Json(new
+            {
+                ok = true,
+                phone = rv.CustomerPhone,
+                address = rv.CustomerAddress,
+                shipName = rv.ShipName,
+                shipAddress = rv.ShipAddress,
+                shipCity = rv.ShipCity,
+                shipRegion = rv.ShipRegion,
+                shipPostalCode = rv.ShipPostalCode,
+                shipCountry = rv.ShipCountry
+            }, JsonRequestBehavior.AllowGet);
+        }
+
+        /// <summary>
+        /// 明細の商品選択の変更（EV-ORD-306 手順 3・4）：単価・在庫を JSON で返す。無ければ ok = false
+        /// GET: /OrdTf/ProductInfo?id=商品 ID
+        /// </summary>
+        /// <param name="id">商品 ID</param>
+        /// <returns>JSON</returns>
+        [HttpGet]
+        public ActionResult ProductInfo(int id)
+        {
+            OrdTfParameterValue pv = new OrdTfParameterValue(this.ControllerName, "-", "OrdTfProduct", "SQL", this.UserInfo);
+            pv.ProductID = id;
+            OrdTfReturnValue rv = (OrdTfReturnValue)new OrdTfBusiness().DoBusinessLogic(pv, Iso);
+            if (rv.ErrorFlag) return Json(new { ok = false }, JsonRequestBehavior.AllowGet);
+            return Json(new
+            {
+                ok = true,
+                unitPrice = rv.UnitPrice.HasValue ? rv.UnitPrice.Value.ToString("0.00", CultureInfo.InvariantCulture) : "",
+                stock = rv.UnitsInStock.HasValue ? rv.UnitsInStock.Value.ToString(CultureInfo.InvariantCulture) : ""
+            }, JsonRequestBehavior.AllowGet);
+        }
+
+        /// <summary>
+        /// 入力画面の中のイベント（顧客選択・商品選択）で ERR-NOTFOUND になったとき（DEC-ORD-40）：保持された一覧状態の一覧へ戻る
+        /// GET: /OrdTf/Missing
+        /// </summary>
+        /// <returns>一覧への遷移</returns>
+        [HttpGet]
+        public ActionResult Missing()
+        {
+            return this.BackWithMessage(OrdTfBusiness.MsgNotFound, true);
+        }
+
+        /// <summary>日付の入力欄（type="date"）の値 yyyy-MM-dd を、B層が受け付ける yyyy/MM/dd に直す。合わない値（5 桁以上の年など）はそのまま B層に渡す（B層が形式の違反にする）</summary>
+        private static string ToSlashDate(string text)
+        {
+            if (text != null && System.Text.RegularExpressions.Regex.IsMatch(text, @"^[0-9]{4}-[0-9]{2}-[0-9]{2}\z"))
+            {
+                return text.Replace("-", "/");
+            }
+            return text;
+        }
+
+        /// <summary>B層（OrdTfEditInit）の戻り値から、画面のビュー モデルを作る</summary>
+        private OrdTfEditViewModel BuildEditModel(OrdTfReturnValue rv, bool isEdit)
+        {
+            CultureInfo inv = CultureInfo.InvariantCulture;
+            OrdTfEditViewModel m = new OrdTfEditViewModel();
+            m.Mode = isEdit ? "edit" : "new";
+            m.Customers = rv.CustomerOptions;
+            m.Employees = rv.EmployeeOptions;
+            m.Shippers = rv.ShipperOptions;
+            m.Products = rv.ProductOptions;
+
+            if (!isEdit)
+            {
+                // 登録モード（手順 2）：受注日は当日、送料は 0、明細は空行 1 行（割引率 0・数量 1。DEC-ORD-39）。その他は未入力
+                m.OrderDate = DateTime.Today.ToString("yyyy-MM-dd", inv);   // 日付の入力欄（type="date"）の値の形
+                m.Freight = "0";
+                m.CustomerID = m.EmployeeID = m.RequiredDate = m.ShipVia = "";
+                m.ShipName = m.ShipAddress = m.ShipCity = m.ShipRegion = m.ShipPostalCode = m.ShipCountry = "";
+                m.CustomerPhone = m.CustomerAddress = "";
+                m.Lines.Add(new OrdTfEditRow());
+                return m;
+            }
+
+            // 編集モード（手順 3）
+            m.OrderID = rv.OrderID;
+            m.RowVersion = rv.RowVersion;
+            m.CustomerID = rv.EditCustomerID ?? "";
+            m.EmployeeID = rv.EditEmployeeID.HasValue ? rv.EditEmployeeID.Value.ToString(inv) : "";
+            m.OrderDate = rv.OrderDate.HasValue ? rv.OrderDate.Value.ToString("yyyy-MM-dd", inv) : "";
+            m.RequiredDate = rv.RequiredDate.HasValue ? rv.RequiredDate.Value.ToString("yyyy-MM-dd", inv) : "";
+            m.ShipVia = rv.EditShipVia.HasValue ? rv.EditShipVia.Value.ToString(inv) : "";
+            m.Freight = rv.Freight.HasValue ? rv.Freight.Value.ToString("0.00", inv) : "";
+            m.ShipName = rv.ShipName;
+            m.ShipAddress = rv.ShipAddress;
+            m.ShipCity = rv.ShipCity;
+            m.ShipRegion = rv.ShipRegion;
+            m.ShipPostalCode = rv.ShipPostalCode;
+            m.ShipCountry = rv.ShipCountry;
+            m.CustomerPhone = rv.CustomerPhone;
+            m.CustomerAddress = rv.CustomerAddress;
+            foreach (OrdTfEditLine l in rv.EditLines)
+            {
+                OrdTfEditRow r = new OrdTfEditRow();
+                r.ProductID = l.ProductID.ToString(inv);
+                r.UnitPrice = l.UnitPrice.ToString("0.00", inv);
+                r.Discount = l.Discount.ToString("0.####", inv);
+                r.Quantity = l.Quantity.ToString(inv);
+                r.Stock = l.UnitsInStock.HasValue ? l.UnitsInStock.Value.ToString(inv) : "";
+                r.OrigProductID = r.ProductID;
+                r.OrigUnitPrice = r.UnitPrice;
+                r.OrigDiscount = r.Discount;
+                r.OrigQuantity = r.Quantity;
+                r.OrigName = l.ProductName;
+                r.Missing = l.MissingProduct;   // 商品マスタに無い商品の明細（DEC-ORD-76。選択肢にその行だけ足し、警告の対象にする）
+                m.Lines.Add(r);
+            }
+            if (m.Lines.Count == 0) m.Lines.Add(new OrdTfEditRow());   // 明細が無い受注（DEC-ORD-90）：空行 1 行
+            return m;
+        }
+
+        /// <summary>POST されたフォームからビュー モデルを組み立てる（明細は同じ名前の入力が行の順に並ぶ）。要求の検証を通らない値（&lt; など）も読む</summary>
+        private OrdTfEditViewModel ReadEditForm()
+        {
+            System.Collections.Specialized.NameValueCollection f = Request.Unvalidated.Form;
+            Func<string, string> g = k => f[k] ?? "";
+            OrdTfEditViewModel m = new OrdTfEditViewModel();
+            m.Mode = g("Mode") == "edit" ? "edit" : "new";
+            int oid, rver;
+            m.OrderID = int.TryParse(g("OrderID"), out oid) ? oid : 0;
+            m.RowVersion = int.TryParse(g("RowVersion"), out rver) ? rver : 0;
+            m.CustomerID = g("CustomerID");
+            m.EmployeeID = g("EmployeeID");
+            m.OrderDate = g("OrderDate");
+            m.RequiredDate = g("RequiredDate");
+            m.ShipVia = g("ShipVia");
+            m.Freight = g("Freight");
+            m.ShipName = g("ShipName");
+            m.ShipAddress = g("ShipAddress");
+            m.ShipCity = g("ShipCity");
+            m.ShipRegion = g("ShipRegion");
+            m.ShipPostalCode = g("ShipPostalCode");
+            m.ShipCountry = g("ShipCountry");
+            m.InitialSnapshot = g("InitialSnapshot");
+
+            string[] products = f.GetValues("line_product") ?? new string[0];
+            Func<string, int, string> at = (k, i) => { string[] a = f.GetValues(k) ?? new string[0]; return i < a.Length ? a[i] : ""; };
+            for (int i = 0; i < products.Length; i++)
+            {
+                OrdTfEditRow r = new OrdTfEditRow();
+                r.ProductID = products[i];
+                r.SelName = at("line_selName", i);
+                r.UnitPrice = at("line_price", i);
+                r.Discount = at("line_discount", i);
+                r.Quantity = at("line_qty", i);
+                r.Stock = at("line_stock", i);
+                r.OrigProductID = at("line_origProduct", i);
+                r.OrigUnitPrice = at("line_origPrice", i);
+                r.OrigDiscount = at("line_origDiscount", i);
+                r.OrigQuantity = at("line_origQty", i);
+                r.OrigName = at("line_origName", i);
+                r.Missing = at("line_missing", i) == "1";
+                m.Lines.Add(r);
+            }
+            string[] deleted = f.GetValues("deleted");
+            m.Deleted = deleted == null ? new List<string>() : new List<string>(deleted);
+            return m;
+        }
+
+        /// <summary>
+        /// 検証エラーの再描画で、選ばれている顧客の電話・住所（表示のみで POST されない）を B層（OrdTfCustomer）で読み直す。
+        /// 登録モードでは、その顧客の既定の出荷先を画面の「自動で入れた値」の初期値として渡す（描き直しの後も、自動で入った出荷先を変えていなければ上書きの確認が出ない。DEC-ORD-32）
+        /// </summary>
+        private void FillCustomerInfo(OrdTfEditViewModel model)
+        {
+            if (string.IsNullOrWhiteSpace(model.CustomerID)) return;
+            OrdTfParameterValue pv = new OrdTfParameterValue(this.ControllerName, "-", "OrdTfCustomer", "SQL", this.UserInfo);
+            pv.CustomerID = model.CustomerID;
+            OrdTfReturnValue rv = (OrdTfReturnValue)new OrdTfBusiness().DoBusinessLogic(pv, Iso);
+            if (rv.ErrorFlag) return;
+            model.CustomerPhone = rv.CustomerPhone;
+            model.CustomerAddress = rv.CustomerAddress;
+            if (model.Mode != "edit")
+            {
+                model.AutoShip["ShipName"] = rv.ShipName;
+                model.AutoShip["ShipAddress"] = rv.ShipAddress;
+                model.AutoShip["ShipCity"] = rv.ShipCity;
+                model.AutoShip["ShipRegion"] = rv.ShipRegion;
+                model.AutoShip["ShipPostalCode"] = rv.ShipPostalCode;
+                model.AutoShip["ShipCountry"] = rv.ShipCountry;
+            }
+        }
+
+        /// <summary>詳細（照会）へ移る（URL の約束：/OrdTf/Detail?id=受注 ID）</summary>
+        private ActionResult RedirectToDetail(int id)
+        {
+            return this.Redirect("~/OrdTf/Detail?id=" + id);
+        }
+
+        /// <summary>編集の画面へ移る（URL の約束：/OrdTf/Edit?mode=edit&amp;id=受注 ID）</summary>
+        private ActionResult RedirectToEdit(int id)
+        {
+            return this.Redirect("~/OrdTf/Edit?mode=edit&id=" + id);
+        }
+
+        /// <summary>再描画。POST の入力値が ModelState に残らないよう、ModelState を消す</summary>
+        private ActionResult DisplayEdit(OrdTfEditViewModel model)
+        {
+            ModelState.Clear();
+            return View("Edit", model);
         }
 
         #endregion

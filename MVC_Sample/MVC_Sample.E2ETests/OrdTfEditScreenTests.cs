@@ -825,12 +825,14 @@ namespace MVC_Sample.E2ETests
             await SetAsync("#RequiredDate", "2198-04-01");
             await SetAsync("#Freight", "10");
             await LineSelectAsync(0, c.P1);
+            await Expect(Row(0).Locator(".line-unitprice")).ToHaveValueAsync(NumRe(10.00m));
             await LineSetAsync(0, "line-unitprice", "10.00");
             await LineSetAsync(0, "line-discount", "0.15");
             await LineSetAsync(0, "line-quantity", "2");
             await ClickAsync("#btnAddLine");
             await Expect(Lines).ToHaveCountAsync(2);
             await LineSelectAsync(1, c.P2);
+            await Expect(Row(1).Locator(".line-unitprice")).ToHaveValueAsync(NumRe(20.00m));
         }
 
         [Test, Basis("EV-ORD-308"), Basis("SC-ORD-02"), Basis("DEC-ORD-35"), Basis("規約：同時に当たるメッセージ")]
@@ -897,6 +899,7 @@ namespace MVC_Sample.E2ETests
             await SetAsync("#Freight", "10");
             await SetAsync("#RequiredDate", "2198-04-10");
             await LineSelectAsync(0, c.P1);
+            await Expect(Row(0).Locator(".line-unitprice")).ToHaveValueAsync(NumRe(10.00m));
             await ClickAsync("#btnMain1");
             await Expect(Loc("#detailList")).ToBeVisibleAsync();
             Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(1));
@@ -921,6 +924,7 @@ namespace MVC_Sample.E2ETests
             await ClickAsync("#btnAddLine");
             await Expect(Lines).ToHaveCountAsync(2);
             await LineSelectAsync(1, px);
+            await Expect(Row(1).Locator(".line-unitprice")).ToHaveValueAsync(NumRe(10.00m));
             await LineSetAsync(1, "line-unitprice", "10.00");
             await LineSetAsync(1, "line-discount", "0");
             await LineSetAsync(1, "line-quantity", "1");
