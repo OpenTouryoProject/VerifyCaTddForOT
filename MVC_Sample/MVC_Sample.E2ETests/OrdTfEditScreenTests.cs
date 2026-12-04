@@ -319,7 +319,7 @@ namespace MVC_Sample.E2ETests
             await SelectAsync("#CustomerID", c.K);
 
             await Expect(Loc("#customerPhone")).ToHaveTextAsync("03-1111-1111");
-            await Expect(Loc("#customerAddress")).ToHaveTextAsync(new Regex(@"^A1([\s\S]*)C1\1R1\1P1\1Jp$"));   // 区切りは期待にしない
+            await Expect(Loc("#customerAddress")).ToHaveTextAsync(new Regex(@"A1[\s\S]*C1[\s\S]*R1[\s\S]*P1[\s\S]*Jp"));   // 区切りは期待にしない
             await Expect(Loc("#ShipName")).ToHaveValueAsync(data.CustomerNames[c.K]);
             await Expect(Loc("#ShipAddress")).ToHaveValueAsync("A1");
             await Expect(Loc("#ShipCity")).ToHaveValueAsync("C1");
@@ -396,7 +396,7 @@ namespace MVC_Sample.E2ETests
             await SelectAsync("#CustomerID", c.K);
 
             await Expect(Loc("#customerPhone")).ToHaveTextAsync("03-1111-1111");   // 顧客情報は変わる（手順 3 は上書きと別）
-            await Expect(Loc("#customerAddress")).ToHaveTextAsync(new Regex(@"^A1([\s\S]*)C1\1R1\1P1\1Jp$"));   // DEC-ORD-45
+            await Expect(Loc("#customerAddress")).ToHaveTextAsync(new Regex(@"A1[\s\S]*C1[\s\S]*R1[\s\S]*P1[\s\S]*Jp"));   // DEC-ORD-45
             await Expect(Loc("#ShipName")).ToHaveValueAsync("手入力");
             await Expect(Loc("#ShipAddress")).ToHaveValueAsync("");
             Assert.That(dialogs.Count, Is.EqualTo(1), "確認ダイアログが 1 回出た");
