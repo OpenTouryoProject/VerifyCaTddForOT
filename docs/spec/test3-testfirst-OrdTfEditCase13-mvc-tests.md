@@ -1,6 +1,6 @@
 # テスト仕様：受注詳細（登録・編集）・ケース 1（MVC_Sample・net48 ASP.NET MVC 5）
 
-起こした仕様の版：NorthwindDbSampleSpec@de77dfc（ブランチ proxy/ord-management。決定記録 `LLD/Decisions` を含む）。
+起こした仕様の版：NorthwindDbSampleSpec@80dbe49（ブランチ proxy/ord-management。決定記録 `LLD/Decisions` を含む。最初の版は de77dfc。80dbe49 は決定記録 DEC-ORD-87〜90 を足しただけ。追随の差分は 9 章）。
 対象の仕様：[OrdTfEditCase13](./test3-testfirst-OrdTfEditCase13.md)（`SC-ORD-03` I01〜I18・B01〜B04、`EV-ORD-301`〜`309`、`EV-ORD-202`）。規約：[cmn-framework.md](./cmn-framework.md)「画面共通」・「MVC」。
 参考にした前の回（ケース 2。**写し元**。期待は仕様と規約から起こし、写したものは 4 章で 1 件ずつ突き合わせた）：[OrdTfEdit](./test3-testfirst-OrdTfEdit-mvc-core-tests.md)・[OrdTfRevise](./test3-testfirst-OrdTfRevise-mvc-core-tests.md)・[OrdTfMessages](./test3-testfirst-OrdTfMessages-mvc-core-tests.md)・[OrdTfDoubleSubmit](./test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md)・[OrdTfSubmitGuard](./test3-testfirst-OrdTfSubmitGuard-mvc-core-tests.md)。
 同じケース 1 の前の回：[OrdTfDetailCase13](./test3-testfirst-OrdTfDetailCase13-mvc-tests.md)（詳細。書式の手本）・[OrdTfLayoutGuard](./test3-testfirst-OrdTfLayoutGuard-mvc-tests.md)（メインボタンの確かめの形）。
@@ -45,7 +45,7 @@
 | 対象 | 指定 |
 | --- | --- |
 | 受注 ID（I01） | `#orderId`（テキスト。登録は「（登録時に採番）」、編集は受注 ID） |
-| 受注情報の入力（I02・I05〜I09） | `<select id="CustomerID">`・`<select id="EmployeeID">`・`<input id="OrderDate">`・`<input id="RequiredDate">`・`<select id="ShipVia">`・`<input id="Freight">`。顧客・担当者・配送業者の先頭の `<option value="">` が空白。必須の表示名の末尾は「＊」。日付は `<input type="date">`（**決定待ち D-1**。値は `yyyy-MM-dd`） |
+| 受注情報の入力（I02・I05〜I09） | `<select id="CustomerID">`・`<select id="EmployeeID">`・`<input id="OrderDate">`・`<input id="RequiredDate">`・`<select id="ShipVia">`・`<input id="Freight">`。顧客・担当者・配送業者の先頭の `<option value="">` が空白。必須の表示名の末尾は「＊」。日付は `<input type="date">`（決定 1：D-1。値は `yyyy-MM-dd`） |
 | 顧客情報（I03・I04） | `#customerPhone`・`#customerAddress`（テキスト。顧客が空なら空） |
 | 出荷先（I10〜I15） | `<input id="ShipName">`・`ShipAddress`・`ShipCity`・`ShipRegion`・`ShipPostalCode`・`ShipCountry` |
 | 項目単位のエラー（`DEC-CMN-05`） | `#<入力の id>Error`（例 `#OrderDateError`・`#FreightError`・`#ShipNameError`）。違反が無いときは空。class に `text-danger` |
@@ -100,9 +100,13 @@
 | DEC-ORD-48 | 編集でも必須 | C-34 |
 | DEC-ORD-84 | 重複のエラーと既存の警告が両方出る（エラーが先。エラーが消える時機は定めない） | C-63・C-64 |
 | DEC-CMN-01 | メッセージは文言で定める（ID は期待にしない） | 文言を期待にするすべてのケース（C-10・C-18・C-27・C-36・C-39・C-63〜C-71 ほか） |
-| DEC-CMN-02・03 | 明細が無い受注の小計は 0・送料 NULL は 0 として足す | DEC-CMN-03 は B層 `OrdTfEditInit_編集で送料がNULLなら0として足す` で確かめ済み。DEC-CMN-02 は編集の読み込みでは B層で確かめていない（D-6）。どちらも E2E は作らない（5-1） |
+| DEC-CMN-02・03 | 明細が無い受注の小計は 0・送料 NULL は 0 として足す | DEC-CMN-03 は B層 `OrdTfEditInit_編集で送料がNULLなら0として足す` で確かめ済み（E2E は作らない。5-1）。DEC-CMN-02 は編集の読み込みを C-77（DEC-ORD-90）で E2E として確かめる。B層は変えないので B層のテストは足さない（決定 6） |
 | DEC-CMN-04・05 | 関連チェックは共通メッセージ領域だけ・項目単位は項目の直下だけ | C-12・C-23・C-33・C-34・C-70・C-71 |
 | DEC-CMN-07 | `ERR-DB`・`PRE-DB`・システム エラーは定めない（基盤のエラー画面） | 期待にしない（5-7） |
+| DEC-ORD-87 | 出荷済になっていた受注の ERR-CONFLICT の再表示は受注詳細へ戻し、ERR-CONFLICT と出荷済のエラーの 2 行（順は問わない） | C-74b（DB の状態は C-74） |
+| DEC-ORD-88 | 単価・割引率の列見出しにも「＊」 | C-1 |
+| DEC-ORD-89 | 保存の検証エラーで描き直すとき、廃番になった商品の選択を残す（その行の選択肢だけに足す） | C-70（登録）・C-76（編集で足した行）・C-78（編集で商品を替えた行） |
+| DEC-ORD-90 | 明細が 0 件の受注を編集で開いたら空行を 1 行（小計 0.00・合計は送料だけ） | C-77 |
 | DEC-ORD-49 | 編集の保存で、読み込み時の明細を名乗るのに DB に無い行の扱いは定めない。ただし画面が送る読み込み時の商品 ID を信じて検証を外さない | B層で確かめ済み（`OrdTfBusinessTests` の `[Basis("DEC-ORD-49")]` の 5 件。2508・2901・2954・2974・4886 行）。P層は読み込み時の値を画面の主張として B層に渡すだけで、P層で検証を外す判断をしない（段 4 のレビューの観点） |
 | 規約「画面共通」：同時に当たるメッセージ（決定記録でなく規約。全部出す・エラー → 警告 → 情報・script は自分の行だけ足し引き・サーバの行は消さない） | 決定記録 DEC-ORD-44・73・82・84 と合わせて | C-63〜C-71 |
 
@@ -129,14 +133,14 @@
 - **Ctx**：顧客 K（電話 `03-1111-1111`・住所 `A1`・市 `C1`・地域 `R1`・郵便番号 `P1`・国 `Jp`）・K2（`03-2222-2222`・`A2`・`C2`・`R2`・`P2`・`Us`）、担当者 E、配送業者 S、商品 P1（単価 `10.00`・在庫 100）・P2（`20.00`・在庫 100）。
 - **編集用の受注**：K・E・S、受注日 `2198/03/05`、要求納期 `2198/04/01`、送料 `5.00`、Ship* = `ShipTo Co`・`4-5-6 Ginza`・`Chuo`・`Tokyo`・`104-0061`・`Japan`。明細は各ケースで指定。
 - **一覧状態を作る**：顧客 K の受注 N 件（i 番目 = `2198/01/01` + i 日）を入れ、`/OrdTf` で K を検索 → 必要なら次へ。
-- 日付の入力値は `yyyy-MM-dd`（D-1 の決定が text なら `yyyy/MM/dd`）。「確認ダイアログ」は `page.Dialog` の記録。
+- 日付の入力値は `yyyy-MM-dd`（決定 1：D-1）。「確認ダイアログ」は `page.Dialog` の記録。
 - 列「写し元との違い」：写し元（ケース 2 の同名のケース）と突き合わせて、変えたところ・足したところ。無いものは「同じ」。
 
 ### 4.1 登録の表示・顧客選択（EV-ORD-301・302）
 
 | # | ケース | 根拠 | 前提 | 操作 | 期待 | 写し元との違い |
 | --- | --- | --- | --- | --- | --- | --- |
-| C-1 | 登録_初期表示 | EV-ORD-301 手順 2・4・5, SC-ORD-03-I01・I06・I09・I16・I17・I18・B01・B03・B04, DEC-ORD-39, SC-ORD-03-B01・B02・B04, 共通仕様 4 節（必須の＊）, cmn-framework.md の画面共通 | Ctx | `/OrdTf/Edit?mode=new` を開く | `#orderId` =「（登録時に採番）」。`#OrderDate` = 今日（`yyyy-MM-dd`）。`#Freight` が数値 0（`0`・`0.00` どちらでもよい）。`#CustomerID`・`#EmployeeID`・`#ShipVia` の選択が空白。`#RequiredDate` と `#ShipName`〜`#ShipCountry` が空。`#customerPhone`・`#customerAddress` が空。`#lineList tbody tr` が 1 行（商品の選択が空・`.line-discount` = 0・`.line-quantity` = 1・`.line-remove` は非活性）。`#subtotal`・`#total` = `0.00`。`#btnAddLine` が活性。`#btnMain1` が活性でキャプション「保存」、`#btnMain2`〜`#btnMain5` が非活性。**`#footer-buttons #btnMain1`〜`#btnMain5` の 5 つがそれぞれ見える**（`ToBeVisibleAsync`）。`#btnCancel` が活性で `#footer-buttons` の外（`#footer-buttons #btnCancel` が 0 件）。`#messageArea` が空。`#contents` の入力（`input`〔`hidden`・`button`・`submit` を除く〕・`select`・`textarea`）が、受注情報 6・出荷先 6・明細の各行 4 の計 16 個だけ（ほかに入力欄を置かない）。**配置**：`#footer-buttons #btnAddLine` が 0 件。`ExpectBeforeAsync("#btnAddLine", "#lineList")`（B01 は明細表の上部）・`ExpectBeforeAsync("#lineList", "#btnCancel")`（B04 は画面下部）。`#lineList tbody tr .line-remove` の数が行の数と同じ（B02 は明細表の各行）。**必須の「＊」**：顧客・担当者・受注日の見出しと、明細の商品・数量の列見出しの末尾が「＊」（単価・割引率は D-4 の決定まで期待にしない） | 同じ。**メインボタンの見える確かめは 16 回目の形**（ケース 2 の C-E と同じ）。ケース 1 は `#btnMain1` が `form=` 付きなので、見える確かめで本文でなくフッタにあることを見る |
+| C-1 | 登録_初期表示 | EV-ORD-301 手順 2・4・5, SC-ORD-03-I01・I06・I09・I16・I17・I18・B01・B03・B04, DEC-ORD-39, SC-ORD-03-B01・B02・B04, 共通仕様 4 節（必須の＊）, DEC-ORD-88, cmn-framework.md の画面共通 | Ctx | `/OrdTf/Edit?mode=new` を開く | `#orderId` =「（登録時に採番）」。`#OrderDate` = 今日（`yyyy-MM-dd`）。`#Freight` が数値 0（`0`・`0.00` どちらでもよい）。`#CustomerID`・`#EmployeeID`・`#ShipVia` の選択が空白。`#RequiredDate` と `#ShipName`〜`#ShipCountry` が空。`#customerPhone`・`#customerAddress` が空。`#lineList tbody tr` が 1 行（商品の選択が空・`.line-discount` = 0・`.line-quantity` = 1・`.line-remove` は非活性）。`#subtotal`・`#total` = `0.00`。`#btnAddLine` が活性。`#btnMain1` が活性でキャプション「保存」、`#btnMain2`〜`#btnMain5` が非活性。**`#footer-buttons #btnMain1`〜`#btnMain5` の 5 つがそれぞれ見える**（`ToBeVisibleAsync`）。`#btnCancel` が活性で `#footer-buttons` の外（`#footer-buttons #btnCancel` が 0 件）。`#messageArea` が空。`#contents` の入力（`input`〔`hidden`・`button`・`submit` を除く〕・`select`・`textarea`）が、受注情報 6・出荷先 6・明細の各行 4 の計 16 個だけ（ほかに入力欄を置かない）。**配置**：`#footer-buttons #btnAddLine` が 0 件。`ExpectBeforeAsync("#btnAddLine", "#lineList")`（B01 は明細表の上部）・`ExpectBeforeAsync("#lineList", "#btnCancel")`（B04 は画面下部）。`#lineList tbody tr .line-remove` の数が行の数と同じ（B02 は明細表の各行）。**必須の「＊」**：顧客・担当者・受注日の見出しと、明細の商品・数量の列見出しの末尾が「＊」（単価・割引率の列見出しの末尾も「＊」。DEC-ORD-88） | 同じ。**メインボタンの見える確かめは 16 回目の形**（ケース 2 の C-E と同じ）。ケース 1 は `#btnMain1` が `form=` 付きなので、見える確かめで本文でなくフッタにあることを見る |
 | C-2 | 登録_選択肢 | EV-ORD-301 手順 1, OD-T3, SC-ORD-03-I02・I05・I08・I16 列 1 | Ctx と廃番の商品 Q | 登録を開く | `#CustomerID` の最初の option が空白で K・K2 の会社名がある。`#EmployeeID`・`#ShipVia` も先頭が空白で E・S がある。`.line-product` の選択肢に P1・P2 があり Q が無い | 同じ |
 | C-3 | 顧客選択_顧客情報と出荷先の既定値 | EV-ORD-302 手順 3・4, ORD-T6, DEC-ORD-45・18 | Ctx | 登録を開き `#CustomerID` で K を選ぶ | `#customerPhone` = 電話。`#customerAddress` が K の住所・市・地域・郵便番号・国の要素を含む（区切り・順の細部は期待にしない）。`#ShipName` = K の会社名、`#ShipAddress`・`#ShipCity`・`#ShipRegion`・`#ShipPostalCode`・`#ShipCountry` = K の各項目。確認ダイアログが出ない | 同じ |
 | C-4 | 顧客選択_自動設定のままなら確認なしで上書き | EV-ORD-302 手順 4, DEC-ORD-32 | Ctx | 登録を開く → K → K2 | 2 回目も確認ダイアログが出ない。`#ShipName` と他の出荷先が K2 の値 | 同じ |
@@ -183,7 +187,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | C-31 | 保存_登録に成功すると詳細へ遷移する | EV-ORD-308 手順 3・5・6, SC-ORD-02, DEC-ORD-35 | Ctx | 登録を開く → K・E・S を選ぶ、`#OrderDate` に `2198-03-05`、`#RequiredDate` に `2198-04-01`、`#Freight` に `10`、行 1：P1（単価 `10.00`・割引 `0.15`・数量 2）、`#btnAddLine`、行 2：P2（数量 1）→ `#btnMain1` | 詳細（`/OrdTf/Detail?id=<採番>`）が表示される。`#messageArea` が「受注 ID nnn を保存しました。」（nnn = `#orderId`）の情報 1 行。`#customerName` = K、`#orderDate` = `2198/03/05`、`#shipName` が K の会社名（自動設定）、`#detailList tbody tr` が 2 行、`#freight` = `10.00`。DB：K の受注が 1 件・明細 2 行 | 同じ（日付の入力値の形だけ `yyyy-MM-dd`）。**`#btnMain1` は `form=` 付きのフッタのボタン** |
 | C-32 | 保存_登録の後に詳細を再読み込みしても二重登録しない | EV-ORD-308 手順 6, EV-ORD-201 | C-31 の後 | 詳細で `page.ReloadAsync` | K の受注が 1 件のまま。詳細の表示が変わらない | 同じ |
-| C-33 | 保存_検証エラーは項目の直下と共通メッセージ領域に出て画面に留まる | EV-ORD-308 手順 1, ERR-VALIDATION, DEC-CMN-04・05, 規約：送信を止めたときは送信の処理を呼ばない | Ctx | 登録を開く → K・E を選び、`#OrderDate` `2198-04-02`、`#RequiredDate` `2198-04-01`（関連チェックの違反）、`#Freight` `-1`、行 1 の商品を空、`#ShipName` に `手入力` → `#btnMain1` | 登録に留まる（`#orderId` =「（登録時に採番）」）。`#FreightError`・`.line-product-error` が空でなく `text-danger`。`#OrderDateError`・`#RequiredDateError` は空。`#messageArea` がエラー（`text-danger`）の 1 行で、文言は空でない（関連チェックの 1 件。DEC-ORD-31：文言は定めない。項目単位の文言を含めない。`MessageRows.ExpectRowsAsync` で確かめる）。入力値（`#ShipName` = `手入力`・`#OrderDate` など）が保持される。DB：K の受注が 0 件。**`#btnMain1` の後、`SubmitGuard.ExpectNoProgressDialogAsync`（3000 ms を過ぎても `#AjaxProgressDialog`・`.dialog-mask` が 0 件）**。続けて `#Freight` を `10`・`#RequiredDate` を `2198-04-10`・行 1 の商品を P1 に直して `#btnMain1` → 詳細が表示され、K の受注が 1 件（サーバで止める作りでも script で止める作りでも通る） | 同じ（メッセージ領域は写し元の ED-10 と同じ `ExpectRowsAsync` の 1 行で確かめる）。**`type="date"` では日付の値が `yyyy-MM-dd` で保持される**（D-1）。根拠に規約「画面共通」（送信を止めたら呼ばない）を足し、ダイアログの確かめと「直して保存」を足した |
+| C-33 | 保存_検証エラーは項目の直下と共通メッセージ領域に出て画面に留まる | EV-ORD-308 手順 1, ERR-VALIDATION, DEC-CMN-04・05, 規約：送信を止めたときは送信の処理を呼ばない | Ctx | 登録を開く → K・E を選び、`#OrderDate` `2198-04-02`、`#RequiredDate` `2198-04-01`（関連チェックの違反）、`#Freight` `-1`、行 1 の商品を空、`#ShipName` に `手入力` → `#btnMain1` | 登録に留まる（`#orderId` =「（登録時に採番）」）。`#FreightError`・`.line-product-error` が空でなく `text-danger`。`#OrderDateError`・`#RequiredDateError` は空。`#messageArea` がエラー（`text-danger`）の 1 行で、文言は空でない（関連チェックの 1 件。DEC-ORD-31：文言は定めない。項目単位の文言を含めない。`MessageRows.ExpectRowsAsync` で確かめる）。入力値（`#ShipName` = `手入力`・`#OrderDate` など）が保持される。DB：K の受注が 0 件。**`#btnMain1` の後、`SubmitGuard.ExpectNoProgressDialogAsync`（3000 ms を過ぎても `#AjaxProgressDialog`・`.dialog-mask` が 0 件）**。続けて `#Freight` を `10`・`#RequiredDate` を `2198-04-10`・行 1 の商品を P1 に直して `#btnMain1` → 詳細が表示され、K の受注が 1 件（サーバで止める作りでも script で止める作りでも通る） | 同じ（メッセージ領域は写し元の ED-10 と同じ `ExpectRowsAsync` の 1 行で確かめる）。**`type="date"` では日付の値が `yyyy-MM-dd` で保持される**（決定 1）。根拠に規約「画面共通」（送信を止めたら呼ばない）を足し、ダイアログの確かめと「直して保存」を足した |
 | C-34 | 保存_必須の項目は編集でも検証される | EV-ORD-308 手順 1, VAL-REQUIRED, DEC-ORD-43・48, DEC-CMN-05 | 編集用の受注（明細 1 行：P1・数量 1） | 編集を開く → `#EmployeeID` を空白に変える → 行 1 の `.line-product` を空白に変える → `#btnMain1` | 編集に留まる（`#orderId` = 受注 ID）。`#EmployeeIDError` と `.line-product-error`（商品が空の行を 1 行に数えるので ORD-T5 でなく `VAL-REQUIRED`）が空でなく `text-danger`。DB：受注の `RowVersion` = 1・担当者が元のまま | **このケース 1 の足すケース**（根拠：DEC-ORD-43・48 は編集の必須も定める。ケース 2 の `保存_検証エラー…` は登録だけ） |
 | C-35 | 保存_編集に成功すると詳細へ遷移し最新が出る | EV-ORD-308 手順 4・6, ORD-T4 | 編集用の受注（明細 A・M）、商品 X（`10.00`・在庫 20） | 編集を開く → `#Freight` `9`、`#ShipCity` `Osaka`、M の数量 `5`、A の行を削除、`#btnAddLine` で X を足す（`10.00`・0・数量 1）→ `#btnMain1` | 詳細が表示され `#messageArea` が「受注 ID nnn を保存しました。」の情報 1 行。`#freight` = `9.00`・`#shipCity` = `Osaka`・`#detailList tbody tr` が M・X の 2 行（M の数量 5）。`#shippedDate` が空。DB：`GetOrder` の `RowVersion` = 2 | 同じ |
 | C-36 | 保存_他の利用者が更新していたらERR_CONFLICTで最新を再表示する | EV-ORD-308 手順 4-2, ERR-CONFLICT, DEC-ORD-34 | 編集用の受注（明細 1 行） | 編集を開く → `#ShipCity` に `Osaka` → テストが `BumpOrder`（送料 `99.00`）→ `#btnMain1` →（再表示の後）`#ShipCity` に `Kyoto` → `#btnMain1` | 1 回目の後：編集に留まり（`#orderId` = 受注 ID）、`#messageArea` が「他の利用者によって更新されています。最新の内容を読み込み直してください。」のエラー 1 行。`#Freight` = 99・`#ShipCity` が元の値（`Osaka` を捨てる）。DB の `ShipCity` は元のまま。2 回目の後：詳細が表示され、情報「受注 ID nnn を保存しました。」・`#shipCity` = `Kyoto`・`#freight` = `99.00` | 同じ |
@@ -200,7 +204,7 @@
 | C-42 | キャンセル_登録で変更があり承認すると保持した一覧状態の一覧へ戻る | EV-ORD-309 手順 2, F-2・F-3, DEC-ORD-86 | K の受注 45 件 | `/OrdTf` で K を検索 → 次へ（「2 / 3 ページ」）→ `#btnNew` → `#Freight` に `5` → `#btnCancel` → 承認 | ダイアログの文言が「入力内容は保存されません。よろしいですか？」。一覧が表示され `#CustomerID` = K・`#pageInfo` =「2 / 3 ページ」・先頭行 = i = 25。K の受注が 45 件のまま | 同じ |
 | C-43 | キャンセル_登録で変更が無ければ確認なしで一覧へ | EV-ORD-309 手順 1・2 | 受注 1 件 | `/OrdTf` を開き `#btnNew` → `#btnCancel` | 確認ダイアログが出ない。一覧が表示される | 同じ |
 
-### 4.6 日付の入力欄（規約「画面共通」。D-1 の決定が type=date のとき）
+### 4.6 日付の入力欄（規約「画面共通」。決定 1：D-1 = `type="date"`）
 
 | # | ケース | 根拠 | 前提 | 操作 | 期待 | 写し元との違い |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -249,25 +253,26 @@
 | C-67 | 保存_ERR_CONFLICTの後の編集に警告も出る | 規約：同時に当たるメッセージ（サーバの行は消さない）, ERR-CONFLICT, DEC-ORD-34・44・73・76 | 受注：A（在庫 20・数量 21）・Za。編集を開く → `BumpOrder` → `#btnMain1`。続けて A の数量を 20 → Za の行を削除 | 読み直し：3 件、**エラー「他の利用者によって更新されています。最新の内容を読み込み直してください。」が先**、続いて警告 2 件（順は問わない）。20 の後：エラーと「商品マスタに無い…」の警告（サーバのエラーの行は消えない）。Za の削除の後：エラー 1 件（消えない） | 同じ |
 | C-68 | 保存_完了の情報と商品マスタに無い明細の警告が両方出る | 規約：同時に当たるメッセージ（重なりの並びは規約で決める。DEC-ORD-82 (a) は定めない）, DEC-ORD-35・73, EV-ORD-308 手順 6 | 受注：A・Za。編集を開く → Za の数量を変える → `#btnMain1` | 詳細へ遷移し 2 件：**警告「商品マスタに無い商品の明細があります。」が先**、続いて情報「受注 ID n を保存しました。」 | 同じ |
 | C-69 | 編集_出荷済のエラーと商品マスタに無い明細の警告が両方出る_編集を直接開く | 規約：同時に当たるメッセージ, ORD-T4, ERR-BIZ, EV-ORD-301 手順 3-2, DEC-ORD-73 | 出荷日ありの受注（商品マスタに無い明細あり）を `/OrdTf/Edit?mode=edit&id=n` で直接開く | 詳細へ戻り 2 件：エラー「出荷済の受注は編集できません。」が先、続いて警告 | 同じ |
-| C-70 | 保存_検証エラーが複数なら1行ずつ出る | EV-ORD-308 手順 1, ERR-VALIDATION, ORD-T3, OD-T3, DEC-CMN-04, DEC-ORD-31 | 登録を開く。K・E、`#OrderDate` `2198-04-02`・`#RequiredDate` `2198-04-01`、在庫のある商品 P を 1 行。**保存の前に**テストが `SetDiscontinued(P)` → `#btnMain1` | 登録に留まり（`#orderId` =「（登録時に採番）」・顧客・担当者・受注日・要求納期が保持される。**廃番にした P の選択は D-5 が決まるまで期待にしない**）、2 件のエラー：一方「廃番商品は指定できません。」、他方は空でない別の文言（DEC-ORD-31。文言は定めない）。1 行にまとめない。K の受注が 0 件 | 同じ |
+| C-70 | 保存_検証エラーが複数なら1行ずつ出る | EV-ORD-308 手順 1, ERR-VALIDATION, ORD-T3, OD-T3, DEC-CMN-04, DEC-ORD-31, DEC-ORD-89 | 登録を開く。K・E、`#OrderDate` `2198-04-02`・`#RequiredDate` `2198-04-01`、在庫のある商品 P を 1 行。**保存の前に**テストが `SetDiscontinued(P)` → `#btnMain1` | 登録に留まり（`#orderId` =「（登録時に採番）」・顧客・担当者・受注日・要求納期が保持される。**廃番にした P の選択は残る**〔DEC-ORD-89〕：再描画の後、選択された `option` の value が P の ID の行があり、その行の選択肢に P がある）、2 件のエラー：一方「廃番商品は指定できません。」、他方は空でない別の文言（DEC-ORD-31。文言は定めない）。1 行にまとめない。K の受注が 0 件 | 同じ |
 | C-71 | 保存_検証エラーの再描画に在庫超過の警告も出る | 規約：同時に当たるメッセージ（script はその行だけを足し引きする・サーバの行は消さない）, ERR-VALIDATION, DEC-CMN-04, DEC-ORD-44 | 登録。K・E、`#OrderDate` `2198-04-02`・`#RequiredDate` `2198-04-01`、在庫 5 の商品 P・数量 `6` → `#btnMain1` →（続けて）数量を `5` | 登録に留まり 2 件：**エラー（空でない文言）が先**、続いて警告「在庫数を超えています。」。`5` に直した後：エラー 1 件だけ | 同じ。**サーバの描き直しの後に script が警告を再判定する**（描き直しの行の扱いはケース 1 の実装の決定） |
 
-### 4.10 出力のエンコード（対象の仕様「画面の出力」。決定待ち D-2）
+### 4.10 出力のエンコード（対象の仕様「画面の出力」。決定 2：D-2 = 作る）
 
 | # | ケース | 根拠 | 前提 | 操作 | 期待 |
 | --- | --- | --- | --- | --- | --- |
-| C-72 | 編集_DBの文字列と入力の文字列はエンコードして出す | 対象の仕様「画面の出力」（OrdTfEditCase13）, QUALITY.md 4 節（Web のセキュリティ） | 顧客 K（電話 `<b>1</b>`・住所 `<i>A&amp;B</i>`・市 `C<u>1</u>`）。受注（K・E・S。`ShipName` に `<s>x</s>&amp;`） | 編集を開く（`ShipName` の値）→ `#CustomerID` で K を選び直す（`#customerPhone`・`#customerAddress`）→ `#ShipCity` に `<em>y</em>` を入れて `#Freight` に `-1`、`#btnMain1`（検証エラーの描き直し） | `#ShipName` の値 = `<s>x</s>&amp;`（そのままの文字）。`#customerPhone` のテキスト = `<b>1</b>`。`#customerAddress` のテキストが `<i>A&amp;B</i>`・`C<u>1</u>` を含む。描き直しの後の `#ShipCity` の値 = `<em>y</em>`。**値を出す要素の中にタグの要素が 0 件**（`#customerPhone b`・`#customerAddress i`・`#customerAddress u`・`#ShipCity` の親の要素の中の `em` が 0 件・`#ShipCityError em` が 0 件。`#ShipName`・`#ShipCity` の値はそのまま比べる） |
+| C-72 | 編集_DBの文字列と入力の文字列はエンコードして出す | **仕様の ID は無い**（対象の仕様「画面の出力」〔OrdTfEditCase13。このリポジトリの文書〕と QUALITY.md 4 節〔Web のセキュリティ〕。決定 2） | 顧客 K（電話 `<b>1</b>`・住所 `<i>A&amp;B</i>`・市 `C<u>1</u>`）。受注（K・E・S。`ShipName` に `<s>x</s>&amp;`） | 編集を開く（`ShipName` の値）→ `#CustomerID` で K を選び直す（`#customerPhone`・`#customerAddress`）→ `#ShipCity` に `<em>y</em>` を入れて `#Freight` に `-1`、`#btnMain1`（検証エラーの描き直し） | `#ShipName` の値 = `<s>x</s>&amp;`（そのままの文字）。`#customerPhone` のテキスト = `<b>1</b>`。`#customerAddress` のテキストが `<i>A&amp;B</i>`・`C<u>1</u>` を含む。描き直しの後の `#ShipCity` の値 = `<em>y</em>`。**値を出す要素の中にタグの要素が 0 件**（`#customerPhone b`・`#customerAddress i`・`#customerAddress u`・`#ShipCity` の親の要素の中の `em` が 0 件・`#ShipCityError em` が 0 件。`#ShipName`・`#ShipCity` の値はそのまま比べる） |
 
 ### 4.11 レビューで足したケース（1 往復目）
 
 | # | ケース | 根拠 | 前提 | 操作 | 期待 | 写し元との違い |
 | --- | --- | --- | --- | --- | --- | --- |
 | C-73 | 詳細の編集_消された受注は一覧へ（`OrdTfDetailScreenTests`） | EV-ORD-202（PRE-EXIST）, EV-ORD-301 手順 3-1, 画面遷移 F-4, DEC-ORD-28, ERR-NOTFOUND | K の受注 25 件（担当者 E） | `/OrdTf` で K を検索 → 次へ → 行から詳細 → テストが `DeleteOrder` → `#btnEdit` | 一覧が表示される（`#orderList` が見え `#orderId` は無い）。`#messageArea` が「対象のデータは存在しません。」のエラー 1 行。保持した一覧状態：`#CustomerID` = K・`#pageInfo` =「2 / 2 ページ」・`#totalCount` =「全 24 件」 | 足すケース（ケース 2 に無い。`#btnEdit` の経路は C-29 〔編集の URL を直接開く〕と別のコードを通る） |
-| C-74 | 保存_編集中に出荷確定された後の保存はERR_CONFLICTで止まる | ORD-T4, EV-ORD-308 手順 4-2, ERR-CONFLICT, DEC-ORD-34 | 編集用の受注（未出荷） | 編集を開く → `#ShipCity` に `Osaka` → テストが `ShipOrder` → `#btnMain1` | DB の状態だけ（メッセージ領域と、どの画面に留まるかは D-3 で決まるので、C-74b に移した）：`ShipCity` = `Chuo`・`ShippedDate` が `ShipOrder` の値・`RowVersion` が `ShipOrder` の後の値のまま（書き換わっていない）。保存の後の画面・メッセージは確かめない。**待ち方：`#btnMain1` は、保存の POST の応答を待って押す**（`page.RunAndWaitForResponseAsync` で、method が POST で URL が `/OrdTf/` の応答〔302 でよい〕を待つ。または `page.RunAndWaitForNavigationAsync`〔押した後の `WaitForURLAsync` でもよい〕で、移り終わるのを待つ。**`WaitForLoadStateAsync` は使わない**：押した直後はまだ前のページが読み込み済みの状態で、移る前にすぐ戻る）。**応答の後に `GetOrder` で DB を読む**（応答の前に読むと保存の処理より前で、必ず `Chuo` になり通ってしまう） | 足すケース（B層 `UOC_OrdTfSave` は RowVersion の一致だけを見る）。**今すぐ作る** |
-| C-74b | 保存_出荷確定の後の再表示の後に保存しても出荷済の受注を書き換えない（**D-3 で決まるまで作らない**） | ORD-T4, DEC-ORD-34, EV-ORD-301 手順 3-2 | C-74 の後 | C-74 の保存の後の画面とメッセージ（D-3 の答えで 1 つに絞る。下の「D-3 の答えごとの期待」）。続けて、再表示の後に編集画面が残っていれば、`#ShipCity` に `Osaka` を入れ直して `#btnMain1`。残っていなければ（詳細へ戻っていれば）何もしない | 編集画面が残っていた場合：押した後も DB の `ShipCity` = `Chuo`・`RowVersion` が変わらない。編集画面が残っていない場合：受注詳細が表示されている（`#detailList` が見える）。**この「DB が書き換わらない」の部分は D-3 のどの答えでも同じ。保存の後のメッセージは D-3 の答えごとに下のとおり** | 足すケース（D-3 の答えで、再表示の後の期待を 1 つに絞る） |
+| C-74 | 保存_編集中に出荷確定された後の保存は受注を書き換えない | ORD-T4, EV-ORD-308 手順 4-2, ERR-CONFLICT, DEC-ORD-34 | 編集用の受注（未出荷） | 編集を開く → `#ShipCity` に `Osaka` → テストが `ShipOrder` → `#btnMain1` | DB の状態だけ（メッセージ領域と、どの画面に留まるかは D-3 で決まるので、C-74b に移した）：`ShipCity` = `Chuo`・`ShippedDate` が `ShipOrder` の値・`RowVersion` が `ShipOrder` の後の値のまま（書き換わっていない）。保存の後の画面・メッセージは確かめない。**待ち方：`#btnMain1` は、保存の POST の応答を待って押す**（`page.RunAndWaitForResponseAsync` で、method が POST で URL が `/OrdTf/` の応答〔302 でよい〕を待つ。または `page.RunAndWaitForNavigationAsync`〔押した後の `WaitForURLAsync` でもよい〕で、移り終わるのを待つ。**`WaitForLoadStateAsync` は使わない**：押した直後はまだ前のページが読み込み済みの状態で、移る前にすぐ戻る）。**応答の後に `GetOrder` で DB を読む**（応答の前に読むと保存の処理より前で、必ず `Chuo` になり通ってしまう） | 足すケース（B層 `UOC_OrdTfSave` は RowVersion の一致だけを見る）。**今すぐ作る** |
+| C-74b | 保存_出荷確定の後の保存は受注詳細へ戻りERR_CONFLICTと出荷済のエラーを出す | DEC-ORD-87, ORD-T4, ERR-CONFLICT, EV-ORD-301 手順 3-2, EV-ORD-308 手順 4-2, 規約：同時に当たるメッセージ | 編集用の受注（未出荷。明細 1 行） | C-74 と同じ操作（編集を開く → `#ShipCity` に `Osaka` → `ShipOrder` → `#btnMain1`。POST の応答を待つ） | 受注詳細（`#orderId` = 受注 ID・`#detailList` が見える。編集の `#CustomerID` が無い）。`#messageArea` がエラーの 2 行：「他の利用者によって更新されています。最新の内容を読み込み直してください。」と「出荷済の受注は編集できません。」（順は問わない。`ExpectRowsAsync`）。DB：C-74 と同じ（`ShipCity` = `Chuo`・`RowVersion` が `ShipOrder` の後の値のまま） | 足すケース（DEC-ORD-87 で決まった。ケース 2 には無い） |
 | C-75 | 保存_受注日の5桁の年は形式の違反として扱い保存しない | 規約：画面共通, VAL-DATE, DEC-ORD-29, DEC-CMN-05 | Ctx | 登録の入力を済ませ、`#OrderDate` に 5 桁の年（ケース 2 の一覧 `検索_5桁の年の日付は形式の違反として扱う` と同じ入れ方。キー入力で年の欄に `12345`・月日 `01`・`02`。`value` が `yyyy-MM-dd` に合わないことを前提にする）→ `#btnMain1` →（`SubmitGuard.ExpectNoProgressDialogAsync`） | 登録に留まる。`#OrderDateError` が空でなく `text-danger`。K の受注が 0 件。3000 ms の後に `#AjaxProgressDialog`・`.dialog-mask` が 0 件。**Playwright で作れない場合は作らず、5 章 5-8 に理由を書く**（段 2 で確かめる） | 足すケース（5 桁は入力途中でなく `badInput` の検査で止まらない。利用者に何も出ずに保存できなくなる経路を塞ぐ） |
-
-**D-3 の答えごとの C-74b の保存の後の期待**：1 = 編集画面（`#orderId` = 受注 ID・`#CustomerID` が見える）・`#messageArea` が ERR-CONFLICT のエラー 1 行。2a = 受注詳細（`#detailList`）・「出荷済の受注は編集できません。」のエラー 1 行。2b = 受注詳細・上の 2 つのエラーの 2 行（順は問わない）。3 = 画面・メッセージは期待にしない。
+| C-76 | 保存_編集で足した行の商品が廃番になっても再描画でその行の選択を残す | DEC-ORD-89, ERR-VALIDATION, OD-T3, EV-ORD-308 手順 1・4-3 | 編集用の受注（明細 A 1 行）。商品 P（廃番でない。在庫 100） | 編集を開く → `#btnAddLine` → 2 行目の `.line-product` で P を選ぶ（数量 1）→ テストが `SetDiscontinued(P)` → `#btnMain1` | 編集に留まる（`#orderId` = 受注 ID）。`#messageArea` が「廃番商品は指定できません。」のエラー 1 行（`ExpectRowsAsync`）。**行は位置でなく選択で探す**（描き直しの後の並びは仕様に無い）：`#lineList tbody tr` が 2 行。選択された `option` の value が P の ID の行が 1 行あり、その行の選択肢に P がある。選択が A の行の選択肢に P が無い（その行の選択肢だけに足す）。DB：明細は A の 1 行・受注の `RowVersion` = 1 | 足すケース（DEC-ORD-89 は編集で足した行・商品を替えた行にも当たる） |
+| C-77 | 編集_明細が0件の受注は空行を1行出す | DEC-ORD-90, DEC-CMN-02, ORD-T5, DEC-ORD-43, EV-ORD-301 手順 3-4, SC-ORD-03-I16 | 編集用の受注（送料 `5.00`。明細を入れない） | 編集を開く → そのまま `#btnMain1` | 開いた後：`#lineList tbody tr` が 1 行（`.line-product` が空・`.line-discount` = 0・`.line-quantity` = 1・`.line-remove` が非活性）。`#subtotal` = `0.00`・`#total` = `5.00`。`#btnMain1` が活性。保存の後：編集に留まる（`#orderId` = 受注 ID）。`.line-product-error` が空でなく `text-danger`（空の行は必須の検証で止まる。DEC-ORD-43）。DB：受注の `RowVersion` = 1・明細 0 行 | 足すケース（B層は変えないので、B層のテストは足さない） |
+| C-78 | 保存_編集で商品を替えた行の商品が廃番になっても再描画でその行の選択を残す | DEC-ORD-89, ERR-VALIDATION, OD-T3, EV-ORD-308 手順 1・4-3, DEC-ORD-49 | 編集用の受注（明細 A・B の 2 行。A・B は廃番でない商品。在庫 100。**商品名は A =「EditTf A」・B =「EditTf B」**で、開いたときの 1 行目が A になる〔EV-ORD-301 手順 3-4：商品名の昇順〕）。商品 P（廃番でない。在庫 100） | 編集を開く → 1 行目（A の行）の `.line-product` を P に替える（数量はそのまま）→ テストが `SetDiscontinued(P)` → `#btnMain1` | 編集に留まる（`#orderId` = 受注 ID）。`#messageArea` が「廃番商品は指定できません。」のエラー 1 行（`ExpectRowsAsync`）。**行は位置でなく選択で探す**（描き直しの後の並びは仕様に無い）：`#lineList tbody tr` が 2 行。選択された `option` の value が P の ID の行が 1 行あり、その行の選択肢に P がある。もう一方の行は選択が B で、その行の選択肢に P が無い（その行の選択肢だけに足す。P の選択が失われる作りは、P を選んだ行が 0 行になり落ちる）。DB：明細は A・B のまま・受注の `RowVersion` = 1 | 足すケース（DEC-ORD-89 の「商品を替えた行」。読み込み時の商品 ID〔A〕を持ったまま送られる経路で、C-76 の足した行とは別） |
 
 ## 5. 作らないケースと理由
 
@@ -282,59 +287,16 @@
 | 5-7 | `ERR-DB`・`PRE-DB`・システム エラー | DEC-CMN-07 で定めない（基盤のエラー画面。期待にしない） |
 | 5-8 | C-75 が Playwright で作れない場合 | 段 2 で確かめ、作れなければここに理由を書く（今は「作る」） |
 
-## 6. 仕様の決定（人・代行に上げる）
+## 6. 仕様の決定（答え済み。決めた者：代行（a8772828-a0e0-485e-986e-b14dbaee1177・claude-opus-5-5）。依頼 047。判断はすべて推奨どおり。記録：[決定のレポート](./test3-testfirst-OrdTfEditCase13-decisions.md)の決定 1〜6）
 
-根拠の ID を付けられない・仕様が 2 通りに読めるもの。**決まるまで、該当のケースは「決定待ち」として作らない（段 2 に進まない）**。
-
-### D-1 ケース 1 の受注登録・編集の日付の入力欄の型
-
-- 背景：規約（cmn-framework.md「画面共通」）は、Web 画面の日付の入力項目は `<input type="date">` と定める。一方、ケース 1 の受注一覧は 5 回目の作者判断でテキスト（`yyyy/MM/dd`）のままにした（一覧だけ）。DEC-ORD-29 は「入力の形式は `yyyy/MM/dd`」と決めているが、画面の入力部品の型までは決めていない。
-- 選択肢：1. 登録・編集は `type="date"`（規約。入力途中の値を画面の script で止める）。 2. 一覧にそろえてテキスト（`yyyy/MM/dd`）にする（C-44〜C-48 は、形式の違反をサーバが返す確かめに置き換える）。 3. 登録・編集は `type="date"`、一覧も `type="date"` に直す（このケース 1 の対象の仕様の範囲外＝一覧の変更）。
-- 推奨：1。理由：規約が定める。ケース 2 は同じ形にしてある。5 回目の判断は一覧だけに向いたもの。
-- 影響：C-1（`#OrderDate` の既定値の形）・C-24・C-31・C-33・C-44〜C-48。
-
-### D-2 出力のエンコードを確かめる E2E（C-72）の根拠
-
-- 背景：対象の仕様「画面の出力」は「DB・利用者の入力から来る文字列は、エンコードして出す」と定めるが、NorthwindDbSampleSpec に対応する ID（`EV-*`・`DEC-*` など）が無い。ケース 2 には対応するケースが無い。このリポジトリの方針は「根拠を付けられないケースは人に上げる」。
-- 選択肢：1. C-72 を作る（根拠は対象の仕様〔このリポジトリの文書〕と QUALITY.md 4 節の「設計」の根拠）。 2. E2E は作らず、段 3・4 のレビューの観点（出力のエンコード）だけにする。
-- 推奨：1。理由：データから描く場所（顧客の電話・住所・出荷先・再描画した入力）が複数あり、ビューで `@Html.Raw` を使うと誤る形なので、画面で確かめられる。対象の仕様がこの回で求めている。
-- 影響：C-72 の有無。
-
-### D-3 編集中に他の利用者が出荷を確定した後の保存（C-74b）
-
-- 背景：出荷の確定は `RowVersion` を +1 するので、1 回目の保存は `ERR-CONFLICT` になり、DEC-ORD-34 で「最新を再表示」する。B層の `UOC_OrdTfSave` は `ShippedDate` を見ず、`RowVersion` の一致だけを見る。再表示が編集画面のまま新しい `RowVersion` を持つ作りだと、2 回目の保存で出荷済の受注を書き換えられ、ORD-T4（出荷済は編集できない）に反する。
-- 選択肢：
-  1. 編集画面に最新を出す（次の保存は ORD-T4 で止める）。出すメッセージは ERR-CONFLICT のエラー 1 行「他の利用者によって更新されています。最新の内容を読み込み直してください。」。
-  2a. EV-ORD-301 手順 3-2 と同じく、受注詳細へ戻し、「出荷済の受注は編集できません。」のエラー 1 行だけを出す（ERR-CONFLICT の文言は出さない）。
-  2b. 受注詳細へ戻し、ERR-CONFLICT のエラーと「出荷済の受注は編集できません。」のエラーの 2 行を出す（規約「同時に当たるメッセージ」。順は問わない）。
-  3. 定めない（ただし出荷済の受注を書き換えないことだけを期待にする。画面・メッセージは期待にしない）。
-- 選択肢ごとの結果：1 は編集画面が残り、2 回目の保存がエラーで止まる（C-74b：ERR-CONFLICT の 1 行、編集画面）。2a は詳細へ戻り、利用者は出荷済と分かるが、競合の文言は出ない（C-74b：詳細・出荷済のエラー 1 行）。2b は詳細へ戻り、両方の理由が出る（C-74b：詳細・エラー 2 行）。3 は 1〜2b のどの実装も許し、期待は「DB が書き換わらない」だけになる。
-- 推奨：2b（EV-ORD-301 手順 3-2 の読み込みと同じ判定を再表示にも当てるので一貫し、ORD-T4 を画面の遷移で守る。競合の事実も利用者に伝える。規約「同時に当たるメッセージ」は当たるメッセージをすべて出すと定める）。
-- 影響：C-74b（決定待ち。保存の後の画面・メッセージの期待）。C-74 は DB の状態だけにしたので、D-3 の答えで変わらない。
-
-### D-4 単価・割引率の表示名に「＊」を付けるか
-
-- 背景：共通仕様 4 節は「必須項目は表示名の末尾に＊を付す」とし、画面定義書は「顧客＊・担当者＊・受注日＊・商品＊・数量＊」と書く。一方、単価・割引率は必須（○）なのに表示名に＊が無い。仕様の中で食い違う。
-- 選択肢：1. 付ける（共通仕様 4 節）／2. 付けない（画面定義書の表示名のとおり）／3. 定めない。
-- 選択肢ごとの結果：1 は単価・割引率の列見出しに＊が付く。2 は画面定義書の表示名のまま。3 はテストが期待にしない。
-- 推奨：1（共通仕様が必須項目すべてを対象にする。画面定義書の表示名は 2 つの列の書き漏れと読める）。
-- 影響：C-1 の列見出しの確かめ（単価・割引率は決定まで期待にしない）。
-
-### D-5 保存の検証エラーで再描画するとき、廃番になった商品の選択（C-70）
-
-- 背景：`ERR-VALIDATION`（HLD/Common.md 7 節）は「入力値を保持したまま画面に留まる」と決めている。一方、選択肢の構築（EventSpec の共通の処理・OD-T3）は廃番の商品を選択肢に入れない。登録モードの行と、編集モードで新しく足した行・商品を替えた行（読み込み時から存在する行ではないので、EV-ORD-308 の検証内容「編集モードで読み込み時から存在する行は対象外」に当たらない）で、保存の直前に廃番になった商品の選択を、再描画の後も残すかは仕様が決めていない。ケース 2 も期待にしていない。
-- 選択肢：1. その行の選択を残す（その行の選択肢だけに廃番の商品を足す）／2. その行の商品の選択を空にする／3. 定めない（期待にしない）。
-- 選択肢ごとの結果：1 は入力値の保持と一致するが、廃番商品が選択肢に現れる（編集の廃番の既存明細と同じ形）。2 は選択肢の規則と一致するが、入力が失われる。3 はテストが期待にしない。
-- 推奨：1（`ERR-VALIDATION` の「入力値を保持」を優先する。編集で既存の廃番の明細を選択状態で残す扱い〔C-25〕と揃う）。
-- 影響：C-70 の「廃番にした商品の選択」の部分（決まるまで期待にしない。今の表のまま）。
-
-### D-6 明細が 0 件の受注を編集で開いたときの明細入力表（DEC-CMN-02）
-
-- 背景：明細が 0 件の受注（ORD-T5 に反するデータ。DEC-CMN-02 の理由のとおり起こりうる）を編集で開いたとき、明細入力表をどうするかを仕様が決めていない。EV-ORD-301 手順 3-4 は明細を読み込んで設定するだけ、SC-ORD-03-I16 は 1 行以上必須で、どちらにも読める。B層には編集の読み込みでの DEC-CMN-02 のテストが無い。
-- 選択肢：1. 0 行のまま（行追加で足す）／2. 空行を 1 行出す（登録の初期と同じ。割引 0・数量 1）／3. 定めない。小計は選択肢 1・2 とも `0.00`、合計は送料だけ（DEC-CMN-02）。
-- 選択肢ごとの結果：1 は保存すると `ORD-T5` で止まる。行追加が先に要る。2 は利用者がすぐ入力できるが、商品が空の行が 1 行に数えられる（DEC-ORD-43）。3 はテストが期待にしない。
-- 推奨：2（SC-ORD-03-I16 の「1 行以上必須」に合わせ、登録の初期表示とそろえる）。
-- 影響：編集の読み込みで明細が 0 件のケース（決まるまで作らない。B層のテストも足すかは決定後）。
+| 決定 | 問い | 答え | 記録先 | 影響したケース |
+| --- | --- | --- | --- | --- |
+| D-1（決定 1） | ケース 1 の登録・編集の日付の入力欄の型 | 1：`type="date"`（規約「画面共通」の適用。根拠はレポートの決定 1 と規約） | 規約の適用（決定のレポート） | C-1・C-24・C-31・C-33・C-44〜C-48・C-75（保留を外した） |
+| D-2（決定 2） | 出力のエンコードを確かめる E2E（C-72）の根拠 | 1：C-72 を作る。根拠は対象の仕様「画面の出力」と QUALITY.md 4 節。**仕様の ID が無いことを根拠の欄にそのまま書く** | 規約の適用（決定のレポート） | C-72（根拠の欄に書いた） |
+| D-3（決定 3） | 編集中に他の利用者が出荷を確定した後の保存 | 2b：受注詳細〔照会〕へ戻し、共通メッセージ領域に ERR-CONFLICT のエラーと「出荷済の受注は編集できません。」のエラーの 2 行（順は問わない） | **DEC-ORD-87** | C-74b（期待を 1 つにした）。C-74 は DB の状態だけで変わらない |
+| D-4（決定 4） | 単価・割引率の列見出しに「＊」を付けるか | 1：付ける | **DEC-ORD-88** | C-1 |
+| D-5（決定 5） | 保存の検証エラーで描き直すとき、廃番になった商品の選択 | 1：その行の選択を残し、その行の選択肢だけに廃番の商品を足す（保存はそのまま廃番の検証で止まる）。登録の行・編集で足した行・商品を替えた行に当たる | **DEC-ORD-89** | C-70（期待を決めた）・C-76（編集で足した行）・C-78（編集で商品を替えた行） |
+| D-6（決定 6） | 明細が 0 件の受注を編集で開いたときの明細入力表 | 2：空行を 1 行（登録の初期表示と同じ）。小計 0.00・合計は送料だけ。B層を変えないなら B層のテストは足さない | **DEC-ORD-90** | C-77（足した） |
 
 ## 7. 実装の決定（作り方だけが変わる。テストは見えるふるまいだけを見る）
 
@@ -350,6 +312,19 @@
 ## 8. 段 2 の確かめ方（予定）
 
 - 流す前と後に `scripts/db-counts.ps1`（始めの値：受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21）。違えば止まって報告。
-- E2E は `OrdTfEditScreenTests`（C-1〜C-75。決定待ち〔C-72 は D-2、C-74b は D-3、C-1 の単価・割引率の＊は D-4、C-70 の廃番の商品の選択は D-5、編集で明細 0 件は D-6〔ケースを作らない〕〕を除く）と、足した `OrdTfDetailScreenTests` の 4 ケース（C-26〜C-28・C-73）を流す。Red は `Expect` の失敗（要素が無い）。実装前に、既存の `OrdTfDetailScreenTests`・`OrdTfScreenTests` が合格のままであること（期待値の変更が無いこと）も確かめる。
+- E2E は `OrdTfEditScreenTests`（C-1〜C-78。C-26〜C-28・C-73 は `OrdTfDetailScreenTests`。決定待ちのケースは無い）を流す。Red は `Expect` の失敗（要素が無い）。実装前に、既存の `OrdTfDetailScreenTests`・`OrdTfScreenTests` が合格のままであること（期待値の変更が無いこと）も確かめる。
 - 最初から通るケースがあれば、実装の該当箇所を一時的に壊して落ちることを確かめる（戻したファイルは更新時刻を今にしてから流す）。
 - 全件の流しでは、時間・結果・揺れの有無・ほかのテストのプロセス（`iisexpress`・`testhost`・`vstest`・`dotnet`）との重なりを 0 件でも報告する。
+
+## 9. 仕様の更新への追随（NorthwindDbSampleSpec@de77dfc → @80dbe49。TESTING.md 4 節）
+
+- **差分**：de77dfc から 80dbe49 へ、`LLD/Decisions/Orders.md` に DEC-ORD-87〜90 を足しただけ（本文の変更は無い。決定記録の本文は読んで合わせた）。規約（cmn-framework.md）の変更は無い（D-1・D-2 は規約の適用の決定）。
+- **足したケース**：C-76（編集で足した行の廃番。DEC-ORD-89）・C-78（編集で商品を替えた行の廃番。DEC-ORD-89）・C-77（明細 0 件の編集。DEC-ORD-90）。
+- **変えたケース**：
+  - C-1：単価・割引率の列見出しの「＊」を期待に足した（DEC-ORD-88）。
+  - C-70：廃番にした商品の選択が残ることを期待に決めた（DEC-ORD-89）。
+  - C-74b：D-3 の答えごとの段落を消し、期待を 1 つにした（受注詳細・エラー 2 行。DEC-ORD-87）。C-74 は題名を「…書き換えない」にしただけ（期待は DB の状態のまま）。
+  - C-72：根拠の欄に「仕様の ID は無い」を書いた。
+  - 保留の書き方を外したもの：C-1・C-24・C-31・C-33・C-44〜C-48・C-75（D-1）。
+- **期待値の変更**：無い。承認済みのケースの期待を変えた・消したものは無い（C-70・C-74b は、決定待ちで期待にしていなかった部分を足した。C-1 は足した。C-74 の題名は期待でなく名前の変更で、まだテストが無い）。
+- **段 2 の見込み（HEAD の実装で確かめる。見込みで書かない）**：ケース 1 には `Edit` のアクション・ビューが無く、`/OrdTf/Edit` は 404 なので、C-1〜C-78 はどれも要素が無く `Expect` で落ちる見込み（最初から通るケースは無い見込み）。C-26〜C-28・C-73 は `#btnEdit` に動きが無く落ちる見込み。**C-74・C-77 の保存の後の確かめは、編集画面が開けないので、開いた後の最初の `Expect` で落ちる**（POST の応答を待つ操作の手前で落とす）。段 2 で実際に流して、落ち方（`But was:` など）を書く。最初から通るものがあれば、実装の該当箇所を 1 か所ずつ壊して確かめる。
