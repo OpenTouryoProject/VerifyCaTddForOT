@@ -235,6 +235,162 @@ namespace MVC_Sample.E2ETests
             return ids;
         }
 
+        // ---------------------------------------------------------------- 受注詳細（登録・編集）の確かめ
+
+        /// <summary>Orders の 1 行（DB を直接読んだ値）</summary>
+        public sealed class OrderRow
+        {
+            public string CustomerID;
+            public int? EmployeeID;
+            public DateTime? OrderDate;
+            public DateTime? RequiredDate;
+            public DateTime? ShippedDate;
+            public int? ShipVia;
+            public decimal? Freight;
+            public string ShipName;
+            public string ShipAddress;
+            public string ShipCity;
+            public string ShipRegion;
+            public string ShipPostalCode;
+            public string ShipCountry;
+            public int RowVersion;
+        }
+
+        /// <summary>Order Details の 1 行（DB を直接読んだ値）</summary>
+        public sealed class DetailRow
+        {
+            public int ProductID;
+            public decimal UnitPrice;
+            public int Quantity;
+            public decimal Discount;
+            public int RowVersion;
+        }
+
+        private static T Nz<T>(object v) { return v == null || v is DBNull ? default(T) : (T)v; }
+
+        /// <summary>受注 1 行を読む（無ければ null）</summary>
+        public static OrderRow GetOrder(int orderId)
+        {
+            using (SqlConnection cn = new SqlConnection(ConnectionString))
+            using (SqlCommand cmd = new SqlCommand(
+                "SELECT CustomerID, EmployeeID, OrderDate, RequiredDate, ShippedDate, ShipVia, Freight, ShipName, ShipAddress, " +
+                "ShipCity, ShipRegion, ShipPostalCode, ShipCountry, RowVersion FROM Orders WHERE OrderID = @o", cn))
+            {
+                cmd.Parameters.Add(P("@o", SqlDbType.Int, orderId));
+                cn.Open();
+                using (SqlDataReader r = cmd.ExecuteReader())
+                {
+                    if (!r.Read()) return null;
+                    OrderRow o = new OrderRow();
+                    o.CustomerID = r.IsDBNull(0) ? null : r.GetString(0).Trim();
+                    o.EmployeeID = r.IsDBNull(1) ? (int?)null : r.GetInt32(1);
+                    o.OrderDate = r.IsDBNull(2) ? (DateTime?)null : r.GetDateTime(2);
+                    o.RequiredDate = r.IsDBNull(3) ? (DateTime?)null : r.GetDateTime(3);
+                    o.ShippedDate = r.IsDBNull(4) ? (DateTime?)null : r.GetDateTime(4);
+                    o.ShipVia = r.IsDBNull(5) ? (int?)null : r.GetInt32(5);
+                    o.Freight = r.IsDBNull(6) ? (decimal?)null : r.GetDecimal(6);
+                    o.ShipName = r.IsDBNull(7) ? null : r.GetString(7);
+                    o.ShipAddress = r.IsDBNull(8) ? null : r.GetString(8);
+                    o.ShipCity = r.IsDBNull(9) ? null : r.GetString(9);
+                    o.ShipRegion = r.IsDBNull(10) ? null : r.GetString(10);
+                    o.ShipPostalCode = r.IsDBNull(11) ? null : r.GetString(11);
+                    o.ShipCountry = r.IsDBNull(12) ? null : r.GetString(12);
+                    o.RowVersion = r.GetInt32(13);
+                    return o;
+                }
+            }
+        }
+
+        /// <summary>明細を ProductID の昇順で読む</summary>
+        public static List<DetailRow> GetDetails(int orderId)
+        {
+            List<DetailRow> list = new List<DetailRow>();
+            using (SqlConnection cn = new SqlConnection(ConnectionString))
+            using (SqlCommand cmd = new SqlCommand(
+                "SELECT ProductID, UnitPrice, Quantity, Discount, RowVersion FROM [Order Details] WHERE OrderID = @o ORDER BY ProductID", cn))
+            {
+                cmd.Parameters.Add(P("@o", SqlDbType.Int, orderId));
+                cn.Open();
+                using (SqlDataReader r = cmd.ExecuteReader())
+                {
+                    while (r.Read())
+                    {
+                        DetailRow d = new DetailRow();
+                        d.ProductID = r.GetInt32(0);
+                        d.UnitPrice = r.GetDecimal(1);
+                        d.Quantity = r.GetInt16(2);
+                        d.Discount = Convert.ToDecimal(r.GetFloat(3));
+                        d.RowVersion = r.GetInt32(4);
+                        list.Add(d);
+                    }
+                }
+            }
+            return list;
+        }
+
+        /// <summary>他の利用者が明細だけを更新したことを模す（Orders.RowVersion は変えない）</summary>
+        public static void BumpDetail(int orderId, int productId)
+        {
+            ExecScalar("UPDATE [Order Details] SET RowVersion = RowVersion + 1 WHERE OrderID = @o AND ProductID = @p",
+                P("@o", SqlDbType.Int, orderId), P("@p", SqlDbType.Int, productId));
+        }
+
+        /// <summary>他の利用者の出荷確定を模す（出荷日を設定し、行バージョンを +1）</summary>
+        public static void ShipOrder(int orderId)
+        {
+            ExecScalar("UPDATE Orders SET ShippedDate = @d, RowVersion = RowVersion + 1 WHERE OrderID = @o",
+                P("@d", SqlDbType.DateTime, DateTime.Today), P("@o", SqlDbType.Int, orderId));
+        }
+
+        /// <summary>他の利用者が商品を廃番にしたことを模す（テストが作った商品だけ。docs/spec/test3-testfirst-OrdTfMessages-mvc-core-tests.md の 1.3）</summary>
+        public static void SetDiscontinued(int productId)
+        {
+            ExecScalar("UPDATE Products SET Discontinued = 1 WHERE ProductID = @p", P("@p", SqlDbType.Int, productId));
+        }
+
+        /// <summary>商品の在庫を DB から読む（NULL は null）</summary>
+        public static int? GetUnitsInStock(int productId)
+        {
+            object v = ExecScalar("SELECT UnitsInStock FROM Products WHERE ProductID = @p", P("@p", SqlDbType.Int, productId));
+            return (v == null || v is DBNull) ? (int?)null : Convert.ToInt32(v);
+        }
+
+        /// <summary>他の利用者が在庫を変えたことを模す（UnitsInStock だけを更新する。RowVersion は変えない）</summary>
+        public static void SetUnitsInStock(int productId, int? value)
+        {
+            ExecScalar("UPDATE Products SET UnitsInStock = @s WHERE ProductID = @p",
+                P("@s", SqlDbType.SmallInt, value), P("@p", SqlDbType.Int, productId));
+        }
+
+        /// <summary>商品の行バージョンを読む</summary>
+        public static int GetProductRowVersion(int productId)
+        {
+            return Convert.ToInt32(ExecScalar("SELECT RowVersion FROM Products WHERE ProductID = @p", P("@p", SqlDbType.Int, productId)));
+        }
+
+        /// <summary>顧客で受注を数える</summary>
+        public static int CountOrdersOfCustomer(string customerId)
+        {
+            return Convert.ToInt32(ExecScalar("SELECT COUNT(*) FROM Orders WHERE CustomerID = @c", P("@c", SqlDbType.NChar, customerId)));
+        }
+
+        /// <summary>出荷先名称が一致する受注を数える（他のテストと並行しても干渉しない目印として使う）</summary>
+        public static int CountOrdersOfShipName(string shipName)
+        {
+            return Convert.ToInt32(ExecScalar("SELECT COUNT(*) FROM Orders WHERE ShipName = @s", P("@s", SqlDbType.NVarChar, shipName)));
+        }
+
+        /// <summary>他の利用者の顧客の削除を模す（受注は消さない。後始末は、無い行の削除でも落ちない）</summary>
+        public static void DeleteCustomer(string customerId)
+        {
+            ExecScalar("DELETE FROM Customers WHERE CustomerID = @c", P("@c", SqlDbType.NChar, customerId));
+        }
+        /// <summary>画面の保存で採番された受注 ID を、後片付けの対象に記録する（顧客が K でない誤保存も消すため）</summary>
+        public void Track(int orderId)
+        {
+            if (orderId > 0 && !orders.Contains(orderId)) orders.Add(orderId);
+        }
+
         /// <summary>入れた受注を消す（画面の操作の途中で、DB の受注を減らすために使う）</summary>
         public void DeleteOrders(IEnumerable<int> ids)
         {

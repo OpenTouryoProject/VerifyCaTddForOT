@@ -34,15 +34,16 @@ namespace MVC_Sample.E2ETests
     {
         public MsgKind Kind;
         public string Text;
+        public Regex Pattern;
 
         public bool Matches(string actual)
         {
-            return actual == Text;
+            return Pattern != null ? Pattern.IsMatch(actual) : actual == Text;
         }
 
         public override string ToString()
         {
-            return Kind + ":" + Text;
+            return Kind + ":" + (Pattern != null ? "/" + Pattern + "/" : Text);
         }
     }
 
@@ -53,6 +54,7 @@ namespace MVC_Sample.E2ETests
     internal static class MessageRows
     {
         public static MsgRow ErrorRow(string text) { return new MsgRow { Kind = MsgKind.Error, Text = text }; }
+        public static MsgRow ErrorRow(Regex pattern) { return new MsgRow { Kind = MsgKind.Error, Pattern = pattern }; }
         public static MsgRow WarningRow(string text) { return new MsgRow { Kind = MsgKind.Warning, Text = text }; }
         public static MsgRow InfoRow(string text) { return new MsgRow { Kind = MsgKind.Info, Text = text }; }
 
