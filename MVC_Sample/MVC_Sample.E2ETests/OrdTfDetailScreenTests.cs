@@ -64,6 +64,8 @@ namespace MVC_Sample.E2ETests
             context = await AppHost.Browser.NewContextAsync(new BrowserNewContextOptions { BaseURL = AppHost.BaseUrl });
             page = await context.NewPageAsync();
             page.SetDefaultTimeout(5000);
+            // 初回のビューのコンパイル（再ビルドの直後）で、ナビゲーションは 5 秒を超えるので、長く待つ
+            page.SetDefaultNavigationTimeout(60000);
             page.Dialog += async (_, d) =>
             {
                 dialogs.Add(d.Message);
@@ -304,6 +306,9 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#btnBack")).ToBeVisibleAsync();
             await ExpectBeforeAsync("#btnEdit", "#detailList");
             await ExpectBeforeAsync("#detailList", "#btnBack");
+            // メインボタンは、コンテンツのフッタ部（#footer-buttons）の中にあり、見える（規約：画面共通。#contents はフッタを含むので、上の確かめでは本文でも通る）
+            for (int i = 1; i <= 5; i++)
+                await Expect(Loc("#footer-buttons #btnMain" + i)).ToBeVisibleAsync();
         }
 
         [Test, Basis("EV-ORD-201"), Basis("SC-ORD-02-I17"), Basis("共通仕様 4 節（空値の表示）")]

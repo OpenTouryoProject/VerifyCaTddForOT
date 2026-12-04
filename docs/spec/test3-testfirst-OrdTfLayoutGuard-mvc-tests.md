@@ -118,3 +118,27 @@
 1. **既存のケースに足す形にした**（ケースを足す形にしない）。理由：同じ画面を開く手間が増えず、ケースの数・Basis の組を変えない（15 回目の実装の決定 1 と同じ）。壊す確かめで、足した確かめが**実際に落ちる**ことを 5 章の表で確かめる。
 2. **確かめは `#footer-buttons #btnMainN` の 5 つの `ToBeVisibleAsync`**（補助メソッドにしない）。理由：2 か所（詳細・一覧）で 3 行ずつの `for`。既存の `#contents #btnMain` の `for` と同じ形で読める。
 3. **段 4 の実装の変更は無い見込み**（5 章の「最初から通る」）。通らないときは、作りの誤りとして決定のレポートに書いて止まる（対象の仕様「範囲外」）。
+
+## 9. 段 2 の実測（実装役。モデル claude-sonnet-5-5）
+
+- 変えたファイル：`MVC_Sample\MVC_Sample.E2ETests\OrdTfDetailScreenTests.cs`（`[SetUp]` に `SetDefaultNavigationTimeout(60000)`・#3 に C-1）・`OrdTfScreenTests.cs`（`[SetUp]` に同じ行・`初期表示_ボタン` に C-2 と `[Basis("規約：画面共通")]`）。ビュー・P層・B層は変えていない（`git status` はテストの 2 ファイルだけ）。
+- **差分**：削除された行は 1 行（`初期表示_ボタン` の `[Test, Basis(…)]` の属性の行を、`Basis("規約：画面共通")` を足した 1 行で置き換えた。元の `Basis` は 3 つとも残っている）。そのほかは追加だけ。期待（`Expect(`・`Assert.`）の削除・変更は 0 行。
+- **数**：実際に数えた（trx）。`OrdTfDetailScreenTests` 29 メソッド・31 テストケース、`OrdTfScreenTests` 50 メソッド・85 テストケース。**合計 79 メソッド・116 テストケース（見込みどおり）**。足したのは確かめだけで、メソッド・テストケースは増えていない。
+- **最初から通ったケース**（HEAD の実装で実測。`dotnet test … --no-build --filter`。18:07。trx は `C:\Users\nishi\AppData\Local\Temp\e2e-trx\lg_first.trx`）：`詳細_メインボタンと編集と削除の活性と状況`（3 通り）・`初期表示_ボタン`。**合格 4／4**。足した確かめ（C-1・C-2）のすべてが最初から通った（Red にならない。5 章のとおり）。
+- **壊す確かめ**（`Views\OrdTf\` を 1 か所ずつ壊し、2 ケース〔4 テストケース〕を流し、戻した。結果の trx は `e2e-trx\l2_brk<番号>.trx`。壊すスクリプトと元のビューの退避は `…\Temp\e2e-brk\`。どれも、壊した直後の 1 回目の記録。**ビューのコンパイルで `GotoAsync` が時間切れになった回は無かった**〔60 秒で足りた。ナビゲーションの待ちの観察〕）：
+
+  | # | 壊した箇所 | 結果 | 落ちた確かめ（テストのファイルの行）と落ち方 |
+  | --- | --- | --- | --- |
+  | 1 | `Detail.cshtml`：削除の `#btnMain1` を `@section FooterButtonsSection` の外（`#messageArea` の直後）へ | 詳細 3 通りとも落ちた（`初期表示_ボタン` は通った） | C-1（`OrdTfDetailScreenTests.cs:311`）。`Locator expected to be visible`、`Error: element(s) not found`、`Expect "ToBeVisibleAsync" Locator("#footer-buttons #btnMain1")`。**失敗は 311 行だけで、既存の `#contents #btnMain1` の確かめ（`:288`〜`290`）は通った**（既存の確かめでは見えない穴が、C-1 で捕まる） |
+  | 2 | `Detail.cshtml`：`#btnMain2`〜`5` の `@for` をセクションの外へ | 詳細 3 通りとも落ちた | C-1（`:311`）。`Locator("#footer-buttons #btnMain2")`、`element(s) not found`。既存の `#contents #btnMain2〜5`（`:293`・`:294`）は通った |
+  | 3 | `Index.cshtml`：検索の `#btnMain1` をセクションの外（フォームの後ろ）へ | `初期表示_ボタン` が落ちた（詳細 3 通りは通った） | C-2（`OrdTfScreenTests.cs:213`）。`Locator("#footer-buttons #btnMain1")`、`element(s) not found`。既存の `:204`・`:205` は通った |
+  | 4 | `Index.cshtml`：`#btnMain2`〜`5` の `@for` をセクションの外へ | `初期表示_ボタン` が落ちた | C-2（`:213`）。`Locator("#footer-buttons #btnMain2")`、`element(s) not found`。既存の `:208`・`:209` は通った |
+  | 5 | `Detail.cshtml`：`#btnMain1` に `style="width:0;height:0;padding:0;border:0;overflow:hidden"` | 詳細 3 通りとも落ちた（出荷済・納期遅延の非活性でも、出荷日 NULL の活性でも） | C-1（`:311`）。`Locator expected to be visible`、`locator resolved to <button type="submit" id="btnMain1" … >`、`unexpected value "hidden"`。既存の `:288`〜`290`（アクセシブル名・活性・非活性）は通った |
+  | 6 | `Index.cshtml`：`#btnMain1` に同じ `style` | `初期表示_ボタン` が落ちた | C-2（`:213`）。`Locator expected to be visible`、`locator resolved to <button type="submit" id="btnMain1" form="OrdTfForm" … >検索</button>`、`unexpected value "hidden"`。既存の `:204`・`:205` は通った |
+
+  - 失敗の場所は、どれも足した確かめの `for` の行（C-1 は `:311`、C-2 は `:213`）だけ。意図した落ち方になっている（`element(s) not found` はフッタの外に出した 1〜4、`unexpected value "hidden"` は外接矩形を空にした 5・6）。
+  - 壊したビューの `form=` 属性の関連づけで、本文に出した 1・3 も Razor のコンパイルは通った（`@if` のような落とし穴は無かった）。
+- **戻した後**：ビューを退避した元のファイルでコピーし直し、更新時刻を今にした。`git status` で `MVC_Sample\MVC_Sample\` に差分が無いことを確かめた。
+- **全件**（ケース 1 の E2E。クラスごと。`--no-build`。trx は `e2e-trx\l2_full_OrdTfDetailScreenTests.trx`・`l2_full_OrdTfScreenTests.trx`）：`OrdTfDetailScreenTests` 合格 31／31（18:17〜18:18。1 分 30 秒）、`OrdTfScreenTests` 合格 85／85（18:18〜18:23。4 分 20 秒）。合計 116 テストケース・失敗 0。**揺れて落ちたものなし**。
+- **動いていたほかのプロセス**：このリポジトリの外のテスト（`C:\MultiPurposeAuthSite\root\programs\Tests\E2ETests` の `dotnet test`〔PID 7004。18:09 開始〕・`vstest.console`〔21100〕・`testhost`〔29736〕と、同じ場所の `iisexpress` 2 つ〔11476・25120。18:08 開始〕）が、壊す確かめの 2〜6 と全件の開始時（18:17）に重なっていた。全件の終了後（18:23）には無くなっていた。揺れは出ていない。
+- データ：始めと終わりに、受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21・受注 ID の最大 11077（始めの値のまま）を確かめた（始め 18:07、終わり 18:23）。
