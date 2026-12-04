@@ -16,6 +16,7 @@
 //*  2026/12/01  実装役            共通メッセージ領域を 1 件 1 行にし、検証エラーと 0 件の知らせを両方出す（OrdTfMessagesCase13）
 //*  2026/12/02  実装役            一覧の並べ替え（EV-ORD-105）・ページ番号の入力（DEC-CMN-08・13）を足した（OrdTfListCase13）
 //*  2026/12/04  実装役            受注 ID の選択（EV-ORD-106）・新規登録（EV-ORD-107）・一覧状態の Session への保持と復帰（EV-ORD-206）を足した（OrdTfDetailCase13）
+//*  2026/12/04  実装役            受注日のエラー（asp:Label の Text）を HtmlEncode を通して入れるようにした（OrdTfDetailFollowup）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -549,8 +550,8 @@ namespace WebForms_Sample.Aspx.OrdTf
         {
             if (rv.ErrorFields != null && rv.ErrorFields.Count > 0)
             {
-                if (rv.ErrorFields.Contains("OrderDateFrom")) this.OrderDateFromError.Text = rv.ErrorMessage;
-                if (rv.ErrorFields.Contains("OrderDateTo")) this.OrderDateToError.Text = rv.ErrorMessage;
+                if (rv.ErrorFields.Contains("OrderDateFrom")) this.OrderDateFromError.Text = HttpUtility.HtmlEncode(rv.ErrorMessage);
+                if (rv.ErrorFields.Contains("OrderDateTo")) this.OrderDateToError.Text = HttpUtility.HtmlEncode(rv.ErrorMessage);
             }
             else
             {
