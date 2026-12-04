@@ -15,6 +15,7 @@
 //*  2026/12/04  実装役            新規作成（OrdTfDetailCase13 段 2：開ける最小の土台）
 //*  2026/12/04  実装役            受注詳細の照会（EV-ORD-201）・削除（EV-ORD-203。YES/NO 確認ダイアログ）を実装した（OrdTfDetailCase13）
 //*  2026/12/04  実装役            DB の文字列を Label に入れるときは HtmlEncode を通すようにした（OrdTfDetailCase13 のレビューの指摘）
+//*  2026/12/05  実装役            編集（EV-ORD-202）を実装した。編集・保存から運ばれたメッセージを出す（OrdTfEditCase13 ケース 3）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -45,6 +46,9 @@ namespace WebForms_Sample.Aspx.OrdTf
         /// <summary>警告：商品マスタに無い明細がある（DEC-ORD-73）</summary>
         private const string MsgMissing = "商品マスタに無い商品の明細があります。";
 
+        /// <summary>エラー：出荷済の受注は編集できない（詳細の「編集」。EV-ORD-202 手順 1）</summary>
+        private const string MsgShippedFromDetail = "出荷済の受注は編集できません。出荷を取り消してから編集してください。";
+
         /// <summary>一覧への復帰の URL（保持された一覧状態を復元する。EV-ORD-206）</summary>
         private const string BackUrl = "~/Aspx/OrdTf/OrdTf.aspx?back=1";
 
@@ -72,6 +76,9 @@ namespace WebForms_Sample.Aspx.OrdTf
         /// <remarks>実装必須</remarks>
         protected override void UOC_FormInit()
         {
+            // 編集・保存から運ばれたメッセージ（保存の完了・出荷済・ERR-CONFLICT。1 回だけ出す）。表示しないときも取り出して捨てる
+            List<KeyValuePair<bool, string>> notices = OrdTfDetailNotice.Take();
+
             int id;
             if (!int.TryParse(this.Request.QueryString["id"], NumberStyles.None, CultureInfo.InvariantCulture, out id))
             {
@@ -90,6 +97,9 @@ namespace WebForms_Sample.Aspx.OrdTf
             }
 
             this.Show(rv);
+
+            // 運ばれたメッセージを足す（並びはエラー → 警告 → 情報。詳細の警告は Show が作る）
+            foreach (KeyValuePair<bool, string> n in notices) this.AddMessage(n.Key ? MsgKind.Error : MsgKind.Info, n.Value);
         }
 
         /// <summary>Page LoadのUOCメソッド（個別：Post Back）</summary>
@@ -117,12 +127,28 @@ namespace WebForms_Sample.Aspx.OrdTf
             return string.Empty;
         }
 
-        /// <summary>編集（EV-ORD-202）。この回は範囲外のため、押したときの振る舞いは作らない（OnClientClick でポストバックもしない）</summary>
+        /// <summary>
+        /// 編集（EV-ORD-202）。押したときに受注を読み直して（表示の後に出荷確定されたかを検出するため。ViewState の値でなく DB の値で判定する）、
+        /// 出荷済なら遷移せず詳細を最新で再表示してエラーを出し、未出荷なら編集モードの URL へ遷移する。受注が無ければ（ERR-NOTFOUND）一覧へ戻る
+        /// </summary>
         /// <param name="fxEventArgs">Event Handlerの共通引数</param>
-        /// <returns>URL（遷移しないので空）</returns>
+        /// <returns>URL（出荷済のときは遷移しないので空）</returns>
         protected string UOC_btnEdit_Click(FxEventArgs fxEventArgs)
         {
-            return string.Empty;
+            int id = this.POrderId;
+            OrdTfReturnValue latest = this.CallDetail(id);
+            if (latest.ErrorFlag)
+            {
+                OrdTfListState.PutMessage(OrdTfListState.ErrorKey, latest.ErrorMessage);   // ERR-NOTFOUND（PRE-EXIST。DEC-ORD-28）
+                return BackUrl;
+            }
+            if (!latest.CanEdit)
+            {
+                this.Show(latest);
+                this.AddMessage(MsgKind.Error, MsgShippedFromDetail);   // 手順 1（ORD-T4。ERR-BIZ）
+                return string.Empty;
+            }
+            return "~/Aspx/OrdTf/OrdTfEdit.aspx?mode=edit&id=" + id.ToString(CultureInfo.InvariantCulture);   // 手順 2
         }
 
         /// <summary>
@@ -314,6 +340,42 @@ namespace WebForms_Sample.Aspx.OrdTf
         }
 
         #endregion
+    }
+
+    /// <summary>
+    /// 編集・保存から詳細へ運ぶメッセージ（保存の完了・出荷済・ERR-CONFLICT）。Session の「1 回だけ出す値」で持つ（Redirect をまたぐ）。
+    /// Session は StateServer なので、直列化できる文字列で持つ（1 件 = 種類 1 文字 + タブ + 文言。件の間は改行）
+    /// </summary>
+    public static class OrdTfDetailNotice
+    {
+        /// <summary>Session のキー</summary>
+        private const string Key = "OrdTfDetailNotice";
+
+        /// <summary>メッセージを足す</summary>
+        /// <param name="isError">true = エラー、false = 情報</param>
+        /// <param name="text">文言</param>
+        public static void Put(bool isError, string text)
+        {
+            string cur = HttpContext.Current.Session[Key] as string;
+            HttpContext.Current.Session[Key] = (string.IsNullOrEmpty(cur) ? "" : cur + "\n") + (isError ? "E" : "I") + "\t" + text;
+        }
+
+        /// <summary>持たせたメッセージを取り出して消す（1 回だけ出す）</summary>
+        /// <returns>（エラーか、文言）の並び。無ければ空</returns>
+        public static List<KeyValuePair<bool, string>> Take()
+        {
+            List<KeyValuePair<bool, string>> list = new List<KeyValuePair<bool, string>>();
+            string s = HttpContext.Current.Session[Key] as string;
+            HttpContext.Current.Session.Remove(Key);
+            if (string.IsNullOrEmpty(s)) return list;
+            foreach (string line in s.Split('\n'))
+            {
+                int t = line.IndexOf('\t');
+                if (t < 1) continue;
+                list.Add(new KeyValuePair<bool, string>(line[0] == 'E', line.Substring(t + 1)));
+            }
+            return list;
+        }
     }
 
     /// <summary>受注詳細の明細 1 行の表示用（GridView へバインドする。値は表示の書式の文字列）</summary>

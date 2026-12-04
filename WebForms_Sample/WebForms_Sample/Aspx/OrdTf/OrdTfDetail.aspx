@@ -13,11 +13,10 @@
          領域自身は class を持たない。行はコードビハインドが InnerHtml に出す --%>
     <div id="messageArea" ClientIDMode="Static" runat="server"></div>
 
-    <%-- 編集（B01。画面上部。出荷済は非活性＝ORD-T4。押したときの振る舞いは範囲外＝EV-ORD-202）。
-         接頭辞 btn の id は、フレームワークが型を確かめる（HtmlButton は不可＝ControlTypeError）ので WebCustomButton にし、
-         OnClientClick でポストバックしない（UOC_btnEdit_Click は何もしない） --%>
+    <%-- 編集（B01。画面上部。出荷済は非活性＝ORD-T4）。押すとポストバックし、出荷日を読み直して判定する（EV-ORD-202）。
+         接頭辞 btn の id は、フレームワークが型を確かめる（HtmlButton は不可＝ControlTypeError）ので WebCustomButton にする --%>
     <div class="mb-2">
-        <cc1:WebCustomButton ID="btnEdit" ClientIDMode="Static" runat="server" Text="編集" CssClass="btn btn-primary" OnClientClick="return false;" />
+        <cc1:WebCustomButton ID="btnEdit" ClientIDMode="Static" runat="server" Text="編集" CssClass="btn btn-primary" />
     </div>
 
     <%-- 受注情報（SC-ORD-02-I01〜I10） --%>
