@@ -312,12 +312,21 @@ namespace WebForms_Sample.E2ETests
         public async Task 詳細_顧客住所は空の要素を詰めて連結する()
         {
             string k = data.NewCustomer('K', address: "A1", city: "C1", region: null, postalCode: "", country: "Jp");
+            string k2 = data.NewCustomer('K', address: "A1", city: "C1", region: "R1", postalCode: "P1", country: "Jp");   // 空の要素だけが違う全要素ありの基準
             int o = data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 5));
+            int o2 = data.NewOrder(customerId: k2, orderDate: new DateTime(2198, 3, 5));
 
             await OpenDetailAsync(o);
+            await Expect(Loc("#customerAddress")).ToContainTextAsync("Jp");   // 表示を待つ
+            string a0 = await Loc("#customerAddress").TextContentAsync();   // 空白が畳まれない DOM の文字
+            await OpenDetailAsync(o2);
+            await Expect(Loc("#customerAddress")).ToContainTextAsync("Jp");
+            string a2 = await Loc("#customerAddress").TextContentAsync();
 
-            // 区切り文字は期待にしない（DEC-ORD-18）。要素が順に並び、空の要素の分の区切りが残らない
-            await Expect(Loc("#customerAddress")).ToHaveTextAsync(new Regex(@"^A1([\s\S]*)C1\1Jp$"));
+            // 区切り文字は期待にしない（DEC-ORD-18）。要素が順に含まれ、空の要素の分の区切りが残らない（区切りの長さの最大が、全要素ありの K2 以下）
+            int g0 = AddressGap.MaxGap(a0, "A1", "C1", "Jp");
+            int g2 = AddressGap.MaxGap(a2, "A1", "C1", "R1", "P1", "Jp");
+            Assert.That(g0, Is.LessThanOrEqualTo(g2), "空の要素の分の区切りが残っている：K=[" + a0 + "] K2=[" + a2 + "]");
         }
 
         [TestCase(null, "未出荷", true)]

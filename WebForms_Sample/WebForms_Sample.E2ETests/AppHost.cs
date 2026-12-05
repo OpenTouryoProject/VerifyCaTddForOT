@@ -4,6 +4,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.Playwright;
 using NUnit.Framework;
@@ -77,6 +78,71 @@ namespace WebForms_Sample.E2ETests
             playwright = await Playwright.CreateAsync();
             // Edge のチャネル（Windows に標準。Playwright の chromium の版に縛られない）
             Browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true, Channel = "msedge" });
+
+            // 流しの始めの温め（docs/spec/test3-testfirst-OrdTfEditFollowup-webforms-tests.md の 2 章 WU-1）。
+            // Web Forms は初回のアクセスで .aspx・マスタ ページを動的にコンパイルするので、各テストのクラスが最初に開く画面を前に寄せて開く
+            Stopwatch sw = Stopwatch.StartNew();
+            await WarmUpAsync();
+            TestContext.Progress.WriteLine("温め（WU-1）：" + sw.ElapsedMilliseconds + " ms");
+        }
+
+        /// <summary>
+        /// 使い捨てのブラウザ コンテキストで、ログイン → 受注一覧 → 受注詳細（存在しない ID。一覧へ戻る）→ 登録 → 編集（存在しない ID。一覧へ戻る）を 1 回ずつ開く。
+        /// データは書き換えない。落ちたときは、どの画面かが分かる例外にし、起動したものを片付けてから投げる（[OneTimeTearDown] で二重に片付けない）
+        /// </summary>
+        private static async Task WarmUpAsync()
+        {
+            string step = "ログイン";
+            string url = "/Aspx/start/login.aspx";
+            IBrowserContext ctx = null;
+            try
+            {
+                ctx = await Browser.NewContextAsync(new BrowserNewContextOptions { BaseURL = BaseUrl });
+                IPage page = await ctx.NewPageAsync();
+                page.SetDefaultTimeout(180000);   // コンパイルを待つ（各テストの待ちの値は変えない。これは温めの中だけ）
+                page.SetDefaultNavigationTimeout(180000);
+
+                await page.GotoAsync(url);
+                await page.Locator("[id$='txtUserID']").WaitForAsync();
+                await page.FillAsync("[id$='txtUserID']", "e2e");
+                await page.ClickAsync("[id$='btnButton1']");
+                await page.WaitForURLAsync(new Regex(@"/Aspx/start/menu\.aspx", RegexOptions.IgnoreCase));
+
+                string[][] screens = new[]
+                {
+                    new[] { "受注一覧", "/Aspx/OrdTf/OrdTf.aspx", "#btnNew" },
+                    new[] { "受注詳細", "/Aspx/OrdTf/OrdTfDetail.aspx?id=0", "#btnNew" },
+                    new[] { "登録", "/Aspx/OrdTf/OrdTfEdit.aspx?mode=new", "#orderId" },
+                    new[] { "編集", "/Aspx/OrdTf/OrdTfEdit.aspx?mode=edit&id=0", "#btnNew" },
+                };
+                foreach (string[] sc in screens)
+                {
+                    step = sc[0];
+                    url = sc[1];
+                    await page.GotoAsync(url);
+                    await page.Locator(sc[2]).WaitForAsync();
+                }
+                await ctx.CloseAsync();
+            }
+            catch (Exception ex)
+            {
+                try { if (ctx != null) await ctx.CloseAsync(); } catch (Exception) { }
+                await DisposeAllAsync();
+                throw new InvalidOperationException("準備（温め）が落ちた：画面「" + step + "」（" + url + "）：" + ex.Message, ex);
+            }
+        }
+
+        /// <summary>起動したものを片付け、null にする（[OneTimeTearDown] で二重に片付けない）</summary>
+        private static async Task DisposeAllAsync()
+        {
+            try { if (Browser != null) await Browser.DisposeAsync(); } catch (Exception) { }
+            try { if (playwright != null) playwright.Dispose(); } catch (Exception) { }
+            try
+            {
+                if (app != null && !app.HasExited) { app.Kill(); app.WaitForExit(10000); }
+            }
+            catch (Exception) { }
+            Browser = null; playwright = null; app = null;
         }
 
         [OneTimeTearDown]

@@ -95,3 +95,38 @@
 ## 8. 起こした仕様の更新への追随
 
 この文書は新規（OrdTfEditCase13 ケース 3 の期待を、WF-1 以外は変えない）。仕様（NorthwindDbSampleSpec）の版は @80dbe49。
+
+## 9. 段 2（Red）の結果（2026-12-05。HEAD の実装で実測）
+
+### 9.1 流しの記録（件数は `scripts/db-counts.ps1`：どの流しの前後も `Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21 MaxOrderID=11077`。テストのデータの残りなし）
+
+| 流し | 開始〜終了 | 結果 | 温め（WU-1。`[OneTimeSetUp]` の中） |
+| --- | --- | --- | --- |
+| WF-1 だけ（`詳細_顧客住所は空の要素`） | 19:35:37〜19:36:25 | 合格 1 | 6434 ms（Web を組み直した直後） |
+| `OrdTfDetailScreenTests` 全件 | 19:37:11〜19:39:32 | 合格 35・失敗 0 | 5175 ms |
+| `OrdTfEditScreenTests` 全件 | 19:39:33〜19:45:05 | 合格 90・失敗 0 | 4591 ms |
+| `OrdTfScreenTests` 全件 | 19:45:06〜19:50:56 | 合格 85・失敗 0 | 4764 ms |
+
+- trx：`C:\Users\nishi\AppData\Local\Temp\res\w_*.trx`。B層は流していない（0 章）。
+- **流しの始めの揺れ：無し**。3 つの全件の流しとも、`TimeoutException`・`Expect` 以外の例外は 0 件（各クラスの先頭のテストも含めて合格）。**17 回目は流しの始めで 8 件が時間切れ**（流し直すと合格）だったので、温めの後は出なかった。ただし、各クラス 1 回ずつの流しなので、揺れが無くなったと言い切れる回数ではない（この回の全体の流しで引き続き記録する）。
+- 重なり：各流しの前後で `iisexpress`・`testhost`・`vstest` は 0 件。このリポジトリの外のテストのプロセスも見えなかった（流しの始め 19:35 の確認でも 0 件）。
+
+### 9.2 WF-1：最初から通ったケースと壊す確かめ
+
+- **最初から通る**（HEAD の `JoinAddress` は空の要素を詰め、区切りは 1 種類）。
+- 壊す確かめ：`Shared\Business\OrdTfBusiness.cs` の `JoinAddress` の、空の要素を除く条件 `if (!string.IsNullOrWhiteSpace(s)) list.Add(s);` を `list.Add(s);` にして Web を組み直し（19:51）、WF-1 を流した。
+  - **落ちた**：`空の要素の分の区切りが残っている：K=[A1 C1   Jp] K2=[A1 C1 R1 P1 Jp]`／`Expected: less than or equal to 1`／`But was: 3`。
+  - 戻した後：元の内容に戻し、更新時刻を今にして Web を組み直した（`git status` に `Shared\Business` の差分なし）。WF-1 を流し直して合格（19:51:58〜19:52:27）。全件の流しは、戻す前（19:37〜19:50）に合格済みで、コードは元と同一。
+
+### 9.3 WU-1：温め
+
+- 温めは `[Test]` でなく準備なので、Red は無い（HEAD でも通る）。温めの時間は上の表。
+- **温めが落ちたときの確かめ**（2.3）：`AppHost.cs` の受注詳細の URL を一時的に `OrdTfDetailX.aspx?id=0`（存在しない画面）にし、温めの待ちを 5 秒にして流した（19:36:38〜19:36:59）。**`[OneTimeSetUp]` が落ち、失敗の表示に画面名と URL が最後まで残った**：`SetUp : System.InvalidOperationException : 準備（温め）が落ちた：画面「受注詳細」（/Aspx/OrdTf/OrdTfDetailX.aspx?id=0）：Timeout 5000ms exceeded.`。テスト側の失敗にも `OneTimeSetUp: SetUp : System.InvalidOperationException : 準備（温め）が落ちた：画面「受注詳細」（…）` が出た。二重の片付けの例外で隠れていない。流しの後に `iisexpress`・`testhost`・`vstest` は 0 件（片付けられた）。戻した後：元の内容に戻し、更新時刻を今にして組み直した（`AppHost.cs` の差分は温めの追加だけ）。
+
+### 9.4 期待値の変更に当たる差分（トレーラー `Expectation-Change:`。根拠 DEC-ORD-18・45。決定 1。仕様 NorthwindDbSampleSpec@80dbe49）
+
+| ファイル | テスト | 変えた期待 |
+| --- | --- | --- |
+| `WebForms_Sample\WebForms_Sample.E2ETests\OrdTfDetailScreenTests.cs` | `詳細_顧客住所は空の要素を詰めて連結する`（WF-1） | `^A1([\s\S]*)C1\1Jp$`（区切りの同一・前後の無し）を、全要素ありの顧客 K2 の受注を足して `TextContentAsync` と `AddressGap.MaxGap` の比較（K の最大 ≤ K2 の最大）に変えた |
+
+足しただけ（期待値の変更でない）：`AddressGap.cs`（新規）、`AppHost.cs` の温め（準備）。
