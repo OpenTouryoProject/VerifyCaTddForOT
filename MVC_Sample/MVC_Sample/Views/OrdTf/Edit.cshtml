@@ -14,6 +14,7 @@
     //*  日時        更新者            内容
     //*  ----------  ----------------  -------------------------------------------------
     //*  2026/12/04  実装役            新規作成（EV-ORD-301〜309。OrdTfEditCase13。ケース 2 の写しを net48 の書き方に合わせた。DEC-ORD-88・89 を足した）
+    //*  2026/12/05  実装役            キャンセルの変更の判定に入力途中の日付を足し、確認で取り消したら欄の直下に形式の違反を出す（OrdTfEditFollowup。EV-ORD-309・DEC-ORD-37・規約「画面共通」）
     //**********************************************************************************
 *@
 
@@ -504,8 +505,17 @@
             tbody.appendChild(row);
             updateRemoveButtons();
         });
+        // 日付の欄が入力途中（validity.badInput。ブラウザは value を空として返す）か。キャンセルの変更の判定では変更ありとみなす（規約「画面共通」）
+        function badDateFields() {
+            return ['OrderDate', 'RequiredDate'].filter(function (id) { return !!byId(id).validity.badInput; });
+        }
         byId('btnCancel').addEventListener('click', function () {
-            if (snapshot() !== initial && !window.confirm(MSG_CANCEL)) return;
+            var bad = badDateFields();
+            if ((snapshot() !== initial || bad.length > 0) && !window.confirm(MSG_CANCEL)) {
+                // 確認で取り消したら、入力途中の欄の直下に形式の違反を出す（保存を止めたときと同じ文言。黙って消さない）
+                bad.forEach(function (id) { byId(id + 'Error').textContent = MSG_DATE; });
+                return;
+            }
             location.href = form.dataset.cancelUrl;
         });
 
