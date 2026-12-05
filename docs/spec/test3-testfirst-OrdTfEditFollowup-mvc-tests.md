@@ -136,3 +136,61 @@
 ## 8. 起こした仕様の更新への追随
 
 この文書は新規（OrdTfEditCase13 ケース 1 の C-1〜C-78 を変えない）。**仕様（NorthwindDbSampleSpec）の版は @80dbe49**。
+
+## 9. 段 2（Red）の結果（2026-12-05。HEAD の実装で実測）
+
+### 9.1 流しの記録（開始〜終了。件数は `scripts/db-counts.ps1`：どの流しの前後も `Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21`。受注 ID の最大は 11077 のまま。テストのデータの残りなし）
+
+| 流し | 開始〜終了 | 結果 |
+| --- | --- | --- |
+| B層 net10.0（全件。`MVC_Sample_Core\MVC_Sample.Tests`） | 18:11:55〜18:13:23 | 合格 355・失敗 0 |
+| B層 net48（全件。MSBuild で組んで `dotnet test --no-build`） | 18:14:45〜18:18:51 | 合格 355・失敗 0 |
+| E2E FU のケースだけ（`キャンセル_日付`） | 18:19:05〜18:20:55 | 合格 2・失敗 7（9.2） |
+| E2E `OrdTfEditScreenTests` 全件 | 18:23:16〜18:27:41 | 合格 83・失敗 7（FU の 7 件だけ）・合計 90 |
+| E2E `OrdTfDetailScreenTests` 全件 | 18:27:50〜18:29:34 | 合格 35・失敗 0 |
+| E2E `OrdTfScreenTests` 全件 | 18:29:34〜18:33:50 | 合格 85・失敗 0 |
+
+- 揺れ：`TimeoutException`・`Expect` 以外の例外は、**壊す確かめの 1 回を除いて無し**。例外の 1 回：9.4 の FU-4 の最初の壊す確かめで、`登録` が `#btnNew` の click の待ちで 5 秒を超えた（`Edit.cshtml` を書き換えた直後の最初の画面。流し直して 9.4 の結果を得た）。全件の流しでは出ていない。
+- 外の E2E（`C:\MultiPurposeAuthSite`）との重なり：流しの始めに見たこのリポジトリの外のプロセスは、`dotnet.exe` の MSBuild のノード 2 つ（待機中）だけ。`iisexpress`・`testhost`・`vstest` は、この回の流しの前後で 0 件。
+- B層は net10.0 → net48 の順に流した（同時にでなく）。期待値を緩める側（AD-1〜AD-6）と詰めの確かめ（AD-1・AD-4・AD-6）は、HEAD の実装で最初から通った。
+
+### 9.2 Red：落ちたケースと落ち方（FU-1〜FU-3）
+
+HEAD の `Edit.cshtml` の `btnCancel` は、入力欄の値の比較だけで判定する。
+
+| ケース | 落ちたか | 落ち方（実際の値） |
+| --- | --- | --- |
+| FU-1 `登録` | 落ちた | `Assert.That(dialogs, Is.EqualTo(...))`：`Expected is <List<String>> with 1 elements, actual is <List<String>> with 0 elements ／ Missing: < "入力内容は保存されません。よろしいですか？" >`（確認が出ずに一覧へ移った） |
+| FU-1 `編集` | 落ちた | 同上（確認が 0 回で詳細へ移った） |
+| FU-2 `登録`・`編集` | 落ちた | 同上（`dialogs` が 0 件。一覧・詳細へは移る） |
+| FU-3 `登録の要求納期`・`編集の要求納期` | 落ちた | 同上（確認が 0 回） |
+| FU-3 `登録の受注日` | 落ちた | 確認は出て（初期値あり）、`Expect(#OrderDateError).ToHaveTextAsync("日付は yyyy/MM/dd の形式で指定してください。")` が `Locator expected to have text '…' But was: ''`（`<span id="OrderDateError" class="text-danger"></span>` が空のまま） |
+
+### 9.3 最初から通ったケース：FU-4（`登録`・`編集`）
+
+HEAD の作り（値の比較）では、入力途中にして空に戻すと読み込み値と同じなので、確認が出ずに戻る。**最初から通る**（想定どおり）。壊す確かめで、このケースが実装を見ていることを確かめた（9.4）。
+
+### 9.4 壊す確かめ（TESTING.md 4）
+
+| 壊した箇所 | 壊し方 | 落ちたケース | 落ち方（実際の値） | 戻した後 |
+| --- | --- | --- | --- | --- |
+| `MVC_Sample\MVC_Sample\Views\OrdTf\Edit.cshtml`（2 か所で 1 つの壊し方） | script に `var dateTouched = false;` と、`#OrderDate`・`#RequiredDate` の `input` で `dateTouched = true` にするリスナーを足し（1 か所目）、`btnCancel` の判定を `(snapshot() !== initial \|\| dateTouched) && !window.confirm(MSG_CANCEL)` にした（2 か所目。日付欄に入力があれば変更ありの印を立てたままにする作り） | FU-4 `登録`・`編集`（2 件とも） | `Assert.That(dialogs, Is.Empty, "確認ダイアログが出ない")`：`Expected: <empty> But was: < "入力内容は保存されません。よろしいですか？" >` | 元の内容に戻し、更新時刻を今にした（`git status` に `Views` の差分なし）。FU-4 は戻した後の `OrdTfEditScreenTests` 全件で合格 |
+| `Shared\Business\OrdTfBusiness.cs` の `JoinAddress`（1 か所） | 空の要素を除く条件 `if (!string.IsNullOrWhiteSpace(s)) list.Add(s);` を `list.Add(s);` にした（空の要素が詰められない） | B層（net10.0）の AD-1 `OrdTfDetail_顧客住所は空の要素を詰めて連結する`・AD-4 `OrdTfCustomer_空の要素は空`・AD-6 `OrdTfReport_宛先は空の要素を詰めて連結する`（3 件）／E2E AD-7 `詳細_顧客住所は空の要素を詰めて連結する`（net48。サイトを組み直して） | AD-1：`空の要素の分の区切りが残っている：K0=[A1 C1   Jp] K2=[A1 C1 R1 P1 Jp] ／ Expected: less than or equal to 1 ／ But was: 3`。AD-6：`o0=[S1 A1 C1   Jp] o2=[S1 A1 C1 R1 P1 Jp]`・同じ `1`・`3`。AD-4：`空の要素を詰める：K0=[A1 C1   Jp] K2=[A1 C1 R1 P1 Jp]`。AD-7：`K=[A1 C1   Jp] K2=[A1 C1 R1 P1 Jp]`・`Expected: less than or equal to 1 But was: 3` | `JoinAddress` を元に戻し、更新時刻を今にしてから、net48 のサイトを組み直した（`git status` に `Shared\Business` の差分なし）。B層の全件は、壊す確かめの前に両ランタイムで合格（上の表）。壊した後の B層の流しは壊した 3 件だけで、戻した後の B層の全件の流しは、コードが元と同一のため上の表の結果を戻した後の結果とする |
+
+### 9.5 期待値の変更に当たる差分（トレーラー `Expectation-Change:`。根拠 DEC-ORD-18・45・65。仕様 NorthwindDbSampleSpec@80dbe49）
+
+| ファイル | テスト | 変えた期待 |
+| --- | --- | --- |
+| `Shared\WSServer_sample.Tests\OrdTfBusinessTests.cs` | `OrdTfDetail_顧客住所は空の要素を詰めて連結する`（AD-1） | `^A1([\s\S]*)C1\1Jp$`（K0）・`^A1([\s\S]*)C1\1R1\1P1\1Jp$`（K2）を、`MaxGap(K0, A1, C1, Jp)` ≤ `MaxGap(K2, A1, C1, R1, P1, Jp)`（順に含まれなければ失敗）に変えた（区切りの同一・前後の無しを外し、詰めを強めた） |
+| 同上 | `OrdTfEditInit_編集の読み込み`（AD-2）・`OrdTfCustomer_電話と住所`（AD-3） | `^A1([\s\S]*)C1\1R1\1P1\1Jp$` を `A1[\s\S]*C1[\s\S]*R1[\s\S]*P1[\s\S]*Jp` に緩めた |
+| 同上 | `OrdTfCustomer_空の要素は空`（AD-4） | `^A1([\s\S]*)C1\1Jp$` を、全要素ありの顧客 K2 を足して `MaxGap` の比較に変えた（ほかの `Assert` は変えず） |
+| 同上 | `OrdTfReport_宛先は出荷先情報で顧客の住所ではない`（AD-5） | `^…Japan$` の `^`・`$` を外した（6 要素が順に含まれる） |
+| 同上 | `OrdTfReport_宛先は空の要素を詰めて連結する`（AD-6） | `^S1([\s\S]*)A1\1C1\1Jp$`・`…R1\1P1\1Jp$` を `MaxGap` の比較に変えた（`t1 == t0`・`t3 == ""` は変えず） |
+| `MVC_Sample\MVC_Sample.E2ETests\OrdTfDetailScreenTests.cs` | `詳細_顧客住所は空の要素を詰めて連結する`（AD-7） | `^A1([\s\S]*)C1\1Jp$` を、全要素ありの顧客 K2 の受注を足して `TextContentAsync` と `AddressGap.MaxGap` の比較に変えた |
+
+- 足しただけ（期待値の変更でない）：FU-1〜FU-4（`OrdTfEditScreenTests.cs`）、`AddressGap.cs`（新規）、B層の `MaxGap`。
+
+### 9.6 差し戻しの直し（段 2 のレビュー 1 往復目）の後の流し
+
+- FU-1・FU-3 の `登録` を、表どおり**登録画面を直接開き**（`OpenNewAsync`。顧客 K の受注は入れない）、DB の確かめを「K の受注が 0 件」に直した。一覧から入る経路は FU-2・FU-4 だけ。FU-3 に `[Basis]`（決定のレポートの決定 8・9）を足し、FU-4 の `[Basis]` を規約が言う内容に直した。
+- 流し直し：18:46:50〜18:47:49、E2E の `キャンセル_日付` の 9 件。合格 2（FU-4 の 2 件）・失敗 7（FU-1・FU-2・FU-3 の 7 件。落ち方は 9.2 と同じ）。件数は前後とも `Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21 MaxOrderID=11077`。揺れ無し。

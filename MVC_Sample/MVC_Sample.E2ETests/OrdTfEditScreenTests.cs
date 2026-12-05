@@ -1120,6 +1120,178 @@ namespace MVC_Sample.E2ETests
             Assert.That(dialogs, Is.Empty, "確認ダイアログが出ない");
         }
 
+        // ================================================================ キャンセルで入力途中の日付（OrdTfEditFollowup）
+        // 仕様：docs/spec/test3-testfirst-OrdTfEditFollowup-mvc-tests.md（NorthwindDbSampleSpec@80dbe49）の 1 章（FU-1〜FU-4）。
+
+        /// <summary>要求納期が NULL の編集用の受注（ほかは NewEditOrder と同じ）</summary>
+        private int NewEditOrderNoRequired(Ctx c)
+        {
+            return data.NewOrder(customerId: c.K, employeeId: c.E, orderDate: new DateTime(2198, 3, 5),
+                shipVia: c.S, freight: 5.00m, shipName: "ShipTo Co", shipAddress: "4-5-6 Ginza", shipCity: "Chuo", shipRegion: "Tokyo",
+                shipPostalCode: "104-0061", shipCountry: "Japan");
+        }
+
+        /// <summary>登録（一覧から新規登録へ）か編集（要求納期が NULL の受注）の画面を開く。受注 ID（登録は 0）を返す</summary>
+        private async Task<int> OpenFromAsync(string mode, Ctx c, bool viaList)
+        {
+            if (mode == "編集")
+            {
+                int o = NewEditOrderNoRequired(c);
+                await OpenEditAsync(o);
+                await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+                return o;
+            }
+            if (viaList)
+            {
+                // 一覧から新規登録へ（一覧へ戻ることを確かめるケース用。顧客 K の受注を 1 件入れる）
+                data.NewOrder(customerId: c.K, orderDate: new DateTime(2198, 3, 5));
+                await page.GotoAsync("/OrdTf");
+                await ClickAsync("#btnNew");
+            }
+            else
+            {
+                await OpenNewAsync();   // 登録画面を直接開く（K の受注は入れない）
+            }
+            await Expect(Loc("#orderId")).ToHaveTextAsync("（登録時に採番）");
+            return 0;
+        }
+
+        [TestCase("登録")]
+        [TestCase("編集")]
+        [Basis("EV-ORD-309"), Basis("画面遷移 F-3"), Basis("DEC-ORD-37"), Basis("規約：画面共通（キャンセルの変更の判定では入力途中の値を変更ありとみなす）")]
+        public async Task キャンセル_日付が入力途中なら変更ありとみなして確認する(string mode)
+        {
+            Ctx c = NewCtx();
+            int o = await OpenFromAsync(mode, c, false);
+            await DateInput.TypePartialAsync(page, "#RequiredDate");
+            acceptDialog = false;
+            List<string> posts = DateInput.RecordPosts(page);
+
+            await ClickAsync("#btnCancel");
+
+            await DateInput.ExpectNoPostAsync(page, posts);
+            Assert.That(dialogs, Is.EqualTo(new List<string> { MsgCancel }), "確認ダイアログが 1 回");
+            // 取り消されても移る作りを、移る前の評価で通さないよう、POST の確かめの後に置く
+            if (mode == "編集")
+            {
+                await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+                await Expect(Loc("#detailList")).ToHaveCountAsync(0);
+                Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(1));
+                Assert.That(TestData.GetOrder(o).ShipCity, Is.EqualTo("Chuo"));
+            }
+            else
+            {
+                await Expect(Loc("#orderId")).ToHaveTextAsync("（登録時に採番）");
+                await Expect(Loc("#orderList")).ToHaveCountAsync(0);
+                Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(0));
+            }
+            Assert.That(await DateInput.IsBadInputAsync(page, "#RequiredDate"), Is.True, "入力途中のまま");
+        }
+
+        [TestCase("登録")]
+        [TestCase("編集")]
+        [Basis("EV-ORD-309"), Basis("画面遷移 F-2"), Basis("画面遷移 F-3"), Basis("規約：画面共通（入力を捨てる送信は止めない）")]
+        public async Task キャンセル_日付が入力途中でも確認で承認すると一覧か詳細へ戻る(string mode)
+        {
+            Ctx c = NewCtx();
+            int o = await OpenFromAsync(mode, c, true);
+            await DateInput.TypePartialAsync(page, "#RequiredDate");
+            acceptDialog = true;
+
+            await ClickAsync("#btnCancel");
+
+            if (mode == "編集")
+            {
+                await Expect(Loc("#detailList")).ToBeVisibleAsync();
+                await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+                await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+                Assert.That(dialogs, Is.EqualTo(new List<string> { MsgCancel }));
+                Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(1));
+            }
+            else
+            {
+                await Expect(Loc("#orderList")).ToBeVisibleAsync();
+                await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+                await Expect(Loc("#messageArea > .text-danger")).ToHaveCountAsync(0);   // 形式の違反の文言は定めない（DEC-ORD-30）。エラーの行の有無で見る
+                Assert.That(dialogs, Is.EqualTo(new List<string> { MsgCancel }));
+                Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(1));
+            }
+        }
+
+        [TestCase("登録の要求納期")]
+        [TestCase("登録の受注日")]
+        [TestCase("編集の要求納期")]
+        [Basis("規約：画面共通（確認で取り消したら、その項目の直下に形式の違反を出す）"), Basis("EV-ORD-309"), Basis("画面遷移 F-3"), Basis("VAL-DATE"), Basis("DEC-ORD-30"), Basis("DEC-CMN-05"), Basis("決定のレポートの決定 8・9（ケース 3 の判断。規約の適用）")]
+        public async Task キャンセル_日付が入力途中のまま確認で取り消すとその欄の直下に形式の違反が出る(string kind)
+        {
+            string mode = kind.StartsWith("編集") ? "編集" : "登録";
+            string field = kind.EndsWith("受注日") ? "OrderDate" : "RequiredDate";
+            string other = field == "OrderDate" ? "RequiredDate" : "OrderDate";
+            Ctx c = NewCtx();
+            int o = await OpenFromAsync(mode, c, false);
+
+            // 文言の取得：同じモードの同じ欄で、保存を止めたときの文言を T として控える
+            await DateInput.TypePartialAsync(page, "#" + field);
+            await ClickAsync("#btnMain1");
+            await SubmitGuard.ExpectNoProgressDialogAsync(page);
+            await Expect(Loc("#" + field + "Error")).ToHaveTextAsync(NonEmpty);
+            string t = (await Loc("#" + field + "Error").TextContentAsync()).Trim();
+            Assert.That(t, Is.Not.Empty);
+
+            // 本番：同じ URL を開き直した（何も出ていない）画面で
+            if (mode == "編集") { await OpenEditAsync(o); await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString()); }
+            else { await OpenNewAsync(); await Expect(Loc("#orderId")).ToHaveTextAsync("（登録時に採番）"); }
+            await DateInput.TypePartialAsync(page, "#" + field);
+            await Expect(Loc("#" + field + "Error")).ToHaveTextAsync(Empty);   // 前提：まだ何も出ていない
+            acceptDialog = false;
+            List<string> posts = DateInput.RecordPosts(page);
+
+            await ClickAsync("#btnCancel");
+
+            await DateInput.ExpectNoPostAsync(page, posts);
+            Assert.That(dialogs, Is.EqualTo(new List<string> { MsgCancel }), "確認ダイアログが 1 回");
+            await Expect(Loc("#orderId")).ToHaveTextAsync(mode == "編集" ? o.ToString() : "（登録時に採番）");
+            await Expect(Loc("#" + field + "Error")).ToHaveTextAsync(t);   // 保存を止めたときと同じ文言（同じ欄に 2 種類を出さない）
+            await Expect(Loc("#" + field + "Error")).ToHaveClassAsync(Danger);
+            await Expect(Loc("#" + other + "Error")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+            Assert.That(await DateInput.IsBadInputAsync(page, "#" + field), Is.True, "入力途中の値がそのまま残る");
+            if (mode == "編集")
+                Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(1));
+            else
+                Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(0));
+        }
+
+        [TestCase("登録")]
+        [TestCase("編集")]
+        [Basis("EV-ORD-309"), Basis("DEC-ORD-37"), Basis("規約：画面共通（キャンセルの変更の判定では入力途中の値を変更ありとみなす）")]
+        public async Task キャンセル_日付を入力途中にしてから空に戻せば確認なしで戻る(string mode)
+        {
+            Ctx c = NewCtx();
+            int o = await OpenFromAsync(mode, c, true);
+            await DateInput.TypePartialAsync(page, "#RequiredDate");
+            await page.FillAsync("#RequiredDate", "");
+            Assert.That(await DateInput.IsBadInputAsync(page, "#RequiredDate"), Is.False, "前提：入力途中でなくなった");
+            Assert.That(await page.Locator("#RequiredDate").InputValueAsync(), Is.EqualTo(""), "前提：値は空");
+            acceptDialog = true;
+
+            await ClickAsync("#btnCancel");
+
+            if (mode == "編集")
+            {
+                await Expect(Loc("#detailList")).ToBeVisibleAsync();
+                await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+                Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(1));
+            }
+            else
+            {
+                await Expect(Loc("#orderList")).ToBeVisibleAsync();
+                await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+                Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(1));
+            }
+            Assert.That(dialogs, Is.Empty, "確認ダイアログが出ない");
+        }
+
         // ================================================================ 受注管理の直し（OrdTfRevise）
         // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md（NorthwindDbSampleSpec@9be21c0）の 3.2。
 

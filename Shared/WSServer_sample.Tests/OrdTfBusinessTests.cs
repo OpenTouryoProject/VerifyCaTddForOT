@@ -45,6 +45,25 @@ namespace WSServer_sample.Tests
             return (OrdTfReturnValue)new OrdTfBusiness().DoBusinessLogic(pv, DbEnum.IsolationLevelEnum.ReadCommitted);
         }
 
+        /// <summary>
+        /// 要素が text に順に含まれることを確かめ（含まれなければテストを失敗にする）、隣り合う要素の間の文字列（区切り）の長さの最大を返す。
+        /// 区切りなしの作りでは 0 を返す。区切りの文字は定めない（DEC-ORD-18・45・65。テスト仕様 OrdTfEditFollowup 5.2・決定 1）。
+        /// </summary>
+        private static int MaxGap(string text, params string[] elems)
+        {
+            Assert.That(text, Is.Not.Null, "住所の文字列が返る");
+            int pos = 0;
+            int max = 0;
+            for (int i = 0; i < elems.Length; i++)
+            {
+                int at = text.IndexOf(elems[i], pos, StringComparison.Ordinal);
+                if (at < 0) Assert.Fail("要素「" + elems[i] + "」が順に含まれない：[" + text + "]");
+                if (i > 0) max = Math.Max(max, at - pos);
+                pos = at + elems[i].Length;
+            }
+            return max;
+        }
+
         private static OrdTfReturnValue Init()
         {
             return Call("OrdTfInit", pv => { });
@@ -1067,7 +1086,7 @@ namespace WSServer_sample.Tests
         [Test, Basis("SC-ORD-02-I05"), Basis("DEC-ORD-18")]
         public void OrdTfDetail_顧客住所は空の要素を詰めて連結する()
         {
-            // 区切り文字は期待にしない（DEC-ORD-18）。要素が順に並び、区切りが同じ文字列で、空の要素の分の区切りが残らない
+            // 区切り文字は期待にしない（DEC-ORD-18）。要素が順に含まれ、空の要素の分の区切りが残らない（区切りの長さの最大が、全要素ありの K2 以下）
             string k0 = data.NewCustomer('K', address: "A1", city: "C1", region: null, postalCode: null, country: "Jp");
             string k1 = data.NewCustomer('K', address: "A1", city: "C1", region: null, postalCode: "", country: "Jp");
             string k2 = data.NewCustomer('K', address: "A1", city: "C1", region: "R1", postalCode: "P1", country: "Jp");
@@ -1082,9 +1101,10 @@ namespace WSServer_sample.Tests
             Assert.That(a0, Is.Not.Null, "K0 の住所が返る");
             Assert.That(a1, Is.Not.Null, "K1 の住所が返る");
             Assert.That(a2, Is.Not.Null, "K2 の住所が返る");
-            Assert.That(a0, Does.Match(@"^A1([\s\S]*)C1\1Jp$"), "K0");
+            int g0 = MaxGap(a0, "A1", "C1", "Jp");   // 順に含まれなければ失敗
             Assert.That(a1, Is.EqualTo(a0), "K1（PostalCode が空文字）は K0（NULL）と同じ");
-            Assert.That(a2, Does.Match(@"^A1([\s\S]*)C1\1R1\1P1\1Jp$"), "K2");
+            int g2 = MaxGap(a2, "A1", "C1", "R1", "P1", "Jp");
+            Assert.That(g0, Is.LessThanOrEqualTo(g2), "空の要素の分の区切りが残っている：K0=[" + a0 + "] K2=[" + a2 + "]");
         }
 
         [Test, Basis("EV-ORD-201"), Basis("共通仕様 4 節（空値の表示）"), Basis("ORD-T1")]
@@ -1721,7 +1741,7 @@ namespace WSServer_sample.Tests
             Assert.That(rv.CustomerPhone, Is.EqualTo("03-1234-5678"));
             Assert.That(rv.RowVersion, Is.EqualTo(1));
             Assert.That(rv.CustomerAddress, Is.Not.Null);
-            Assert.That(rv.CustomerAddress, Does.Match(@"^A1([\s\S]*)C1\1R1\1P1\1Jp$"), "区切りは期待にしない");
+            Assert.That(rv.CustomerAddress, Does.Match(@"A1[\s\S]*C1[\s\S]*R1[\s\S]*P1[\s\S]*Jp"), "区切りは期待にしない");
         }
 
         [Test, Basis("EV-ORD-301"), Basis("共通仕様 9.1 節")]
@@ -1916,7 +1936,7 @@ namespace WSServer_sample.Tests
             Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage);
             Assert.That(rv.CustomerPhone, Is.EqualTo("03-1234-5678"));
             Assert.That(rv.CustomerAddress, Is.Not.Null);
-            Assert.That(rv.CustomerAddress, Does.Match(@"^A1([\s\S]*)C1\1R1\1P1\1Jp$"), "区切りは期待にしない");
+            Assert.That(rv.CustomerAddress, Does.Match(@"A1[\s\S]*C1[\s\S]*R1[\s\S]*P1[\s\S]*Jp"), "区切りは期待にしない");
         }
 
         [Test, Basis("EV-ORD-302"), Basis("ORD-T6")]
@@ -1939,8 +1959,10 @@ namespace WSServer_sample.Tests
         public void OrdTfCustomer_空の要素は空()
         {
             string k0 = data.NewCustomer('K', address: "A1", city: "C1", region: null, postalCode: "", country: "Jp");
+            string k2 = data.NewCustomer('K', address: "A1", city: "C1", region: "R1", postalCode: "P1", country: "Jp");   // 空の要素だけが違う全要素ありの基準
 
             OrdTfReturnValue rv = CustomerInfo(k0);
+            OrdTfReturnValue rv2 = CustomerInfo(k2);
 
             Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage);
             Assert.That(rv.ShipName, Is.EqualTo(data.CustomerNames[k0]), "顧客が読めている");
@@ -1948,7 +1970,12 @@ namespace WSServer_sample.Tests
             Assert.That(rv.ShipRegion, Is.Null.Or.Empty);
             Assert.That(rv.ShipPostalCode, Is.Null.Or.Empty);
             Assert.That(rv.CustomerAddress, Is.Not.Null);
-            Assert.That(rv.CustomerAddress, Does.Match(@"^A1([\s\S]*)C1\1Jp$"), "空の要素を詰める");
+            Assert.That(rv2.ErrorFlag, Is.False, rv2.ErrorMessage);
+            Assert.That(rv2.CustomerAddress, Is.Not.Null);
+            // 区切りの文字は期待にしない（DEC-ORD-45）。要素が順に含まれ、空の要素の分の区切りが残らない
+            int g0 = MaxGap(rv.CustomerAddress, "A1", "C1", "Jp");
+            int g2 = MaxGap(rv2.CustomerAddress, "A1", "C1", "R1", "P1", "Jp");
+            Assert.That(g0, Is.LessThanOrEqualTo(g2), "空の要素を詰める：K0=[" + rv.CustomerAddress + "] K2=[" + rv2.CustomerAddress + "]");
         }
 
         [Test, Basis("EV-ORD-302"), Basis("ERR-NOTFOUND")]
@@ -4311,7 +4338,7 @@ namespace WSServer_sample.Tests
             Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage);
             Assert.That(rv.ShipToText, Is.Not.Null, "宛先が返る");
             // 区切りは期待にしない。出荷先の 6 項目がこの順に並ぶ
-            Assert.That(rv.ShipToText, Does.Match(@"^ShipTo Co([\s\S]*)4-5-6 Ginza([\s\S]*)Chuo([\s\S]*)Tokyo([\s\S]*)104-0061([\s\S]*)Japan$"));
+            Assert.That(rv.ShipToText, Does.Match(@"ShipTo Co[\s\S]*4-5-6 Ginza[\s\S]*Chuo[\s\S]*Tokyo[\s\S]*104-0061[\s\S]*Japan"));
             foreach (string cust in new[] { "CustStreet", "CustCity", "CustRegion", "000-0000", "CustLand" })
             {
                 Assert.That(rv.ShipToText, Does.Not.Contain(cust), "顧客マスタの住所を使わない：" + cust);
@@ -4546,7 +4573,7 @@ namespace WSServer_sample.Tests
         [Test, Basis("EV-ORD-501"), Basis("SC-ORD-05-I05"), Basis("DEC-ORD-65")]
         public void OrdTfReport_宛先は空の要素を詰めて連結する()
         {
-            // 区切り文字は期待にしない（DEC-ORD-65）。要素が順に並び、区切りが同じ文字列で、空の要素の分の区切りが残らない
+            // 区切り文字は期待にしない（DEC-ORD-65）。要素が順に含まれ、空の要素の分の区切りが残らない（区切りの長さの最大が、全要素ありの o2 以下）
             int o0 = data.NewOrder(orderDate: D(2199, 3, 5), shipName: "S1", shipAddress: "A1", shipCity: "C1",
                 shipRegion: null, shipPostalCode: null, shipCountry: "Jp");
             int o1 = data.NewOrder(orderDate: D(2199, 3, 5), shipName: "S1", shipAddress: "A1", shipCity: "C1",
@@ -4563,9 +4590,10 @@ namespace WSServer_sample.Tests
             Assert.That(t0, Is.Not.Null, "o0 の宛先が返る");
             Assert.That(t1, Is.Not.Null, "o1 の宛先が返る");
             Assert.That(t2, Is.Not.Null, "o2 の宛先が返る");
-            Assert.That(t0, Does.Match(@"^S1([\s\S]*)A1\1C1\1Jp$"), "o0");
+            int g0 = MaxGap(t0, "S1", "A1", "C1", "Jp");   // 順に含まれなければ失敗
             Assert.That(t1, Is.EqualTo(t0), "o1（ShipPostalCode が空文字）は o0（NULL）と同じ");
-            Assert.That(t2, Does.Match(@"^S1([\s\S]*)A1\1C1\1R1\1P1\1Jp$"), "o2");
+            int g2 = MaxGap(t2, "S1", "A1", "C1", "R1", "P1", "Jp");
+            Assert.That(g0, Is.LessThanOrEqualTo(g2), "空の要素の分の区切りが残っている：o0=[" + t0 + "] o2=[" + t2 + "]");
             Assert.That(t3, Is.EqualTo(""), "o3（Ship* がすべて NULL）は空文字");
         }
 
