@@ -203,7 +203,7 @@ namespace MVC_Sample.E2ETests
         // ================================================================ 登録の表示（EV-ORD-301）
 
         [Test, Basis("EV-ORD-301"), Basis("SC-ORD-03-I01"), Basis("SC-ORD-03-I06"), Basis("SC-ORD-03-I09"), Basis("SC-ORD-03-I16"),
-            Basis("SC-ORD-03-I17"), Basis("SC-ORD-03-I18"), Basis("SC-ORD-03-B01"), Basis("SC-ORD-03-B03"), Basis("SC-ORD-03-B04"), Basis("DEC-ORD-39"), Basis("cmn-framework.md の画面共通")]
+            Basis("SC-ORD-03-I17"), Basis("SC-ORD-03-I18"), Basis("SC-ORD-03-B01"), Basis("SC-ORD-03-B03"), Basis("SC-ORD-03-B04"), Basis("DEC-ORD-39"), Basis("cmn-framework.md の画面共通"), Basis("DEC-ORD-88"), Basis("共通仕様 4 節（必須の＊）")]
         public async Task 登録_初期表示()
         {
             NewCtx();
@@ -237,6 +237,11 @@ namespace MVC_Sample.E2ETests
                 await Expect(Loc("#footer-buttons #btnMain" + i)).ToBeVisibleAsync();
             await Expect(Loc("#btnCancel")).ToBeEnabledAsync();
             await Expect(Loc("#footer-buttons #btnCancel")).ToHaveCountAsync(0);
+            // 必須の「＊」（HLD/Common.md 4 節・DEC-ORD-88）：顧客・担当者・受注日の見出し（label[for]）と、明細の商品・単価・割引率・数量の列見出し
+            foreach (string f in new[] { "CustomerID", "EmployeeID", "OrderDate" })
+                await Expect(Loc("label[for='" + f + "']")).ToHaveTextAsync(new Regex("＊$"));
+            foreach (string h in new[] { "商品", "単価", "割引率", "数量" })
+                await Expect(Loc("#lineList thead th").Filter(new LocatorFilterOptions { HasTextRegex = new Regex("^" + h) })).ToHaveTextAsync(new Regex("＊$"));
             await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
             // 入力欄は、受注情報 6 個・出荷先 6 個・明細の各行 4 個だけ
             await Expect(Loc("#contents input:not([type=hidden]):not([type=button]):not([type=submit]), #contents select, #contents textarea"))
@@ -279,7 +284,7 @@ namespace MVC_Sample.E2ETests
             await SelectAsync("#CustomerID", c.K);
 
             await Expect(Loc("#customerPhone")).ToHaveTextAsync("03-1111-1111");
-            await Expect(Loc("#customerAddress")).ToHaveTextAsync(new Regex(@"^A1([\s\S]*)C1\1R1\1P1\1Jp$"));   // 区切りは期待にしない
+            await Expect(Loc("#customerAddress")).ToHaveTextAsync(new Regex(@"A1[\s\S]*C1[\s\S]*R1[\s\S]*P1[\s\S]*Jp"));   // 要素が順に含まれる。区切りは期待にしない（DEC-ORD-45）
             await Expect(Loc("#ShipName")).ToHaveValueAsync(data.CustomerNames[c.K]);
             await Expect(Loc("#ShipAddress")).ToHaveValueAsync("A1");
             await Expect(Loc("#ShipCity")).ToHaveValueAsync("C1");
@@ -1053,6 +1058,178 @@ namespace MVC_Sample.E2ETests
             Assert.That(dialogs, Is.Empty, "確認ダイアログが出ない");
         }
 
+        // ================================================================ キャンセルで入力途中の日付（OrdTfEditFollowup）
+        // 仕様：docs/spec/test3-testfirst-OrdTfEditFollowup-mvc-core-tests.md（NorthwindDbSampleSpec@80dbe49）の 10 章（MF-1〜MF-4。決定 2）。
+
+        /// <summary>要求納期が NULL の編集用の受注（ほかは NewEditOrder と同じ）</summary>
+        private int NewEditOrderNoRequired(Ctx c)
+        {
+            return data.NewOrder(customerId: c.K, employeeId: c.E, orderDate: new DateTime(2198, 3, 5),
+                shipVia: c.S, freight: 5.00m, shipName: "ShipTo Co", shipAddress: "4-5-6 Ginza", shipCity: "Chuo", shipRegion: "Tokyo",
+                shipPostalCode: "104-0061", shipCountry: "Japan");
+        }
+
+        /// <summary>登録（一覧から新規登録へ）か編集（要求納期が NULL の受注）の画面を開く。受注 ID（登録は 0）を返す</summary>
+        private async Task<int> OpenFromAsync(string mode, Ctx c, bool viaList)
+        {
+            if (mode == "編集")
+            {
+                int o = NewEditOrderNoRequired(c);
+                await OpenEditAsync(o);
+                await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+                return o;
+            }
+            if (viaList)
+            {
+                // 一覧から新規登録へ（一覧へ戻ることを確かめるケース用。顧客 K の受注を 1 件入れる）
+                data.NewOrder(customerId: c.K, orderDate: new DateTime(2198, 3, 5));
+                await page.GotoAsync("/OrdTf");
+                await ClickAsync("#btnNew");
+            }
+            else
+            {
+                await OpenNewAsync();   // 登録画面を直接開く（K の受注は入れない）
+            }
+            await Expect(Loc("#orderId")).ToHaveTextAsync("（登録時に採番）");
+            return 0;
+        }
+
+        [TestCase("登録")]
+        [TestCase("編集")]
+        [Basis("EV-ORD-309"), Basis("画面遷移 F-3"), Basis("DEC-ORD-37"), Basis("決定のレポートの決定 2（範囲）"), Basis("規約：画面共通（キャンセルの変更の判定では入力途中の値を変更ありとみなす）")]
+        public async Task キャンセル_日付が入力途中なら変更ありとみなして確認する(string mode)
+        {
+            Ctx c = NewCtx();
+            int o = await OpenFromAsync(mode, c, false);
+            await DateInput.TypePartialAsync(page, "#RequiredDate");
+            acceptDialog = false;
+            List<string> posts = DateInput.RecordPosts(page);
+
+            await ClickAsync("#btnCancel");
+
+            await DateInput.ExpectNoPostAsync(page, posts);
+            Assert.That(dialogs, Is.EqualTo(new List<string> { MsgCancel }), "確認ダイアログが 1 回");
+            // 取り消されても移る作りを、移る前の評価で通さないよう、POST の確かめの後に置く
+            if (mode == "編集")
+            {
+                await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+                await Expect(Loc("#detailList")).ToHaveCountAsync(0);
+                Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(1));
+                Assert.That(TestData.GetOrder(o).ShipCity, Is.EqualTo("Chuo"));
+            }
+            else
+            {
+                await Expect(Loc("#orderId")).ToHaveTextAsync("（登録時に採番）");
+                await Expect(Loc("#orderList")).ToHaveCountAsync(0);
+                Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(0));
+            }
+            Assert.That(await DateInput.IsBadInputAsync(page, "#RequiredDate"), Is.True, "入力途中のまま");
+        }
+
+        [TestCase("登録")]
+        [TestCase("編集")]
+        [Basis("EV-ORD-309"), Basis("画面遷移 F-2"), Basis("画面遷移 F-3"), Basis("決定のレポートの決定 2（範囲）"), Basis("規約：画面共通（入力を捨てる送信は止めない）")]
+        public async Task キャンセル_日付が入力途中でも確認で承認すると一覧か詳細へ戻る(string mode)
+        {
+            Ctx c = NewCtx();
+            int o = await OpenFromAsync(mode, c, true);
+            await DateInput.TypePartialAsync(page, "#RequiredDate");
+            acceptDialog = true;
+
+            await ClickAsync("#btnCancel");
+
+            if (mode == "編集")
+            {
+                await Expect(Loc("#detailList")).ToBeVisibleAsync();
+                await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+                await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+                Assert.That(dialogs, Is.EqualTo(new List<string> { MsgCancel }));
+                Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(1));
+            }
+            else
+            {
+                await Expect(Loc("#orderList")).ToBeVisibleAsync();
+                await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+                await ExpectNoRowOfKindAsync(Loc("#messageArea"), MsgKind.Error);   // 形式の違反の文言は定めない（DEC-ORD-30）。エラーの行の有無で見る
+                Assert.That(dialogs, Is.EqualTo(new List<string> { MsgCancel }));
+                Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(1));
+            }
+        }
+
+        [TestCase("登録の要求納期")]
+        [TestCase("登録の受注日")]
+        [TestCase("編集の要求納期")]
+        [Basis("決定のレポートの決定 2（範囲）"), Basis("規約：画面共通（確認で取り消したら、その項目の直下に形式の違反を出す）"), Basis("EV-ORD-309"), Basis("画面遷移 F-3"), Basis("VAL-DATE"), Basis("DEC-ORD-30"), Basis("DEC-CMN-05"), Basis("決定のレポートの決定 8・9（ケース 3 の判断。規約の適用）")]
+        public async Task キャンセル_日付が入力途中のまま確認で取り消すとその欄の直下に形式の違反が出る(string kind)
+        {
+            string mode = kind.StartsWith("編集") ? "編集" : "登録";
+            string field = kind.EndsWith("受注日") ? "OrderDate" : "RequiredDate";
+            string other = field == "OrderDate" ? "RequiredDate" : "OrderDate";
+            Ctx c = NewCtx();
+            int o = await OpenFromAsync(mode, c, false);
+
+            // 文言の取得：同じモードの同じ欄で、保存を止めたときの文言を T として控える
+            await DateInput.TypePartialAsync(page, "#" + field);
+            await ClickAsync("#btnMain1");
+            await SubmitGuard.ExpectNoProgressDialogAsync(page);
+            await Expect(Loc("#" + field + "Error")).ToHaveTextAsync(NonEmpty);
+            string t = (await Loc("#" + field + "Error").TextContentAsync()).Trim();
+            Assert.That(t, Is.Not.Empty);
+
+            // 本番：同じ URL を開き直した（何も出ていない）画面で
+            if (mode == "編集") { await OpenEditAsync(o); await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString()); }
+            else { await OpenNewAsync(); await Expect(Loc("#orderId")).ToHaveTextAsync("（登録時に採番）"); }
+            await DateInput.TypePartialAsync(page, "#" + field);
+            await Expect(Loc("#" + field + "Error")).ToHaveTextAsync(Empty);   // 前提：まだ何も出ていない
+            acceptDialog = false;
+            List<string> posts = DateInput.RecordPosts(page);
+
+            await ClickAsync("#btnCancel");
+
+            await DateInput.ExpectNoPostAsync(page, posts);
+            Assert.That(dialogs, Is.EqualTo(new List<string> { MsgCancel }), "確認ダイアログが 1 回");
+            await Expect(Loc("#orderId")).ToHaveTextAsync(mode == "編集" ? o.ToString() : "（登録時に採番）");
+            await Expect(Loc("#" + field + "Error")).ToHaveTextAsync(t);   // 保存を止めたときと同じ文言（同じ欄に 2 種類を出さない）
+            await Expect(Loc("#" + field + "Error")).ToHaveClassAsync(Danger);
+            await Expect(Loc("#" + other + "Error")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+            Assert.That(await DateInput.IsBadInputAsync(page, "#" + field), Is.True, "入力途中の値がそのまま残る");
+            if (mode == "編集")
+                Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(1));
+            else
+                Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(0));
+        }
+
+        [TestCase("登録")]
+        [TestCase("編集")]
+        [Basis("EV-ORD-309"), Basis("DEC-ORD-37"), Basis("決定のレポートの決定 2（範囲）"), Basis("規約：画面共通（キャンセルの変更の判定では入力途中の値を変更ありとみなす）")]
+        public async Task キャンセル_日付を入力途中にしてから空に戻せば確認なしで戻る(string mode)
+        {
+            Ctx c = NewCtx();
+            int o = await OpenFromAsync(mode, c, true);
+            await DateInput.TypePartialAsync(page, "#RequiredDate");
+            await page.FillAsync("#RequiredDate", "");
+            Assert.That(await DateInput.IsBadInputAsync(page, "#RequiredDate"), Is.False, "前提：入力途中でなくなった");
+            Assert.That(await page.Locator("#RequiredDate").InputValueAsync(), Is.EqualTo(""), "前提：値は空");
+            acceptDialog = true;
+
+            await ClickAsync("#btnCancel");
+
+            if (mode == "編集")
+            {
+                await Expect(Loc("#detailList")).ToBeVisibleAsync();
+                await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+                Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(1));
+            }
+            else
+            {
+                await Expect(Loc("#orderList")).ToBeVisibleAsync();
+                await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+                Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(1));
+            }
+            Assert.That(dialogs, Is.Empty, "確認ダイアログが出ない");
+        }
+
         // ================================================================ 受注管理の直し（OrdTfRevise）
         // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md（NorthwindDbSampleSpec@9be21c0）の 3.2。
 
@@ -1626,7 +1803,7 @@ namespace MVC_Sample.E2ETests
             await QuietAsync();
         }
 
-        [Test, Basis("規約：同時に当たるメッセージ"), Basis("EV-ORD-308"), Basis("ERR-VALIDATION"), Basis("ORD-T3"), Basis("OD-T3"), Basis("DEC-CMN-04"), Basis("DEC-ORD-31")]
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("EV-ORD-308"), Basis("ERR-VALIDATION"), Basis("ORD-T3"), Basis("OD-T3"), Basis("DEC-CMN-04"), Basis("DEC-ORD-31"), Basis("DEC-ORD-89")]
         public async Task 保存_検証エラーが複数なら1行ずつ出る()
         {
             Ctx c = NewCtx();
@@ -1640,13 +1817,17 @@ namespace MVC_Sample.E2ETests
 
             await ClickAsync("#btnMain1");
 
-            // 登録の画面に留まり、エラーが 2 行（まとめない）。廃番にした商品の明細の選択は期待にしない
+            // 登録の画面に留まり、エラーが 2 行（まとめない）。廃番にした商品の選択は残る（DEC-ORD-89）
             await Expect(Loc("#orderId")).ToHaveTextAsync("（登録時に採番）");
             await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(NonEmpty), ErrorRow("廃番商品は指定できません。"));
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(c.K);
             await Expect(Loc("#EmployeeID")).ToHaveValueAsync(c.E.ToString());
             await Expect(Loc("#OrderDate")).ToHaveValueAsync("2198-04-02");
             await Expect(Loc("#RequiredDate")).ToHaveValueAsync("2198-04-01");
+            // 描き直しの後の並びは仕様に無いので、行は位置でなく選択で探す
+            ILocator pRows = Lines.Filter(new LocatorFilterOptions { Has = Loc(".line-product option:checked[value='" + p + "']") });
+            await Expect(pRows).ToHaveCountAsync(1);
+            await Expect(pRows.Locator(".line-product option[value='" + p + "']")).ToHaveCountAsync(1);
             Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(0));
         }
 
@@ -1796,6 +1977,156 @@ namespace MVC_Sample.E2ETests
                 Assert.That(n, Is.EqualTo(o.ToString()));
                 Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(2));
             }
+        }
+
+        // ================================================================ 受注詳細の登録・編集の追加（OrdTfEditFollowup。DEC-ORD-87・89・90）
+        // 仕様：docs/spec/test3-testfirst-OrdTfEditFollowup-mvc-core-tests.md（NorthwindDbSampleSpec@80dbe49）の 2 章（MC-2・MC-3・MC-5〜MC-7）。
+
+        /// <summary>保存（#btnMain1）を押し、保存の POST（/OrdTf/ への POST。302 でよい）の応答を待つ。応答の後に DB を読むため（WaitForLoadStateAsync は押した直後の前のページの状態ですぐ戻るので使わない）</summary>
+        private async Task ClickSaveAndWaitPostAsync()
+        {
+            await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+            await page.RunAndWaitForResponseAsync(async () => await page.ClickAsync("#btnMain1"),
+                r => r.Request.Method == "POST" && r.Url.Contains("/OrdTf/"));
+        }
+
+        /// <summary>編集を開き、#ShipCity を Osaka に変え、他の利用者の出荷確定（ShipOrder）を模す。出荷確定の後の RowVersion を返す</summary>
+        private async Task<int> OpenEditChangeAndShipAsync(int o)
+        {
+            await OpenEditAsync(o);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await SetAsync("#ShipCity", "Osaka");
+            TestData.ShipOrder(o);
+            return TestData.GetOrder(o).RowVersion;
+        }
+
+        [Test, Basis("DEC-ORD-87"), Basis("EV-ORD-301"), Basis("規約：画面共通（当たらないメッセージは出さない）"), Basis("ORD-T4"), Basis("ERR-CONFLICT"), Basis("EV-ORD-301"), Basis("EV-ORD-308"), Basis("規約：同時に当たるメッセージ")]
+        public async Task 保存_出荷確定の後の保存は受注詳細へ戻りERR_CONFLICTと出荷済のエラーを出す()
+        {
+            Ctx c = NewCtx();
+            int o = NewEditOrder(c);
+            data.NewDetail(o, c.P1, 10.00m, 1, 0f);
+            int shippedVersion = await OpenEditChangeAndShipAsync(o);
+
+            await ClickSaveAndWaitPostAsync();
+
+            await Expect(Loc("#detailList")).ToBeVisibleAsync();
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await Expect(Loc("#CustomerID")).ToHaveCountAsync(0);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgConflict), ErrorRow(MsgShipped));
+            TestData.OrderRow row = TestData.GetOrder(o);
+            Assert.That(row.ShipCity, Is.EqualTo("Chuo"));
+            Assert.That(row.ShippedDate, Is.EqualTo(DateTime.Today));
+            Assert.That(row.RowVersion, Is.EqualTo(shippedVersion));
+
+            // 古い ERR-CONFLICT が残って、次に開いた画面に出ない（EV-ORD-301 のページ読み込みの出力に ERR-CONFLICT は無い）
+            await OpenNewAsync();
+            await Expect(Loc("#orderId")).ToHaveTextAsync("（登録時に採番）");
+            await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+        }
+
+        [Test, Basis("ORD-T4"), Basis("EV-ORD-308"), Basis("ERR-CONFLICT"), Basis("DEC-ORD-34")]
+        public async Task 保存_編集中に出荷確定された後の保存は受注を書き換えない()
+        {
+            Ctx c = NewCtx();
+            int o = NewEditOrder(c);
+            data.NewDetail(o, c.P1, 10.00m, 1, 0f);   // 明細 1 行（無いと検証エラーで止まり、RowVersion の守りが無くても通る）
+            int shippedVersion = await OpenEditChangeAndShipAsync(o);
+
+            await ClickSaveAndWaitPostAsync();   // 応答の後に DB を読む
+
+            TestData.OrderRow row = TestData.GetOrder(o);
+            Assert.That(row.ShipCity, Is.EqualTo("Chuo"));
+            Assert.That(row.ShippedDate, Is.EqualTo(DateTime.Today));
+            Assert.That(row.RowVersion, Is.EqualTo(shippedVersion));
+        }
+
+        [Test, Basis("DEC-ORD-89"), Basis("ERR-VALIDATION"), Basis("OD-T3"), Basis("EV-ORD-308")]
+        public async Task 保存_編集で足した行の商品が廃番になっても再描画でその行の選択を残す()
+        {
+            Ctx c = NewCtx();
+            int p = data.NewProduct(mark: 'P', unitPrice: 10.00m, unitsInStock: 100);
+            int o = NewEditOrder(c);
+            data.NewDetail(o, c.P1, 10.00m, 1, 0f);
+            await OpenEditAsync(o);
+            await Expect(Lines).ToHaveCountAsync(1);
+            await ClickAsync("#btnAddLine");
+            await Expect(Lines).ToHaveCountAsync(2);
+            await LineSelectAsync(1, p);
+            await LineSetAsync(1, "line-quantity", "1");
+            TestData.SetDiscontinued(p);
+
+            await ClickAsync("#btnMain1");
+
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow("廃番商品は指定できません。"));
+            await Expect(Lines).ToHaveCountAsync(2);
+            ILocator pRow = Lines.Filter(new LocatorFilterOptions { Has = page.Locator(".line-product option:checked[value='" + p + "']") });
+            await Expect(pRow).ToHaveCountAsync(1);
+            await Expect(pRow.Locator(".line-product option[value='" + p + "']")).ToHaveCountAsync(1);
+            ILocator aRow = Lines.Filter(new LocatorFilterOptions { Has = page.Locator(".line-product option:checked[value='" + c.P1 + "']") });
+            await Expect(aRow).ToHaveCountAsync(1);
+            await Expect(aRow.Locator(".line-product option[value='" + p + "']")).ToHaveCountAsync(0);
+            Assert.That(TestData.GetDetails(o).Count, Is.EqualTo(1));
+            Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(1));
+        }
+
+        [Test, Basis("DEC-ORD-89"), Basis("ERR-VALIDATION"), Basis("OD-T3"), Basis("EV-ORD-308"), Basis("DEC-ORD-49")]
+        public async Task 保存_編集で商品を替えた行の商品が廃番になっても再描画でその行の選択を残す()
+        {
+            Ctx c = NewCtx();
+            int a = data.NewProduct(name: "EditTf A", unitPrice: 10.00m, unitsInStock: 100);
+            int b = data.NewProduct(name: "EditTf B", unitPrice: 20.00m, unitsInStock: 100);
+            int p = data.NewProduct(mark: 'P', unitPrice: 30.00m, unitsInStock: 100);
+            int o = NewEditOrder(c);
+            data.NewDetail(o, a, 10.00m, 1, 0f);
+            data.NewDetail(o, b, 20.00m, 1, 0f);
+            await OpenEditAsync(o);
+            await Expect(Lines).ToHaveCountAsync(2);
+            await Expect(Row(0).Locator(".line-product")).ToHaveValueAsync(a.ToString());   // 商品名の昇順（EV-ORD-301 手順 3-4）
+            await LineSelectAsync(0, p);
+            await Expect(Row(0).Locator(".line-product")).ToHaveValueAsync(p.ToString());
+            TestData.SetDiscontinued(p);
+
+            await ClickAsync("#btnMain1");
+
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow("廃番商品は指定できません。"));
+            await Expect(Lines).ToHaveCountAsync(2);
+            ILocator pRow = Lines.Filter(new LocatorFilterOptions { Has = page.Locator(".line-product option:checked[value='" + p + "']") });
+            await Expect(pRow).ToHaveCountAsync(1);
+            await Expect(pRow.Locator(".line-product option[value='" + p + "']")).ToHaveCountAsync(1);
+            ILocator bRow = Lines.Filter(new LocatorFilterOptions { Has = page.Locator(".line-product option:checked[value='" + b + "']") });
+            await Expect(bRow).ToHaveCountAsync(1);
+            await Expect(bRow.Locator(".line-product option[value='" + p + "']")).ToHaveCountAsync(0);
+            Assert.That(TestData.GetDetails(o).Count, Is.EqualTo(2));
+            Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(1));
+        }
+
+        [Test, Basis("DEC-ORD-90"), Basis("DEC-CMN-02"), Basis("ORD-T5"), Basis("DEC-ORD-43"), Basis("EV-ORD-301"), Basis("SC-ORD-03-I16")]
+        public async Task 編集_明細が0件の受注は空行を1行出す()
+        {
+            Ctx c = NewCtx();
+            int o = NewEditOrder(c);   // 送料 5.00・明細なし
+
+            await OpenEditAsync(o);
+
+            await Expect(Lines).ToHaveCountAsync(1);
+            await Expect(Row(0).Locator(".line-product")).ToHaveValueAsync("");
+            await Expect(Row(0).Locator(".line-discount")).ToHaveValueAsync(NumRe(0m));
+            await Expect(Row(0).Locator(".line-quantity")).ToHaveValueAsync("1");
+            await Expect(Row(0).Locator(".line-remove")).ToBeDisabledAsync();
+            await Expect(Loc("#subtotal")).ToHaveTextAsync("0.00");
+            await Expect(Loc("#total")).ToHaveTextAsync("5.00");
+            await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+
+            await ClickAsync("#btnMain1");
+
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await Expect(Row(0).Locator(".line-product-error")).ToHaveTextAsync(NonEmpty);
+            await Expect(Row(0).Locator(".line-product-error")).ToHaveClassAsync(Danger);
+            Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(1));
+            Assert.That(TestData.GetDetails(o).Count, Is.EqualTo(0));
         }
     }
 }

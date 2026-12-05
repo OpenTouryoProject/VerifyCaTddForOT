@@ -26,9 +26,9 @@ namespace MVC_Sample.E2ETests
         private static readonly Regex Info = new Regex(@"\btext-info\b");
         private static readonly Regex Empty = new Regex(@"^\s*$");
 
-        /// <summary>宛先の連結：出荷先の 6 項目がこの順に並ぶ（区切りは期待にしない。DEC-ORD-65）</summary>
+        /// <summary>宛先の連結：出荷先の 6 項目がこの順に含まれる（区切り・前後の文字列は期待にしない。DEC-ORD-65）</summary>
         private static readonly Regex ShipToPattern =
-            new Regex(@"^\s*ShipTo Co([\s\S]*)4-5-6 Ginza([\s\S]*)Chuo([\s\S]*)Tokyo([\s\S]*)104-0061([\s\S]*)Japan\s*$");
+            new Regex(@"ShipTo Co([\s\S]*)4-5-6 Ginza([\s\S]*)Chuo([\s\S]*)Tokyo([\s\S]*)104-0061([\s\S]*)Japan");
 
         private IBrowserContext context;
         private IPage page;

@@ -203,3 +203,65 @@
 - **MF-1〜MF-3 で最初から通るケースがあれば**、`btnCancel` の該当箇所を 1 か所ずつ一時的に壊して落ちることを確かめる。
 - **`Edit.cshtml` を書き換えた直後の最初の画面は、ビューのコンパイルで時間切れになることがある**（ケース 1 の段 2 の FU-4 の最初の壊す確かめで、`#btnNew` の click が 5 秒を超えた。Core はビルド時にコンパイルされるので、組み直した後の最初のアプリの起動の遅さによる可能性がある）。流し直して意図した落ち方を得る。時間切れは流しの揺れとして記録する。
 - 段 4（実装）の後、B層は変えない（ビューだけ）ので、B層は流さない。
+
+## 11. 段 2（Red）の結果（2026-12-05。HEAD の実装で実測。見込み 2.4・10.3 を実測で置き換えた）
+
+### 11.1 流しの記録（件数は `scripts/db-counts.ps1`：どの流しの前後も `Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21 MaxOrderID=11077`。テストのデータの残りなし。trx：`C:\Users\nishi\AppData\Local\Temp\res2\r2_*.trx`）
+
+| 流し | 開始〜終了 | 結果 | 重なり（流しの始めに見えたもの） |
+| --- | --- | --- | --- |
+| E2E `OrdTfEditScreenTests` 全件 | 20:44:55〜20:50:14 | 合格 77・失敗 12・合計 89（失敗は 11.2 の 12 件だけ） | 0 件 |
+| E2E `OrdTfDetailScreenTests` 全件 | 20:50:15〜20:52:28 | 合格 29・失敗 0 | **このリポジトリの外の E2E**：`iisexpress.exe`（PID 32568。`/config:C:\MultiPurposeAuthSite\root\programs\Tests\E2ETests\Result\applicationhost.config /site:MPAS48`）と `iisexpresstray.exe`（PID 25512） |
+| E2E `OrdTfReportScreenTests` 全件 | 20:52:32〜20:54:46 | 合格 21・失敗 0 | 上に加え、外の `iisexpress.exe`（PID 11508。`applicationhost.xs.config`）・`dotnet.exe`（PID 2072。`dotnet test C:\MultiPurposeAuthSite\root\programs\Tests\E2ETests\E2ETests.csproj …`）・`testhost.exe`（PID 30588。`…\MultiPurposeAuthSite.Tests.E2E…`） |
+| B層 net10.0 全件（`MVC_Sample_Core\MVC_Sample.Tests`。**`Shared\` を壊して戻した後**） | 20:59:53〜21:00:55 | 合格 355・失敗 0 | 0 件 |
+| B層 net48 全件（MSBuild で組んで `dotnet test --no-build`。同上） | 21:00:56〜21:02:02 | 合格 355・失敗 0 | 0 件 |
+| E2E `OrdTfScreenTests` 全件 | 21:02:18〜21:07:55 | 合格 106・失敗 0 | 0 件（外の E2E は終わっていた） |
+| E2E `OrdTfShipScreenTests` 全件 | 21:07:56〜21:09:52 | 合格 51・失敗 0 | 0 件 |
+
+- **流しの始めの揺れ：無し**。どの流しも、`TimeoutException`・`Expect` 以外の例外は 0 件（失敗はすべて `Expect`・`Assert` の期待での失敗）。Core の `dotnet run` で組み直した後の最初の流し（Edit 20:44）も、起動の待ちを含めて揺れなし。**温め（WU-1 相当）は足さない**（5-3 のとおり）。
+- 重なり：Detail・Report の流しの間、外のリポジトリの E2E（`C:\MultiPurposeAuthSite`）が動いていた。Detail は 29 件で 2 分 13 秒、Report は 21 件で 2 分 14 秒（Report は件数に対して遅い。外の E2E との重なりによる負荷とみる。結果・揺れへの影響は無し）。Screen・Ship の流しの前には外のプロセスは見えなかった。
+- 流しの前後で、このリポジトリの `iisexpress`・`testhost`・`vstest` は 0 件。**終わりの確かめ（21:09 の後）で、外のリポジトリのものを含めて `iisexpress`・`testhost`・`vstest` は 0 件**。
+
+### 11.2 Red：落ちた 12 件と落ち方（HEAD の実装。すべて `Expect`・`Assert` の失敗）
+
+| ケース | 落ち方（実際の値） |
+| --- | --- |
+| MC-1 `登録_初期表示` | `Locator expected to have text matching regex '＊$' / But was: '単価'`（`#lineList thead th` の `^単価`）。顧客・担当者・受注日・商品の＊は通り、単価で止まる（割引率は単価の次なので、まだ評価されていない） |
+| MC-2 `保存_出荷確定の後の保存は受注詳細へ戻りERR_CONFLICTと出荷済のエラーを出す` | `行の数が違う（期待 2：Error:他の利用者によって更新されています。… , Error:出荷済の受注は編集できません。／実際 1：[(text-danger) 出荷済の受注は編集できません。]）`。**2.4 の見込みどおり**、詳細に出荷済の 1 行だけで、`ERR-CONFLICT` が出ない。**その後の「次に開いた登録画面の `#messageArea` が空」は、手前の 2 行の確かめで落ちるので、HEAD では評価されない**（段 4 の実装の後に効くことを確かめる。段 4 の確かめに回した） |
+| MC-4 `保存_検証エラーが複数なら1行ずつ出る` | `Locator expected to have count '1' / But was: '0'`（`#lineList tbody tr` を `.line-product option:checked[value='15121']` で探した行が 0 行。廃番にした P の選択が残らない） |
+| MC-5 `保存_編集で足した行の商品が廃番になっても再描画でその行の選択を残す` | 同じ形：`count '1' / But was: '0'`（`value='15154'`） |
+| MC-6 `保存_編集で商品を替えた行の商品が廃番になっても再描画でその行の選択を残す` | 同じ形：`count '1' / But was: '0'`（`value='15149'`） |
+| MF-1 `登録`・`編集` | `Assert.That(dialogs, Is.EqualTo(new List<string> { MsgCancel }))`：`Expected is … with 1 elements, actual is … with 0 elements`（確認ダイアログが 0 回） |
+| MF-2 `登録`・`編集` | 同じ：`actual is … with 0 elements`／`Missing: < "入力内容は保存されません。よろしいですか？" >` |
+| MF-3 `登録の要求納期`・`編集の要求納期` | MF-1 と同じ（確認が 0 回で落ちる） |
+| MF-3 `登録の受注日` | 確認は出る（初期値のある欄）が、`Locator expected to have text '日付は yyyy/MM/dd の形式で指定してください。' / But was: ''`（`#OrderDateError` が空のまま） |
+
+- **見込み（2.4・10.3）との差**：なし（MC-1・MC-2・MC-4〜MC-6・MF-1〜MF-3 の 12 件が Red、MC-3・MC-7・MF-4×2・MA-1〜MA-3 が最初から通る、のとおり）。MC-1 の落ち方だけ、見込みの「単価・割引率の 2 つ」ではなく単価の 1 つ目で止まる（`Expect` は先に落ちた所で止まる）。
+
+### 11.3 最初から通ったケースと壊す確かめ（TESTING.md 4。壊したファイルはすべて元に戻し、更新時刻を今にして `git status`・`git diff --stat` で差分が無いことを確かめた）
+
+| ケース | 壊し方 | 落ち方（実際の値） |
+| --- | --- | --- |
+| MF-4 `登録`・`編集`（HEAD で合格） | `Edit.cshtml` に 2 か所を足した：`btnCancel` の登録の前に `var dateTouched = false; ['OrderDate','RequiredDate'].forEach(function (id) { byId(id).addEventListener('input', function () { dateTouched = true; }); });`、判定を `if ((snapshot() !== initial || dateTouched) && !window.confirm(MSG_CANCEL)) return;` に（入力途中にした後に空に戻しても確認が出る作り） | 2 件とも落ちた（20:55:52〜20:56:49）：`Assert.That(dialogs, Is.Empty) / Expected: <empty> / But was: < "入力内容は保存されません。よろしいですか？" >` |
+| MC-7 `編集_明細が0件の受注は空行を1行出す`（HEAD で合格） | `OrdTfController.cs` の `if (m.Lines.Count == 0) m.Lines.Add(new OrdTfEditRow());` をコメントアウト | 落ちた（20:57:02〜20:57:45）：`Locator expected to have count '1' / But was: '0'`（`#lineList tbody tr`） |
+| MC-3 `保存_編集中に出荷確定された後の保存は受注を書き換えない`（HEAD で合格） | `resource\Sql\OrdTfUpdateOrder.sql` の `AND RowVersion = @RowVersion` を `AND 1 = 1`（RowVersion の守りを外す。B層の更新の条件。この SQL は B層から読まれる） | 落ちた（20:57:56〜20:58:26）：`Expected: "Chuo" / But was: "Osaka"`（`ShipCity`。出荷確定の後の保存が受注を書き換えた）。同じ流しで MC-2 も落ちた |
+| MA-1 `詳細_顧客住所は空の要素を詰めて連結する`（HEAD で合格） | **壊し方 A**：`Shared\Business\OrdTfBusiness.cs` の `JoinAddress` の `if (!string.IsNullOrWhiteSpace(s)) list.Add(s);` を `list.Add(s);` に | 落ちた（20:58:34〜20:58:52）：`空の要素の分の区切りが残っている：K=[A1 C1   Jp] K2=[A1 C1 R1 P1 Jp] / Expected: less than or equal to 1 / But was: 3` |
+| MA-1・MA-2・MA-3（HEAD で合格） | **壊し方 B**：`JoinAddress` の `return string.Join(AddressSeparator, list);` を `list.Reverse(); return string.Join(…);` に | **4 件とも落ちた**（20:59:00〜20:59:30）：MA-1 `要素「C1」が順に含まれない：[Jp C1 A1]`、MA-2 `顧客選択_顧客情報と出荷先の既定値`：`Locator expected to have text matching regex 'A1[\s\S]*C1[\s\S]*R1[\s\S]*P1[\s\S]*Jp' / But was: 'Jp P1 R1 C1 A1'`、MA-3 `帳票_納品書の表示`・`帳票_請求書の表示`：`… matching regex 'ShipTo Co(…)Japan' / But was: 'Japan 104-0061 Tokyo Chuo 4-5-6 Ginza ShipTo Co'`（緩めた後も要素の順は見ている） |
+
+- **`Shared\`（B層・`OrdTfBusiness.cs`）と `resource\Sql\` を壊したので、戻した後に B層を net10.0 → net48 の順に全件流した**（11.1。355・355 合格）。壊した 4 つのファイル（`Edit.cshtml`・`OrdTfController.cs`・`OrdTfUpdateOrder.sql`・`OrdTfBusiness.cs` の 4 つ）は、退避した写しを戻して更新時刻を今にし、`git status` で変更が残っていないことを確かめた（`Edit.cshtml` は UTF-8 BOM 付きのまま）。
+
+### 11.4 期待値の変更に当たる差分（トレーラー `Expectation-Change:`。仕様 NorthwindDbSampleSpec@80dbe49）
+
+| ファイル | テスト | 変えた期待 | 根拠 |
+| --- | --- | --- | --- |
+| `MVC_Sample_Core\MVC_Sample.E2ETests\OrdTfDetailScreenTests.cs` | `詳細_顧客住所は空の要素を詰めて連結する`（MA-1） | `^A1([\s\S]*)C1\1Jp$` を、全要素ありの顧客 K2 の受注を足して `TextContentAsync` と `AddressGap.MaxGap` の比較（K の最大 ≤ K2 の最大）に変えた（区切りを定める部分を緩め、詰めを強めた） | DEC-ORD-18・45（決定 1） |
+| `…\OrdTfEditScreenTests.cs` | `顧客選択_顧客情報と出荷先の既定値`（MA-2） | `^A1([\s\S]*)C1\1R1\1P1\1Jp$` を `A1[\s\S]*C1[\s\S]*R1[\s\S]*P1[\s\S]*Jp`（要素が順に含まれること）に緩めた | DEC-ORD-45 |
+| `…\OrdTfReportScreenTests.cs` | `ShipToPattern`（`帳票_納品書の表示`・`帳票_請求書の表示`。MA-3） | `^\s*`・`\s*$` を外した（前後に何も無いことを求めない。6 要素が順に含まれること） | DEC-ORD-65 |
+| `…\OrdTfEditScreenTests.cs` | `保存_検証エラーが複数なら1行ずつ出る`（MC-4） | 「廃番にした商品の明細の選択は期待にしない」を、廃番にした商品の選択が残る期待（足す。`Basis("DEC-ORD-89")` も足した）に変えた。**強める側** | DEC-ORD-89 |
+
+足しただけ（期待値の変更でない）：`登録_初期表示` への＊の確かめ（MC-1。`Basis` に DEC-ORD-88・共通仕様 4 節を足した）・MC-2・MC-3・MC-5・MC-6・MC-7・MF-1〜MF-4・補助（`NewEditOrderNoRequired`・`OpenFromAsync`・`ClickSaveAndWaitPostAsync`・`OpenEditChangeAndShipAsync`）・`AddressGap.cs`（新規）。
+
+### 11.5 段 2 で置いた土台
+
+- **実装（ビュー・コントローラ・B層・SQL）は変えていない**（Red のために作りを変える必要が無かった。MC-1・MC-2・MC-4〜MC-6・MF-1〜MF-3 は、HEAD の作りで期待が落ちた）。壊す確かめで一時的に変えたものは、すべて戻した（11.3）。
+- 段 4 で確かめること：MC-2 の最後の確かめ（次に開いた登録画面の `#messageArea` が空）が効くこと（実装を一時的に、`Save` が `TempEditMessage` にも積んだままにして落ちることを見る）。
