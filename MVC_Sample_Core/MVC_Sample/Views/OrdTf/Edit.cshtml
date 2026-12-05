@@ -18,6 +18,7 @@
     //*  2026/11/25  実装役            検証エラーの描き直しで、自動で入れた出荷先の値（autoVals）を引き継ぐ（DEC-ORD-32）
     //*  2026/11/30  実装役            共通メッセージ領域を部分ビュー（1 件 1 行）に。script の警告・エラーの行だけを足し引き（受注管理のメッセージの重なり）
     //*  2026/12/01  実装役            保存の送信に二重送信の防止（検証の後に Fx_OnSubmit を呼び、false なら止める。OrdTfDoubleSubmit）
+    //*  2026/12/05  実装役            単価・割引率の列見出しに＊（DEC-ORD-88）。廃番にされた商品の選択を再描画で残す（DEC-ORD-89）。キャンセルの変更の判定に入力途中の日付を足し、確認で取り消したら欄の直下に形式の違反を出す（OrdTfEditFollowup。EV-ORD-309・DEC-ORD-37）
     //**********************************************************************************
 *@
 
@@ -38,6 +39,11 @@
         if (!string.IsNullOrEmpty(r.OrigProductID) && !list.Any(o => o.Value == r.OrigProductID))
         {
             list.Add(new OrdTfOption { Value = r.OrigProductID, Text = r.OrigName });
+        }
+        if (!string.IsNullOrEmpty(r.ProductID) && !list.Any(o => o.Value == r.ProductID))
+        {
+            // 再描画で、選択中の商品が選択肢に無いとき（廃番にされた商品。DEC-ORD-89）は、その行の選択肢にだけ足す
+            list.Add(new OrdTfOption { Value = r.ProductID, Text = string.IsNullOrEmpty(r.SelName) ? r.ProductID : r.SelName });
         }
         return list;
     }
@@ -78,6 +84,7 @@
             <input type="hidden" name="line_origDiscount" value="" />
             <input type="hidden" name="line_origQty" value="" />
             <input type="hidden" name="line_origName" value="" />
+            <input type="hidden" name="line_selName" value="" />
             <input type="hidden" name="line_missing" value="" />
             <input type="hidden" name="line_stock" value="" />
         </td>
@@ -224,8 +231,8 @@
         <thead>
             <tr>
                 <th>商品＊</th>
-                <th>単価</th>
-                <th>割引率</th>
+                <th>単価＊</th>
+                <th>割引率＊</th>
                 <th>価格</th>
                 <th>数量＊</th>
                 <th>在庫</th>
@@ -252,6 +259,7 @@
                         <input type="hidden" name="line_origDiscount" value="@r.OrigDiscount" />
                         <input type="hidden" name="line_origQty" value="@r.OrigQuantity" />
                         <input type="hidden" name="line_origName" value="@r.OrigName" />
+                        <input type="hidden" name="line_selName" value="" />
                         <input type="hidden" name="line_missing" value="@(r.Missing ? "1" : "")" />
                         <input type="hidden" name="line_stock" value="@r.Stock" />
                     </td>
@@ -477,7 +485,7 @@
         function snapshot() {
             var parts = [];
             Array.prototype.forEach.call(form.elements, function (el) {
-                if (!el.name || el.name === 'InitialSnapshot' || el.name === '__RequestVerificationToken') return;
+                if (!el.name || el.name === 'InitialSnapshot' || el.name === 'line_selName' || el.name === '__RequestVerificationToken') return;
                 if (el.type === 'button' || el.type === 'submit') return;
                 parts.push(el.name + '=' + el.value);
             });
@@ -516,8 +524,17 @@
             tbody.appendChild(row);
             updateRemoveButtons();
         });
+        // 日付の欄が入力途中（validity.badInput。ブラウザは value を空として返す）か。キャンセルの変更の判定では変更ありとみなす（規約「画面共通」）
+        function badDateFields() {
+            return ['OrderDate', 'RequiredDate'].filter(function (id) { return !!byId(id).validity.badInput; });
+        }
         byId('btnCancel').addEventListener('click', function () {
-            if (snapshot() !== initial && !window.confirm(MSG_CANCEL)) return;
+            var bad = badDateFields();
+            if ((snapshot() !== initial || bad.length > 0) && !window.confirm(MSG_CANCEL)) {
+                // 確認で取り消したら、入力途中の欄の直下に形式の違反を出す（保存を止めたときと同じ文言。黙って消さない）
+                bad.forEach(function (id) { byId(id + 'Error').textContent = MSG_DATE; });
+                return;
+            }
             location.href = form.dataset.cancelUrl;
         });
 
@@ -525,6 +542,11 @@
         // 送信を止めて項目の直下に形式の違反として出す（未入力として扱わない）
         form.addEventListener('submit', function (e) {
             var bad = false;
+            // 選択中の商品の文言を送る（再描画で、廃番にされた商品をその行の選択肢に足すため。DEC-ORD-89）
+            rows().forEach(function (r) {
+                var s = q(r, 'line-product');
+                r.querySelector('[name=line_selName]').value = s.selectedIndex >= 0 ? s.options[s.selectedIndex].text : '';
+            });
             [['OrderDate', 'OrderDateError'], ['RequiredDate', 'RequiredDateError']].forEach(function (p) {
                 var v = byId(p[0]);
                 var isBad = !!v.validity.badInput || (v.value !== '' && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v.value));

@@ -265,3 +265,24 @@
 
 - **実装（ビュー・コントローラ・B層・SQL）は変えていない**（Red のために作りを変える必要が無かった。MC-1・MC-2・MC-4〜MC-6・MF-1〜MF-3 は、HEAD の作りで期待が落ちた）。壊す確かめで一時的に変えたものは、すべて戻した（11.3）。
 - 段 4 で確かめること：MC-2 の最後の確かめ（次に開いた登録画面の `#messageArea` が空）が効くこと（実装を一時的に、`Save` が `TempEditMessage` にも積んだままにして落ちることを見る）。
+
+## 12. 段 4（Green）の結果（2026-12-05。実装を直した後）
+
+計画：[docs/plan/test3-testfirst-OrdTfEditFollowup-mvc-core.md](../plan/test3-testfirst-OrdTfEditFollowup-mvc-core.md)。変えたもの：`MVC_Sample_Core\MVC_Sample` の `Views\OrdTf\Edit.cshtml`・`Controllers\OrdTfController.cs`・`Models\ViewModels\OrdTfEditViewModel.cs`（ケース 1 の作りと見比べて）。**テスト・B層・`Shared\`・SQL・設定は変えていない**（B層は流さない）。
+
+### 12.1 流しの記録（件数は `scripts/db-counts.ps1`：どの流しの前後も `Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21 MaxOrderID=11077`。データの残りなし。trx：`C:\Users\nishi\AppData\Local\Temp\res3\r3_*.trx`）
+
+| 流し | 開始〜終了 | 結果 | 重なり |
+| --- | --- | --- | --- |
+| E2E `OrdTfEditScreenTests` 全件 | 21:25:04〜21:29:46 | **合格 89・失敗 0**（段 2 で Red だった 12 件がすべて合格。MC-1 の割引率の見出しも評価されて合格） | 0 件 |
+| E2E `OrdTfDetailScreenTests` 全件 | 21:29:47〜21:31:49 | 合格 29・失敗 0 | 0 件 |
+| E2E `OrdTfReportScreenTests` 全件 | 21:31:51〜21:33:03 | 合格 21・失敗 0 | 0 件 |
+| E2E `OrdTfScreenTests` 全件 | 21:33:04〜21:39:49 | 合格 106・失敗 0 | 0 件 |
+| E2E `OrdTfShipScreenTests` 全件 | 21:39:50〜21:42:27 | 合格 51・失敗 0 | 0 件 |
+
+- **流しの始めの揺れ：無し**（TimeoutException・Expect 以外の例外 0 件。ビューを書き換えた後の最初の流し〔Edit 21:25〕も、組み直しを含めて揺れなし）。外のリポジトリのものを含めて、流しの前後・終わりに `iisexpress`・`testhost`・`vstest` は 0 件。
+- `dotnet build MVC_Sample_Core\MVC_Sample\MVC_Sample.csproj` は 0 エラー（Core のビューはビルドでコンパイルされる）。UTF-8 BOM は 3 ファイルとも付いたまま。制御文字 0 件。
+
+### 12.2 MC-2 の最後の確かめ（次に開いた登録画面の `#messageArea` が空）が効くことの実測
+
+壊し方：`OrdTfController.cs` の `Edit` の出荷済の分岐で、詳細へ積んだ後に `carried` を `TempEditMessage` にも積み直した（取り出した行が残る作り。古い `ERR-CONFLICT` が次の画面に残る）。MC-2 だけ流した（21:42:44〜21:43:31）。**落ちた**（詳細の 2 行は通り、最後の確かめで落ちる）：`Locator expected to have text matching regex '^\s*$' / But was: '他の利用者によって更新されています。最新の内容を読み込み直してください。'`（次に開いた `/OrdTf/Edit?mode=new` の `#messageArea`）。戻した後（退避した写しを戻し、更新時刻を今にして組み直し）：差分は計画のとおりの 3 ファイルだけ。MC-2・MF・MC-5・MC-6 の 12 件が合格（`--no-build`）。

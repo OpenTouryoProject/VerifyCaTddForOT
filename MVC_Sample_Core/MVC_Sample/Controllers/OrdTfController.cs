@@ -24,6 +24,7 @@
 //*  2026/11/26  実装役            実装（段 4。EV-ORD-501：Report。受注 ID で B層が読み直す。一覧状態は書き換えない）
 //*  2026/11/26  実装役            受注管理の直し（OrdTfRevise）：ページ番号の入力（DEC-CMN-08）、日付の入力の変換（yyyy-MM-dd → yyyy/MM/dd）、編集の商品マスタに無い行（DEC-ORD-76）
 //*  2026/11/30  実装役            共通メッセージ領域を 1 件 1 行の一覧に（受注管理のメッセージの重なり。TempData は行の JSON）
+//*  2026/12/05  実装役            Edit：ERR-CONFLICT の行を先に取り出し、出荷済なら詳細へ 2 行（DEC-ORD-87）。ReadEditForm：選択中の商品の文言（DEC-ORD-89）（OrdTfEditFollowup）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -525,11 +526,15 @@ namespace MVC_Sample.Controllers
             pv.OrderID = id ?? 0;
             OrdTfReturnValue rv = (OrdTfReturnValue)await new OrdTfBusiness().DoBusinessLogicAsync(pv, Iso);
 
+            // 保存の ERR-CONFLICT から来たときに持たせた行（DEC-ORD-87）。先に取り出す（出荷済で詳細へ戻るときも、古い行が次の画面に残らないように）
+            List<OrdTfMessageRow> carried = PopMessages(TempEditMessage);
+
             if (rv.ErrorFlag)
             {
                 if (rv.ErrorMessageID == OrdTfBusiness.MsgIdShipped)
                 {
-                    // 出荷済は編集させず、詳細（照会）へ戻す（手順 3-2。ERR-BIZ）
+                    // 出荷済は編集させず、詳細（照会）へ戻す（手順 3-2。ERR-BIZ）。ERR-CONFLICT から来たときは、2 行（DEC-ORD-87）
+                    foreach (OrdTfMessageRow r in carried) PushMessage(TempDetailMessage, r);
                     PushMessage(TempDetailMessage, OrdTfMessageRow.Error(rv.ErrorMessage));
                     return this.RedirectToDetail(id ?? 0);
                 }
@@ -537,7 +542,7 @@ namespace MVC_Sample.Controllers
             }
 
             OrdTfEditViewModel model = this.BuildEditModel(rv, isEdit);
-            model.Messages.AddRange(PopMessages(TempEditMessage));
+            model.Messages.AddRange(carried);
             return this.DisplayEdit(model);
         }
 
@@ -797,6 +802,7 @@ namespace MVC_Sample.Controllers
                 r.UnitPrice = at("line_price", i);
                 r.Discount = at("line_discount", i);
                 r.Quantity = at("line_qty", i);
+                r.SelName = at("line_selName", i);
                 r.Stock = at("line_stock", i);
                 r.OrigProductID = at("line_origProduct", i);
                 r.OrigUnitPrice = at("line_origPrice", i);

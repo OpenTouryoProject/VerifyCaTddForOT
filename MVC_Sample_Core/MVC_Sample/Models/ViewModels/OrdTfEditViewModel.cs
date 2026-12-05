@@ -123,6 +123,9 @@ namespace MVC_Sample.Models.ViewModels
         /// <summary>読み込み時の商品名（廃番の商品は選択肢に無いので、その行の選択肢にだけ足す。OD-T3）</summary>
         public string OrigName { get; set; } = "";
 
+        /// <summary>送信された、選択中の商品の選択肢の文言（廃番になった商品を、再描画でその行の選択肢に足すときの文言。DEC-ORD-89）</summary>
+        public string SelName { get; set; } = "";
+
         /// <summary>商品マスタに無い商品の明細か（DEC-ORD-76）</summary>
         public bool Missing { get; set; }
     }
