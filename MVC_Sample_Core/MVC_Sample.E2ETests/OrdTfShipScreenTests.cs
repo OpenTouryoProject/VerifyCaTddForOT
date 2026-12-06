@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Playwright;
 using NUnit.Framework;
@@ -42,12 +43,18 @@ namespace MVC_Sample.E2ETests
         /// <summary>確認ダイアログを承認するか（false は取り消し）</summary>
         private bool acceptDialog = true;
 
+        /// <summary>FU-3 の仕掛け：最初の POST だけを捕まえるための印と、仕掛けが働いた印</summary>
+        private int routed;
+        private int hooked;
+
         [SetUp]
         public async Task SetUpAsync()
         {
             data = new TestData();
             dialogs.Clear();
             acceptDialog = true;
+            routed = 0;
+            hooked = 0;
             context = await AppHost.Browser.NewContextAsync(new BrowserNewContextOptions { BaseURL = AppHost.BaseUrl });
             page = await context.NewPageAsync();
             page.SetDefaultTimeout(5000);
@@ -1245,6 +1252,77 @@ namespace MVC_Sample.E2ETests
             Assert.That(db.RowVersion, Is.EqualTo(2));
             Assert.That(TestData.GetUnitsInStock(e.P1), Is.EqualTo(10));
             Assert.That(TestData.GetUnitsInStock(e.P2), Is.EqualTo(5));
+        }
+
+        // ================================================================ 出荷ダイアログの 19 回目の申し送りの片付け（OrdTfShipFollowup。仕様 docs/spec/test3-testfirst-OrdTfShipFollowup-mvc-core-tests.md の FU-3）
+
+        [TestCase("確定")]
+        [TestCase("取消")]
+        [Basis("EV-ORD-402"), Basis("EV-ORD-403"), Basis("EV-ORD-205"), Basis("EV-ORD-201"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-28"), Basis("DEC-ORD-52"), Basis("DEC-ORD-55"), Basis("DEC-ORD-91"), Basis("規約：画面共通")]
+        public async Task 確定_取消_再読み込みの前に受注が消されても一覧にERR_NOTFOUNDと完了が出て次の画面に残らない(string operation)
+        {
+            bool confirm = operation == "確定";
+            Es e = confirm ? NewEs() : NewEs(7, 3, Shipped0405, 7.25m);
+            int o2 = confirm ? data.NewOrder(customerId: e.K, orderDate: new DateTime(2198, 3, 2), requiredDate: new DateTime(2198, 12, 31))
+                             : NewEsOrder(e, Shipped0405, 7.25m);
+
+            await ListSearchAsync(e.K);
+            await RowOf(e.O).Locator("td:first-child a").ClickAsync();
+            await Expect(Loc("#orderId")).ToHaveTextAsync(e.O.ToString());
+            await ClickAsync("#btnShip");
+            await Expect(Loc("#shipDialog")).ToBeVisibleAsync();
+            if (confirm) await FillShipAsync("2198-05-01", e.S1, "20");
+
+            // 確定・取消の POST の最初の 1 回だけを捕まえ、サーバにコミットさせてから受注を消し、応答（200 の JSON）を返す
+            // （応答の後の、詳細を再読み込みする要求より前に受注が消える。URL にも応答の形にも依らない）
+            await page.RouteAsync("**/*", async route =>
+            {
+                try
+                {
+                    if (route.Request.Method == "POST" && Interlocked.Exchange(ref routed, 1) == 0)
+                    {
+                        IAPIResponse r = await route.FetchAsync(new RouteFetchOptions { MaxRedirects = 0 });
+                        TestData.DeleteOrder(e.O);
+                        Interlocked.Exchange(ref hooked, 1);
+                        await route.FulfillAsync(new RouteFulfillOptions { Response = r });
+                    }
+                    else
+                    {
+                        await route.ContinueAsync();
+                    }
+                }
+                catch (PlaywrightException) { /* 待つ間にページが閉じた・要求が取り消された */ }
+            });
+            await ClickAsync(confirm ? "#shipMain1" : "#shipMain2");
+
+            await ExpectDialogClosedAsync();
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+            Assert.That(hooked, Is.EqualTo(1), "仕掛けが働いていない（最初の POST が確定・取消でない）");
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound),
+                InfoRow("受注 ID " + e.O + (confirm ? " の出荷情報を更新しました。" : " の出荷を取り消しました。")));
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(e.K);
+            await Expect(RowOf(e.O)).ToHaveCountAsync(0);
+            await Expect(RowOf(o2)).ToHaveCountAsync(1);
+            if (confirm)
+            {
+                Assert.That(TestData.GetUnitsInStock(e.P1), Is.EqualTo(7));
+                Assert.That(TestData.GetUnitsInStock(e.P2), Is.EqualTo(3));
+            }
+            else
+            {
+                Assert.That(TestData.GetUnitsInStock(e.P1), Is.EqualTo(10));
+                Assert.That(TestData.GetUnitsInStock(e.P2), Is.EqualTo(5));
+            }
+
+            // 次の画面に、o の完了メッセージが残らない
+            await RowOf(o2).Locator("td:first-child a").ClickAsync();
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o2.ToString());
+            await Expect(Loc("#detailList")).ToBeVisibleAsync();
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+            await ClickAsync("#btnBack");
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await ExpectNoRowsAsync(Loc("#messageArea"));
         }
     }
 }
