@@ -18,6 +18,7 @@
 //*  2026/12/04  実装役            受注 ID の選択（EV-ORD-106）・新規登録（EV-ORD-107）・一覧状態の Session への保持と復帰（EV-ORD-206）を足した（OrdTfDetailCase13）
 //*  2026/12/04  実装役            受注日のエラー（asp:Label の Text）を HtmlEncode を通して入れるようにした（OrdTfDetailFollowup）
 //*  2026/12/06  実装役            10 列目「操作」の出荷更新ボタンと、出荷ステータス更新の子画面を閉じた後の再読み込みを足した（OrdTfShipCase13 ケース 3）
+//*  2026/12/07  実装役            一覧へ戻ったときのエラーを複数件運べるようにした（PutMessages。OrdTfShipFollowup ケース 3。DEC-ORD-93）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -135,9 +136,13 @@ namespace WebForms_Sample.Aspx.OrdTf
             if (back)
             {
                 // 戻ったときのメッセージ（削除の完了・ERR-NOTFOUND。1 回だけ出す）。並びはエラー → 情報。0 件の知らせは ShowList が後ろに足す
+                // エラーは複数件運べる（PutMessages。保存の ERR-CONFLICT の後に受注が消えていたときの 2 行。DEC-ORD-93）。1 行ずつ足す
                 string error = OrdTfListState.TakeMessage(OrdTfListState.ErrorKey);
                 string info = OrdTfListState.TakeMessage(OrdTfListState.InfoKey);
-                if (!string.IsNullOrEmpty(error)) this.AddMessage(true, error);
+                if (!string.IsNullOrEmpty(error))
+                {
+                    foreach (string e in error.Split('\n')) if (e.Length > 0) this.AddMessage(true, e);
+                }
                 if (!string.IsNullOrEmpty(info)) this.AddMessage(false, info);
             }
 
@@ -654,6 +659,14 @@ namespace WebForms_Sample.Aspx.OrdTf
         public static void PutMessage(string key, string message)
         {
             HttpContext.Current.Session[key] = message;
+        }
+
+        /// <summary>一覧へ戻ったときに出すメッセージを、複数件持たせる（改行で区切って 1 つの値にする。一覧が行ごとに出す）。既存の値は置き換える</summary>
+        /// <param name="key">ErrorKey か InfoKey</param>
+        /// <param name="messages">メッセージ（改行を含まない）</param>
+        public static void PutMessages(string key, params string[] messages)
+        {
+            HttpContext.Current.Session[key] = string.Join("\n", messages);
         }
 
         /// <summary>持たせたメッセージを取り出して消す（1 回だけ出す）</summary>

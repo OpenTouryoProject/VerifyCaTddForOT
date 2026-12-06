@@ -179,6 +179,28 @@ ExpectNoStaleMessagesAsync(o2, backFirst)：
 - **揺れ（期待以外の例外）**：全件の流しでは 0 件。上の戻した後の 1 件のみ（流し直して合格）。
 - **ほかのテストのプロセス**：このリポジトリの外の `C:\MultiPurposeAuthSite` の E2E（`dotnet test`・iisexpress 2 つ・testhost）が 04:04 から動いていた（止めていない。このリポジトリのパス・`Northwind2` は使っていない）。各流しの前後のスナップショットに、その iisexpress・testhost が重なって出た（ID は流しごとに変わる）。結果と揺れには影響が無かったとみられる。**環境の事故**：最初の全件の流しは、私がスクリプトを二重に起動したため無効にして（テストのデータが残った。司令役が確かめて消した）、04:09 からやり直した。
 
+### 3.3 段 4 の結果（Green。2026-12-07 05:07〜05:36。実装は `OrdTfEdit.aspx.cs`・`OrdTf.aspx.cs`〔`OrdTfListState.PutMessages` の追加と、一覧の `UOC_FormInit` の行ごとの出し方〕。計画：[docs/plan/test3-testfirst-OrdTfShipFollowup-webforms.md](../plan/test3-testfirst-OrdTfShipFollowup-webforms.md)）
+
+- FU-1・FU-2 の 4 実行が通った（05:07〜05:08）。テストは変えていない。**FU-2 `削除`は、一覧の 2 行（`ERR-NOTFOUND`・`ERR-CONFLICT`）に加えて、「次の画面（o2 の詳細・編集）に古い行が残らない」確かめ（`ExpectNoStaleMessagesAsync(o2, false)`）まで届いて通った**（HEAD では一覧の行の数で先に落ちて届いていなかった）。窓は Green の後も成り立った（待たされた SQL は 3.2 と同じ顧客の選択肢の SELECT。`host_process_id` = iisexpress の PID、例：22244 = 22244）。
+- **壊す確かめ**（直した実装を 1 か所ずつ壊し、FU の 4 実行を流して戻した。戻した後は `cmp` で同一・更新時刻を今にして組み直した）：
+
+| 壊した箇所 | 落ちたケースと落ち方（`But was:` に当たる実際の値） |
+| --- | --- |
+| a：`OrdTfEdit.aspx.cs` の `PutMessages(ErrorKey, fresh.ErrorMessage, rv.ErrorMessage)` の 2 件目 `rv.ErrorMessage` を外す（DEC-ORD-93 の直し） | FU-2 `削除`だけが落ちた（FU-1 の 2 実行・FU-2 `出荷済`は通る）：`行の数が違う（期待 2：Error:対象のデータは存在しません。, Error:他の利用者によって更新されています。最新の内容を読み込み直してください。／実際 1：[(text-danger) 対象のデータは存在しません。]）` |
+| b：`OrdTf.aspx.cs` の一覧が、取り出したエラーを改行で割らず 1 つの `AddMessage(true, error)` で出す | FU-2 `削除`だけが落ちた：`行の数が違う（期待 2：…／実際 1：[(text-danger) 対象のデータは存在しません。…`（2 つの文言が 1 行に入る）。FU-1 の 2 実行・FU-2 `出荷済`は通る |
+
+- 壊す確かめ a の 1 回目の流しは、**揺れ**（環境）で無効にした：`OneTimeSetUp` の温め（WU-1）が「画面「ログイン」（/Aspx/start/login.aspx）：Timeout 180000ms exceeded」（`System.InvalidOperationException` の中の `System.TimeoutException`）で落ち、4 実行すべてが SetUp で落ちた（各 3 分 25 秒）。直前に全件の流しを終えた後で Web を組み直した直後の最初のアクセス（05:28:52〜05:32）。期待の失敗ではない。a だけを流し直して（05:35）上の落ち方を得た。**段 2 の「戻した後」の揺れと同じ型かは分からない**（段 2 では落ち方を控えていない）。
+- **全件（クラスごとに 1 回ずつ、スクリプトは 1 回だけ起動。起動の後に、スクリプトと `dotnet test` の親子が 1 組だけであることを確かめた。流しの前後に `db-counts.ps1`）**：
+
+| クラス | 時刻 | 結果 | WU-1 の温め |
+| --- | --- | --- | --- |
+| `OrdTfEditScreenTests` | 05:09:03〜05:15:32 | 94 件すべて合格 | 7.2 秒 |
+| `OrdTfShipScreenTests` | 05:15:33〜05:20:14 | 65 件すべて合格 | 4.6 秒 |
+| `OrdTfScreenTests` | 05:20:15〜05:26:04 | 85 件すべて合格 | 5.8 秒 |
+| `OrdTfDetailScreenTests` | 05:26:06〜05:28:42 | 35 件すべて合格 | 5.8 秒 |
+
+- 件数（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21）は、どの流しの前後も、壊す確かめの前後も始めの値どおり。**揺れ**：全件の流しで 0 件（上の壊す確かめ a の 1 回だけ）。**ほかのテストのプロセス**：どの流しの前後も 0 件（外の `C:\MultiPurposeAuthSite` の E2E は、この間は動いていなかった）。重なり 0。**WU-1 の温め**：4.6〜7.2 秒、全件の流しで時間切れ無し。
+
 ## 4. 壊す確かめ（段 2・段 4。HEAD の実装を 1 か所ずつ壊して落ちることを確かめ、戻す）
 
 FU-1 と FU-2 `出荷済`が最初から通る見込みなので、**実装の該当箇所を 1 か所ずつ一時的に壊して失敗を確かめ**（TESTING.md 4 の 3）、壊した箇所・落ちたケース・**落ち方の例（`But was:` など実際の値）**・戻した後の全件の結果を、段 2 の報告に書く。戻したファイルは更新時刻を今にしてから流す。

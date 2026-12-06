@@ -13,6 +13,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/05  実装役            新規作成（EV-ORD-301〜309。OrdTfEditCase13 ケース 3。DEC-ORD-87〜90 を含む）
+//*  2026/12/07  実装役            保存の ERR-CONFLICT の後の読み直しで受注が消えていたとき、一覧に ERR-NOTFOUND と ERR-CONFLICT の 2 行を運ぶようにした（OrdTfShipFollowup ケース 3。DEC-ORD-93）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -250,7 +251,8 @@ namespace WebForms_Sample.Aspx.OrdTf
                         OrdTfDetailNotice.Put(true, fresh.ErrorMessage);
                         return DetailUrl(m.OrderID);
                     }
-                    OrdTfListState.PutMessage(OrdTfListState.ErrorKey, fresh.ErrorMessage);
+                    // 読み直しで受注が消えていた（ERR-NOTFOUND）：一覧へ戻し、ERR-NOTFOUND と、捨てられた理由の ERR-CONFLICT の 2 行を出す（DEC-ORD-93）
+                    OrdTfListState.PutMessages(OrdTfListState.ErrorKey, fresh.ErrorMessage, rv.ErrorMessage);
                     return ListBackUrl;
                 }
                 OrdTfEditModel nm = BuildModel(fresh, true);
