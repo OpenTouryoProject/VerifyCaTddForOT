@@ -137,6 +137,18 @@
 - 件数（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21）は、どの流しの前後も始めの値どおり（壊す確かめの前後も）。テストが作った行の取り残しは無い。
 - **ほかのテストのプロセス**（`iisexpress`・`testhost`・`vstest.console`。流しの前後のスナップショット）：このリポジトリの外の `C:\MultiPurposeAuthSite`（`testhost`・`iisexpress` 2・`dotnet`）が、作業の間ずっと動いていた（止めていない。このリポジトリのパス・`Northwind2` は使っていない）。01:33 の始めの確認では 3 つ（`iisexpress` 2・`testhost` 1）あった。**流しのスナップショット**：`OrdTfEditScreenTests` の前後・`OrdTfShipScreenTests`（1 回目）の前後・`OrdTfScreenTests` の前は 0 件。`OrdTfScreenTests` の後と、`OrdTfDetailScreenTests`（1・2 回目）・`OrdTfShipScreenTests`（2 回目）の前後は、その 3 つ（外のリポジトリのもの）。**Ship の 1 回目の接続拒否（01:43〜01:45）の最中に重なりがあったかは、前後が 0 件のため分からない**（外のプロセスが 8090 を使った証拠は無い）。
 
+### 3.3 段 4 の結果（Green。2026-12-07 02:36〜02:54。実装は `Controllers\OrdTfController.cs` の `Edit`・`Back` と `BackWithErrors`〔新規〕。計画：[docs/plan/test3-testfirst-OrdTfShipFollowup-mvc.md](../plan/test3-testfirst-OrdTfShipFollowup-mvc.md)）
+
+- FU-1・FU-2 の 4 実行が通った（02:36:56〜02:37:55）。テストは変えていない。
+- **壊す確かめ**（直した実装を 1 か所ずつ壊し、戻した。戻した後は SHA-1 が同じで、更新時刻を今にして組み直した）：
+
+| 壊した箇所 | 落ちたケースと落ち方（`But was:` に当たる実際の値） |
+| --- | --- |
+| DEC-ORD-93 の直し：`Edit` の `ERR-NOTFOUND` の分岐で、`carried` のエラー行を足す 1 行（`errors.Add(r.Text)`）を外す | FU-2 `削除`だけが落ちた（FU-1 の 2 実行・FU-2 `出荷済`は通る）：`行の数が違う（期待 2：Error:対象のデータは存在しません。, Error:他の利用者によって更新されています。最新の内容を読み込み直してください。／実際 1：[(text-danger) 対象のデータは存在しません。]）` |
+| 持ち越しの直し：`TempData.Remove(TempEditMessage)` の 1 行だけを外す（DEC-ORD-93 の直しは残す） | FU-2 `削除`・`出荷済`の 2 実行が落ちた（FU-1 は通る）。どちらも一覧・詳細の 2 行などは通り、o2 の編集画面で `行の数が違う（期待 0：／実際 1：[(text-danger) 他の利用者によって更新されています。最新の内容を読み込み直してください。]）`（`TempEditMessage` を読むのは `Edit` だけなので、落ちた位置は o2 の編集画面） |
+
+- **全件（クラスごと。流しの前後に `db-counts.ps1`）**：`OrdTfEditScreenTests` 02:40:18〜02:44:46 は 94 件すべて合格。`OrdTfShipScreenTests` 02:44:47〜02:47:41 は 63 件すべて合格。`OrdTfScreenTests` 02:47:43〜02:52:18 は 85 件すべて合格。`OrdTfDetailScreenTests` 02:52:19〜02:54:11 は 35 件すべて合格。**揺れ 0**（期待以外の例外 0）。件数はどの流しの前後も始めの値どおり。**ほかのテストのプロセス**（`iisexpress`・`testhost`・`vstest.console`）は、どの流しの前後も 0 件（段 2 の時に動いていた外のリポジトリのものも無かった）。重なり 0。
+
 ### 3.1 ケース 2・3 に同じ型があるか（対象の仕様の「段 1 で確かめる」。コードを読んだ。**各ケースの段 1 で、実物で確かめ直す**）
 
 | ケース | `Edit` の読み込みと `ERR-CONFLICT` の運び方 | 同じ型 |

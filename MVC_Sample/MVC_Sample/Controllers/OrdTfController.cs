@@ -19,6 +19,7 @@
 //*  2026/12/04  実装役            受注詳細（EV-ORD-201）・削除（EV-ORD-203）・一覧への復帰（EV-ORD-206）を足し、一覧状態を Session に保持した（OrdTfDetailCase13）
 //*  2026/12/04  実装役            受注詳細の登録・編集（EV-ORD-301〜309）と、詳細の「編集」（EV-ORD-202）を足した（OrdTfEditCase13）
 //*  2026/12/06  実装役            出荷ステータス更新ダイアログ（EV-ORD-108・205・401〜404。Ship・ShipSave・ShipCancel）を足し、詳細の ERR-NOTFOUND で完了も一覧へ運ぶ（OrdTfShipCase13）
+//*  2026/12/07  実装役            編集の保存が ERR-CONFLICT の後に受注が消えていたとき、一覧に ERR-NOTFOUND と ERR-CONFLICT の 2 行を出し（DEC-ORD-93）、運んだ行が次の画面に残らないようにした（OrdTfShipFollowup）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -296,7 +297,10 @@ namespace MVC_Sample.Controllers
             // 戻ったときのメッセージ（削除の完了・ERR-NOTFOUND）。0 件の知らせは ShowList が後ろに足す
             string error = TempData[TempError] as string;
             string info = TempData[TempInfo] as string;
-            if (!string.IsNullOrEmpty(error)) model.ErrorMessages.Add(error);
+            if (!string.IsNullOrEmpty(error))
+            {
+                foreach (string e in error.Split('\n')) model.ErrorMessages.Add(e);   // 複数のエラーは改行でつなぐ（DEC-ORD-93）
+            }
             if (!string.IsNullOrEmpty(info)) model.InfoMessages.Add(info);
 
             // 再検索する（復元するページが無くなっていたら B層が最終ページにする。DEC-ORD-23）
@@ -318,6 +322,13 @@ namespace MVC_Sample.Controllers
         private ActionResult BackWithMessage(string message, bool isError)
         {
             TempData[isError ? TempError : TempInfo] = message;
+            return this.RedirectToAction("Back");
+        }
+
+        /// <summary>エラーを複数持たせて、一覧への復帰（/OrdTf/Back）へ移る（DEC-ORD-93。TempData には改行でつないだ文字列で持つ）</summary>
+        private ActionResult BackWithErrors(IEnumerable<string> messages)
+        {
+            TempData[TempError] = string.Join("\n", messages);
             return this.RedirectToAction("Back");
         }
 
@@ -569,6 +580,8 @@ namespace MVC_Sample.Controllers
 
             // 保存の ERR-CONFLICT から来たときに持たせた行（DEC-ORD-87。出荷済なら詳細へ、そうでなければ編集の画面へ引き継ぐ）
             List<OrdTfMessageRow> carried = this.PopRows(TempEditMessage);
+            // リダイレクトで終わる要求は、読んだ TempData も Keep() で残す（MVC 5）。運んだ行を次の画面に残さないため、読んだら必ず消す
+            TempData.Remove(TempEditMessage);
 
             if (rv.ErrorFlag)
             {
@@ -579,7 +592,13 @@ namespace MVC_Sample.Controllers
                     this.PushRow(TempDetailMessage, OrdTfMessageRow.Error(rv.ErrorMessage));
                     return this.RedirectToDetail(id ?? 0);
                 }
-                return this.BackWithMessage(rv.ErrorMessage, true);   // ERR-NOTFOUND（一覧状態は保持された状態。DEC-ORD-28）
+                // ERR-NOTFOUND（一覧状態は保持された状態。DEC-ORD-28）。保存の ERR-CONFLICT から来たときは、そのエラーも一覧に出す（DEC-ORD-93）
+                List<string> errors = new List<string> { rv.ErrorMessage };
+                foreach (OrdTfMessageRow r in carried)
+                {
+                    if (r.Css == OrdTfMessageRow.ClassError) errors.Add(r.Text);
+                }
+                return this.BackWithErrors(errors);
             }
 
             OrdTfEditViewModel model = this.BuildEditModel(rv, isEdit);
