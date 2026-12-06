@@ -86,10 +86,10 @@ namespace WebForms_Sample.E2ETests
 
         /// <summary>顧客を入れる。会社名は "Tf" + 目印 + GUID 8 桁</summary>
         public string NewCustomer(char mark = 'C', string id = null, string phone = null, string address = null,
-            string city = null, string region = null, string postalCode = null, string country = null)
+            string city = null, string region = null, string postalCode = null, string country = null, string companyName = null)
         {
             if (id == null) id = NewCustomerId();
-            string name = "Tf" + mark + Guid8();
+            string name = companyName ?? "Tf" + mark + Guid8();
             customers.Add(id);   // 入れる前に記録する（途中で落ちても後始末できる）
             ExecScalar("INSERT INTO Customers (CustomerID, CompanyName, Phone, Address, City, Region, PostalCode, Country) " +
                 "VALUES (@id, @n, @ph, @ad, @ci, @re, @po, @co)",
@@ -333,6 +333,16 @@ namespace WebForms_Sample.E2ETests
         {
             ExecScalar("UPDATE Orders SET ShippedDate = @d, RowVersion = RowVersion + 1 WHERE OrderID = @o",
                 P("@d", SqlDbType.DateTime, DateTime.Today), P("@o", SqlDbType.Int, orderId));
+        }
+
+        /// <summary>他の利用者の出荷取消を模す（出荷日を NULL にし、行バージョンを +1 し、明細の数量だけ Products.UnitsInStock を戻す。テストが作った商品だけに使う。docs/spec/test3-testfirst-OrdTfShipCase13-webforms-tests.md の SH-58）</summary>
+        public static void UnshipOrder(int orderId)
+        {
+            ExecScalar("UPDATE p SET p.UnitsInStock = p.UnitsInStock + d.Quantity FROM Products p " +
+                "INNER JOIN [Order Details] d ON d.ProductID = p.ProductID WHERE d.OrderID = @o",
+                P("@o", SqlDbType.Int, orderId));
+            ExecScalar("UPDATE Orders SET ShippedDate = NULL, RowVersion = RowVersion + 1 WHERE OrderID = @o",
+                P("@o", SqlDbType.Int, orderId));
         }
 
         /// <summary>他の利用者が商品を廃番にしたことを模す（テストが作った商品だけ。docs/spec/test3-testfirst-OrdTfMessages-mvc-core-tests.md の 1.3）</summary>
