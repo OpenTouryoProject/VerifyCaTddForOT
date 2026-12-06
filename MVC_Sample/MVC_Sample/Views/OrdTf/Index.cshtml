@@ -130,6 +130,7 @@
                 }
                 <th>合計金額</th>
                 <th>状況</th>
+                <th>操作</th>
             </tr>
         </thead>
         <tbody>
@@ -145,6 +146,7 @@
                     <td>@row.ShipperName</td>
                     <td>@row.TotalAmount.ToString("#,##0.00", inv)</td>
                     <td>@row.Status</td>
+                    <td><button type="button" class="btn btn-sm btn-outline-primary btn-ship" data-ship-url="@Url.Action("Ship", new { id = row.OrderID, from = "list" })">@(row.ShippedDate.HasValue ? "出荷変更" : "出荷更新")</button></td>
                 </tr>
             }
         </tbody>
@@ -168,6 +170,7 @@
 
 @* スクリプト・セクション（RenderSection("FooterScriptsSection", required: true)に出力されます） *@
 @section FooterScriptsSection{
+    <script src="@Url.Content("~/Scripts/app/ordtf-ship.js")"></script>
     <script>
         // ページ番号の入力欄（#pageNo）で Enter：整数なら送信元 #btnPageGo を押してページ移動（検索の暗黙の送信に行かない）。
         // 空・整数でない値は移らず、今のページ番号に戻す（メッセージは出さない。DEC-CMN-08）。

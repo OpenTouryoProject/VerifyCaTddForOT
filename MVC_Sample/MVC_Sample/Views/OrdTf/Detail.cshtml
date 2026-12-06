@@ -60,6 +60,8 @@
 <div class="mb-2">
     <button type="button" id="btnEdit" class="btn btn-primary" disabled="@(!d.CanEdit)"
             onclick="location.href='@Url.Content("~/OrdTf/EditStart?id=" + d.OrderID)'">編集</button>
+    @* 出荷更新（B03。画面上部。常時活性。出荷ダイアログを元画面の上に重ねて開く。EV-ORD-205） *@
+    <button type="button" id="btnShip" class="btn btn-primary" data-ship-url="@Url.Action("Ship", new { id = d.OrderID, from = "detail" })">出荷更新</button>
 </div>
 
 @* 受注情報（SC-ORD-02-I01〜I10） *@
@@ -120,5 +122,5 @@
 
 @* スクリプト・セクション（RenderSection("FooterScriptsSection", required: true)に出力されます） *@
 @section FooterScriptsSection{
-    <!-- Footer 部の section -->
+    <script src="@Url.Content("~/Scripts/app/ordtf-ship.js")"></script>
 }

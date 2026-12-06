@@ -1,6 +1,6 @@
 # テスト仕様：出荷ステータス更新ダイアログ・ケース 1（MVC_Sample ＝ net48 ASP.NET MVC 5）
 
-起こした仕様の版：NorthwindDbSampleSpec@a415b5d（ブランチ proxy/ord-management。80dbe49 からの差分は DEC-ORD-91 の追加だけ。決定記録 `LLD/Decisions` を含む）。本文 `HLD/Common.md`・`HLD/UI_FlowList.md`・`LLD/EventSpec/Orders.md`・`LLD/UI_ElementsAndEventList/Orders.md`・`LLD/TableSchema/Orders.md`・`LLD/TableSchema/Products.md` と、決定記録 `LLD/Decisions/Common.md`〔DEC-CMN-01〜15〕・`LLD/Decisions/Orders.md`〔DEC-ORD-01〜91〕を合わせて読んだ（`SC-ORD-04`・`EV-ORD-401`〜`404` を直接決めた決定記録は DEC-ORD-50〜63・77・79・85。洗い出しは 2 章）。
+起こした仕様の版：NorthwindDbSampleSpec@348509b（ブランチ proxy/ord-management。a415b5d からの差分は DEC-ORD-92 の追加だけ〔80dbe49 からは DEC-ORD-91・92 の追加〕。決定記録 `LLD/Decisions` を含む）。本文 `HLD/Common.md`・`HLD/UI_FlowList.md`・`LLD/EventSpec/Orders.md`・`LLD/UI_ElementsAndEventList/Orders.md`・`LLD/TableSchema/Orders.md`・`LLD/TableSchema/Products.md` と、決定記録 `LLD/Decisions/Common.md`〔DEC-CMN-01〜15〕・`LLD/Decisions/Orders.md`〔DEC-ORD-01〜92〕を合わせて読んだ（`SC-ORD-04`・`EV-ORD-401`〜`404` を直接決めた決定記録は DEC-ORD-50〜63・77・79・85。洗い出しは 2 章）。
 規約：[cmn-framework.md](./cmn-framework.md)（VerifyCaTddForOT@ad944bb）の「画面共通」（ダイアログのメインボタン・日付の入力・入力途中の値・同時に当たるメッセージ）・「MVC」、[cmn-testfirst.md](./cmn-testfirst.md)。
 対象の仕様：[OrdTfShipCase13](./test3-testfirst-OrdTfShipCase13.md)（ケース 1・3 のうち**ケース 1 だけ**）。
 写し元（期待は仕様と規約から起こし、写したものは 1.1 の表で 1 件ずつ突き合わせた）：ケース 2 の[出荷ダイアログ](./test3-testfirst-OrdTfShip-mvc-core-tests.md)（4 章）と、その後の回で足した出荷の確かめ（[OrdTfRevise](./test3-testfirst-OrdTfRevise-mvc-core-tests.md) 3.2・[OrdTfMessages](./test3-testfirst-OrdTfMessages-mvc-core-tests.md)・[OrdTfDoubleSubmit](./test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md) 4.5・[OrdTfLayoutGuard](./test3-testfirst-OrdTfLayoutGuard-mvc-core-tests.md)）。**ケース 2 のテスト仕様は変えない**（承認済みの記録）。
@@ -121,6 +121,7 @@
 | DEC-ORD-79 | 出荷ダイアログに商品マスタに無い明細の警告を出すかは定めない | SH-15（`#shipMessage` は期待にしない） |
 | DEC-ORD-85 | 確定・取消（Ajax）の送信中の 2 回目を送らない | SH-52・SH-53 |
 | DEC-ORD-91 | 確定・取消が成功した後、**詳細から開いたとき**の再読み込みで受注が消えていたら、戻った一覧に `ERR-NOTFOUND` のエラーと完了の情報の 2 行を出す（一覧から開いたときは一覧に留まる） | SH-54（詳細から開く。エラー → 情報の 2 行） |
+| DEC-ORD-92 | 編集（登録）の保存が成功した後、受注詳細の表示で受注が消えていたときも、戻った一覧に `ERR-NOTFOUND` のエラーと保存の完了の 2 行を出す | 当たる。ただし編集の保存の流れで、この回の範囲（出荷）の外なのでケースは足さない（次の回の候補）。実装は Detail の ERR-NOTFOUND の分岐が詳細向けの情報行を絞らず移すので満たす |
 | DEC-ORD-30・33・43・44・82・83・84・87〜90 | 登録・編集の決定（項目の文言・出荷先の上書きの確認・在庫超過の警告・保存の ERR-CONFLICT の再表示・単価の＊・廃番の選択） | 当たらない（出荷ダイアログに該当する項目・画面が無い）。重なりの「定めない」（DEC-ORD-44・82）は、上の DEC-CMN-10 の行のとおり規約が決める |
 | DEC-ORD-02・03・05〜15・18・20・21・25・26・29・31・32・34・36〜42・45〜49・64〜72・74・76・80・81・86 | 一覧の検索・ページ・並べ替えの細部、受注詳細の表示の丸め・住所、編集の保存、帳票、削除の ERR-BIZ など | 当たらない（出荷ダイアログ・その呼び出し元の追加部分に関わらない。DEC-ORD-21 の `PRE-PARAM` は 5 章）。DEC-ORD-49 の考え方（画面の値で業務の検証を外さない）は DEC-ORD-60 として B層で確かめ済み |
 | DEC-CMN-03・04・06〜09・11〜13・15 | 送料 NULL の合計・関連チェックの表示先・ERR-DB・ページ番号・一覧の検索の重なり | 当たらない（一覧の検索・ページ移動。出荷日の受注日以前は項目単位〔DEC-ORD-57〕で関連チェックでない）。DEC-CMN-07（ERR-DB）は 5 章 |
