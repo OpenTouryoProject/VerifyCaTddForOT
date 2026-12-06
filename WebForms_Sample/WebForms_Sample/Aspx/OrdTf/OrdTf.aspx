@@ -81,6 +81,8 @@
             <asp:BoundField DataField="ShipperName" HeaderText="配送業者" />
             <asp:BoundField DataField="TotalAmount" HeaderText="合計金額" />
             <asp:BoundField DataField="Status" HeaderText="状況" />
+            <%-- 操作（SC-ORD-01-I06 の 10 列目。並べ替えない）。各行のセルに、コードビハインドが出荷更新のボタン（button.btn-ship）を入れる --%>
+            <asp:BoundField DataField="Op" HeaderText="操作" />
         </Columns>
     </asp:GridView>
 

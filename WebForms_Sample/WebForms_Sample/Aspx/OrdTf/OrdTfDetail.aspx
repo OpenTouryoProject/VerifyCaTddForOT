@@ -17,6 +17,9 @@
          接頭辞 btn の id は、フレームワークが型を確かめる（HtmlButton は不可＝ControlTypeError）ので WebCustomButton にする --%>
     <div class="mb-2">
         <cc1:WebCustomButton ID="btnEdit" ClientIDMode="Static" runat="server" Text="編集" CssClass="btn btn-primary" />
+        <%-- 出荷更新（SC-ORD-02-B03。画面上部。常時活性）。押すとクリックの中で出荷ステータス更新の子画面（SC-ORD-04）を開く（コードビハインドが
+             OnClientClick に起動の script を入れる。script が false を返すので送信しない）。遷移だけのボタンで、メインボタンに含めない --%>
+        <cc1:WebCustomButton ID="btnShip" ClientIDMode="Static" runat="server" Text="出荷更新" CssClass="btn btn-primary" />
     </div>
 
     <%-- 受注情報（SC-ORD-02-I01〜I10） --%>

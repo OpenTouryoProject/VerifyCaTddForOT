@@ -16,6 +16,7 @@
 //*  2026/12/04  実装役            受注詳細の照会（EV-ORD-201）・削除（EV-ORD-203。YES/NO 確認ダイアログ）を実装した（OrdTfDetailCase13）
 //*  2026/12/04  実装役            DB の文字列を Label に入れるときは HtmlEncode を通すようにした（OrdTfDetailCase13 のレビューの指摘）
 //*  2026/12/05  実装役            編集（EV-ORD-202）を実装した。編集・保存から運ばれたメッセージを出す（OrdTfEditCase13 ケース 3）
+//*  2026/12/06  実装役            出荷更新（btnShip。子画面を開く）と、子画面を閉じた後の再読み込み、ERR-NOTFOUND で完了の情報を一覧へ移す処理を足した（OrdTfShipCase13 ケース 3）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -30,7 +31,9 @@ using System.Web.UI.WebControls;
 using Touryo.Infrastructure.Business.Presentation;
 using Touryo.Infrastructure.CustomControl;
 using Touryo.Infrastructure.Framework.Presentation;
+using Touryo.Infrastructure.Framework.Util;
 using Touryo.Infrastructure.Public.Db;
+using Touryo.Infrastructure.Public.Util;
 
 namespace WebForms_Sample.Aspx.OrdTf
 {
@@ -90,7 +93,12 @@ namespace WebForms_Sample.Aspx.OrdTf
             OrdTfReturnValue rv = this.CallDetail(id);
             if (rv.ErrorFlag)
             {
-                // 受注が無い（ERR-NOTFOUND）：エラーを持たせて、保持された一覧状態の一覧へ戻る（手順 2・DEC-ORD-28）
+                // 受注が無い（ERR-NOTFOUND）：エラーを持たせて、保持された一覧状態の一覧へ戻る（手順 2・DEC-ORD-28）。
+                // 詳細向けに持たされていた情報（出荷・取消の完了。編集の保存の完了）は捨てずに一覧へ移す（DEC-ORD-91・92。次の詳細に古い完了を残さない）
+                foreach (KeyValuePair<bool, string> n in notices)
+                {
+                    if (!n.Key) OrdTfListState.PutMessage(OrdTfListState.InfoKey, n.Value);
+                }
                 OrdTfListState.PutMessage(OrdTfListState.ErrorKey, rv.ErrorMessage);
                 this.FxRedirect(BackUrl);
                 return;
@@ -109,6 +117,7 @@ namespace WebForms_Sample.Aspx.OrdTf
             // マスタ上のボタンの状態は ViewState で復元されるが、毎回明示する（削除の活性は保持した値）
             this.SetFooterButtons(this.PCanEdit);
             this.SetHeaderSection();
+            this.SetShipOpen();
         }
 
         #endregion
@@ -125,6 +134,30 @@ namespace WebForms_Sample.Aspx.OrdTf
             this.ShowYesNoMessageDialog("OrdTfDeleteConfirm",
                 "受注 ID " + this.POrderId.ToString(CultureInfo.InvariantCulture) + " を削除します。よろしいですか？", "確認");
             return string.Empty;
+        }
+
+        /// <summary>
+        /// 出荷更新（SC-ORD-02-B03）。起動は OnClientClick の script がクリックの中で行い、script が false を返すので送信されない
+        /// （自動結線のための空の実装）
+        /// </summary>
+        /// <param name="fxEventArgs">Event Handlerの共通引数</param>
+        /// <returns>URL（遷移しないので空）</returns>
+        protected string UOC_btnShip_Click(FxEventArgs fxEventArgs)
+        {
+            return string.Empty;
+        }
+
+        /// <summary>
+        /// 出荷ステータス更新の子画面（ShowModalScreen の子画面）を閉じた後の後処理（EV-ORD-205 手順 2・EV-ORD-404）。
+        /// 確定・取消の成功・閉じるのどれでも、この受注の詳細を再読み込みする（Redirect。GET で終える）。受注が無ければ詳細の初期処理が一覧へ戻す
+        /// </summary>
+        /// <param name="parentFxEventArgs">親画面で押したボタンの情報</param>
+        /// <param name="childFxEventArgs">子画面で押したボタンの情報</param>
+        protected override void UOC_ModalDialog_End(FxEventArgs parentFxEventArgs, FxEventArgs childFxEventArgs)
+        {
+            this.FxRedirect(this.POrderId > 0
+                ? "~/Aspx/OrdTf/OrdTfDetail.aspx?id=" + this.POrderId.ToString(CultureInfo.InvariantCulture)
+                : BackUrl);
         }
 
         /// <summary>
@@ -211,6 +244,19 @@ namespace WebForms_Sample.Aspx.OrdTf
             return (OrdTfReturnValue)new OrdTfBusiness().DoBusinessLogic(pv, Iso);
         }
 
+        /// <summary>出荷更新ボタンに、子画面を開く script を入れる（クリックの中で開く。子画面にこの受注と、呼び出し元＝詳細を渡す）</summary>
+        private void SetShipOpen()
+        {
+            // 子画面（ポップアップ）の大きさ：GetScriptToShowModalScreen は起動の script だけを返すので、マスタの hidden に config の既定を入れる
+            System.Web.UI.WebControls.HiddenField popupStyle = this.GetMasterWebControl("NormalScreenStyle") as System.Web.UI.WebControls.HiddenField;
+            if (popupStyle != null) popupStyle.Value = GetConfigParameter.GetConfigValue(FxLiteral.DEFAULT_NORMAL_SCREEN_STYLE);
+
+            int id = this.POrderId;
+            if (id <= 0) return;
+            this.btnShip.OnClientClick = this.GetScriptToShowModalScreen(
+                "~/Aspx/OrdTf/OrdTfShip.aspx?id=" + id.ToString(CultureInfo.InvariantCulture) + "&from=detail") + "; return false;";
+        }
+
         /// <summary>フッタ部のメインボタンのキャプションと活性を決める（削除だけ。出荷済は非活性。残りは非活性のまま）</summary>
         private void SetFooterButtons(bool canDelete)
         {
@@ -285,6 +331,7 @@ namespace WebForms_Sample.Aspx.OrdTf
 
             this.btnEdit.Enabled = rv.CanEdit;
             this.SetFooterButtons(rv.CanEdit);
+            this.SetShipOpen();
 
             // 共通メッセージ領域は今回の表示のものだけにする（ViewState で持ち越した前の表示の警告を重ねない）
             this.messages.Clear();

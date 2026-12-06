@@ -17,6 +17,7 @@
 //*  2026/12/02  実装役            一覧の並べ替え（EV-ORD-105）・ページ番号の入力（DEC-CMN-08・13）を足した（OrdTfListCase13）
 //*  2026/12/04  実装役            受注 ID の選択（EV-ORD-106）・新規登録（EV-ORD-107）・一覧状態の Session への保持と復帰（EV-ORD-206）を足した（OrdTfDetailCase13）
 //*  2026/12/04  実装役            受注日のエラー（asp:Label の Text）を HtmlEncode を通して入れるようにした（OrdTfDetailFollowup）
+//*  2026/12/06  実装役            10 列目「操作」の出荷更新ボタンと、出荷ステータス更新の子画面を閉じた後の再読み込みを足した（OrdTfShipCase13 ケース 3）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -31,7 +32,9 @@ using System.Web.UI.WebControls;
 using Touryo.Infrastructure.Business.Presentation;
 using Touryo.Infrastructure.CustomControl;
 using Touryo.Infrastructure.Framework.Presentation;
+using Touryo.Infrastructure.Framework.Util;
 using Touryo.Infrastructure.Public.Db;
+using Touryo.Infrastructure.Public.Util;
 
 namespace WebForms_Sample.Aspx.OrdTf
 {
@@ -279,6 +282,18 @@ namespace WebForms_Sample.Aspx.OrdTf
 
         #region 部品
 
+        /// <summary>
+        /// 出荷ステータス更新の子画面（ShowModalScreen の子画面）を閉じた後の後処理（EV-ORD-108 手順 2・EV-ORD-404。F-5）。
+        /// 確定・取消の成功・閉じる・ERR-NOTFOUND のどれでも、保持された一覧状態（最後に実行した検索の条件・ページ・並べ替え。DEC-ORD-51）で
+        /// 一覧を再読み込みする（Redirect。GET で終えるので、親の再読み込みで送信は再送されない）。メッセージは子画面が Session に持たせてある
+        /// </summary>
+        /// <param name="parentFxEventArgs">親画面で押したボタンの情報</param>
+        /// <param name="childFxEventArgs">子画面で押したボタンの情報</param>
+        protected override void UOC_ModalDialog_End(FxEventArgs parentFxEventArgs, FxEventArgs childFxEventArgs)
+        {
+            this.FxRedirect("~/Aspx/OrdTf/OrdTf.aspx?back=1");
+        }
+
         /// <summary>一覧のページ切替（EV-ORD-104）</summary>
         /// <param name="target">移動先のページ番号</param>
         /// <returns>URL（遷移しないので空）</returns>
@@ -468,6 +483,11 @@ namespace WebForms_Sample.Aspx.OrdTf
         private void ShowList(OrdTfReturnValue rv)
         {
             CultureInfo inv = CultureInfo.InvariantCulture;
+
+            // 子画面（ポップアップ）の大きさ：GetScriptToShowModalScreen は起動の script だけを返すので、マスタの hidden に config の既定を入れる
+            System.Web.UI.WebControls.HiddenField popupStyle = this.GetMasterWebControl("NormalScreenStyle") as System.Web.UI.WebControls.HiddenField;
+            if (popupStyle != null) popupStyle.Value = GetConfigParameter.GetConfigValue(FxLiteral.DEFAULT_NORMAL_SCREEN_STYLE);
+
             List<OrdTfListRow> rows = new List<OrdTfListRow>();
             foreach (OrdTfRow r in rv.Rows)
             {
@@ -481,6 +501,7 @@ namespace WebForms_Sample.Aspx.OrdTf
                 v.ShipperName = r.ShipperName ?? "";
                 v.TotalAmount = r.TotalAmount.ToString("#,##0.00", inv);
                 v.Status = r.Status;
+                v.Op = "";
                 rows.Add(v);
             }
 
@@ -499,6 +520,17 @@ namespace WebForms_Sample.Aspx.OrdTf
                 idCell.Controls.Add(new System.Web.UI.LiteralControl(
                     "<a href=\"javascript:void(0)\" onclick=\"return OrdTfOpen('" + rows[i].OrderID + "');\">" +
                     HttpUtility.HtmlEncode(rows[i].OrderID) + "</a>"));
+
+                // 10 列目「操作」：出荷更新のボタン（出荷済は「出荷変更」。DEC-ORD-50。常時活性）。type="button" でフォームを送信せず、
+                // クリックの中で子画面（出荷ステータス更新。SC-ORD-04）を開く（ポップアップ ブロックに止められない開き方。決定 4）
+                System.Web.UI.WebControls.TableCell opCell = this.orderList.Rows[i].Cells[9];
+                opCell.Controls.Clear();
+                string shipUrl = "~/Aspx/OrdTf/OrdTfShip.aspx?id=" + rows[i].OrderID + "&from=list";
+                string shipScript = this.GetScriptToShowModalScreen(shipUrl) + "; return false;";
+                opCell.Controls.Add(new System.Web.UI.LiteralControl(
+                    "<button type=\"button\" class=\"btn btn-sm btn-outline-primary btn-ship\" onclick=\"" +
+                    HttpUtility.HtmlAttributeEncode(shipScript) + "\">" +
+                    (rows[i].ShippedDate.Length > 0 ? "出荷変更" : "出荷更新") + "</button>"));
 
                 // 納期遅延の行は強調（他の行は class を持たない）
                 if (rows[i].Status == "納期遅延") this.orderList.Rows[i].CssClass = "table-danger";
@@ -664,5 +696,8 @@ namespace WebForms_Sample.Aspx.OrdTf
 
         /// <summary>状況</summary>
         public string Status { get; set; }
+
+        /// <summary>操作（10 列目。出荷更新のボタンは ShowList がセルへ入れる）</summary>
+        public string Op { get; set; }
     }
 }

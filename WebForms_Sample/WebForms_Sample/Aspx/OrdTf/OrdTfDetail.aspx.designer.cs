@@ -33,6 +33,15 @@ namespace WebForms_Sample.Aspx.OrdTf
         protected global::Touryo.Infrastructure.CustomControl.WebCustomButton btnEdit;
 
         /// <summary>
+        /// btnShip コントロール。
+        /// </summary>
+        /// <remarks>
+        /// 自動生成されたフィールド。
+        /// 変更するには、フィールドの宣言をデザイナー ファイルから分離コード ファイルに移動します。
+        /// </remarks>
+        protected global::Touryo.Infrastructure.CustomControl.WebCustomButton btnShip;
+
+        /// <summary>
         /// orderId コントロール。
         /// </summary>
         /// <remarks>
