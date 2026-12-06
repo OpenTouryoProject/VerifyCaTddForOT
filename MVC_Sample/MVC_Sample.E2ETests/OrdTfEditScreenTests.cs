@@ -51,6 +51,9 @@ namespace MVC_Sample.E2ETests
         /// <summary>仕掛けが Location から読んで受注を消した（出荷した）受注 ID（0 は働いていない）</summary>
         private volatile int hookId;
 
+        /// <summary>仕掛けの中で起きた、ページが閉じた以外の例外（あれば TearDown で失敗にして、落ち方が原因を指すようにする）</summary>
+        private volatile Exception hookError;
+
         [SetUp]
         public async Task SetUpAsync()
         {
@@ -59,6 +62,7 @@ namespace MVC_Sample.E2ETests
             acceptDialog = true;
             routed = 0;
             hookId = 0;
+            hookError = null;
             context = await AppHost.Browser.NewContextAsync(new BrowserNewContextOptions { BaseURL = AppHost.BaseUrl });
             page = await context.NewPageAsync();
             page.SetDefaultTimeout(5000);
@@ -83,6 +87,7 @@ namespace MVC_Sample.E2ETests
             if (context != null) await context.CloseAsync();   // ブラウザを閉じてからデータを消す
             context = null; page = null;
             if (data != null) { TestData d = data; data = null; d.CleanUp(); }
+            if (hookError != null) Assert.Fail("仕掛け（HookSaveAsync）の中で例外が起きた：" + hookError);
         }
 
         // ================================================================ 操作の部品
@@ -882,6 +887,7 @@ namespace MVC_Sample.E2ETests
             Ctx c = NewCtx();
             await OpenNewAsync();
             await SelectAsync("#CustomerID", c.K);
+            await Expect(Loc("#customerPhone")).ToHaveTextAsync(NonEmpty);   // 顧客情報の応答を待つ（後で届くと、出荷先名称が顧客名で上書きされる）
             await SelectAsync("#EmployeeID", c.E.ToString());
             await SetAsync("#OrderDate", "2198-04-02");
             await SetAsync("#RequiredDate", "2198-04-01");
@@ -2238,11 +2244,12 @@ namespace MVC_Sample.E2ETests
         {
             await page.RouteAsync("**/*", async route =>
             {
+                IAPIResponse r = null;
                 try
                 {
                     if (route.Request.Method == "POST" && Interlocked.Exchange(ref routed, 1) == 0)
                     {
-                        IAPIResponse r = await route.FetchAsync(new RouteFetchOptions { MaxRedirects = 0 });
+                        r = await route.FetchAsync(new RouteFetchOptions { MaxRedirects = 0 });
                         string loc = null;
                         if (r.Status == 302)
                         {
@@ -2263,6 +2270,17 @@ namespace MVC_Sample.E2ETests
                     }
                 }
                 catch (PlaywrightException) { /* 待つ間にページが閉じた・要求が取り消された */ }
+                catch (Exception ex)
+                {
+                    // ほかの例外（Location の解釈・DB の削除など）：控えて、route を終わらせる（終わらせないと保存が時間切れになり、落ち方が原因を指さない）。TearDown で失敗にする
+                    hookError = ex;
+                    try
+                    {
+                        if (r != null) await route.FulfillAsync(new RouteFulfillOptions { Response = r });
+                        else await route.ContinueAsync();
+                    }
+                    catch (PlaywrightException) { /* すでに終わった・ページが閉じた */ }
+                }
             });
         }
 
