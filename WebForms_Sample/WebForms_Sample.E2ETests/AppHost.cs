@@ -32,6 +32,9 @@ namespace WebForms_Sample.E2ETests
             }
         }
 
+        /// <summary>アプリ（IIS Express）のプロセス ID。DB の接続の host_process_id と突き合わせるのに使う</summary>
+        public static int AppProcessId { get { return app.Id; } }
+
         private static Process app;
         private static IPlaywright playwright;
 

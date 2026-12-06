@@ -382,6 +382,115 @@ namespace WebForms_Sample.E2ETests
         {
             ExecScalar("DELETE FROM Customers WHERE CustomerID = @c", P("@c", SqlDbType.NChar, customerId));
         }
+
+        /// <summary>
+        /// テストが作った顧客の行を、コミットせずに書き換えて持つ（顧客の全行を読む SELECT を、その行で待たせるための窓。
+        /// 行を変えない X ロックは、READ COMMITTED の最適化で読み手が待たされないので使わない）。Dispose で必ず ROLLBACK する
+        /// </summary>
+        public sealed class CustomerLock : IDisposable
+        {
+            private SqlConnection cn;
+            private SqlTransaction tx;
+            private readonly int spid;
+
+            /// <summary>待たされた要求の接続元のプロセス ID（WaitUntilBlocked が見つけたとき）</summary>
+            public int BlockedHostProcessId { get; private set; }
+
+            /// <summary>待たされた要求の program_name（記録用）</summary>
+            public string BlockedProgramName { get; private set; }
+
+            /// <summary>このロックの接続の program_name（記録用）</summary>
+            public string HolderProgramName { get; private set; }
+
+            /// <summary>待ちが見つからなかったときの、絞り込み無しの様子（診断用）</summary>
+            public string Diagnostics { get; private set; }
+
+            internal CustomerLock(string customerId)
+            {
+                cn = new SqlConnection(ConnectionString);
+                cn.Open();
+                tx = cn.BeginTransaction();
+                // 変える列は、顧客の選択肢の SELECT が読む索引（CompanyName）に入っている列にする（Phone など索引に無い列では、その SELECT は待たされない：実測）
+                using (SqlCommand cmd = new SqlCommand("UPDATE Customers SET CompanyName = CompanyName + N'x' WHERE CustomerID = @c", cn, tx))
+                {
+                    cmd.Parameters.Add(P("@c", SqlDbType.NChar, customerId));
+                    if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("顧客 " + customerId + " の行を書き換えられなかった");
+                }
+                using (SqlCommand cmd = new SqlCommand("SELECT @@SPID, PROGRAM_NAME()", cn, tx))
+                using (SqlDataReader r = cmd.ExecuteReader())
+                {
+                    r.Read();
+                    spid = Convert.ToInt32(r.GetValue(0));
+                    HolderProgramName = Convert.ToString(r.GetValue(1));
+                }
+            }
+
+            /// <summary>
+            /// このロックに待たされている、アプリのプロセス（hostProcessId）の要求を、上限まで待つ。見つかれば、その要求の SQL の文を返す。見つからなければ null
+            /// </summary>
+            public async System.Threading.Tasks.Task<string> WaitUntilBlockedAsync(int hostProcessId, int timeoutMs)
+            {
+                DateTime deadline = DateTime.Now.AddMilliseconds(timeoutMs);
+                while (true)
+                {
+                    using (SqlConnection c2 = new SqlConnection(ConnectionString))
+                    {
+                        await c2.OpenAsync();
+                        using (SqlCommand cmd = new SqlCommand(
+                            "SELECT TOP 1 t.text, s.host_process_id, s.program_name FROM sys.dm_exec_requests r " +
+                            "JOIN sys.dm_exec_sessions s ON s.session_id = r.session_id " +
+                            "CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t " +
+                            "WHERE r.blocking_session_id = @spid AND s.host_process_id = @pid", c2))
+                        {
+                            cmd.Parameters.Add(P("@spid", SqlDbType.Int, spid));
+                            cmd.Parameters.Add(P("@pid", SqlDbType.Int, hostProcessId));
+                            using (SqlDataReader r = await cmd.ExecuteReaderAsync())
+                            {
+                                if (await r.ReadAsync())
+                                {
+                                    BlockedHostProcessId = Convert.ToInt32(r.GetValue(1));
+                                    BlockedProgramName = Convert.ToString(r.GetValue(2));
+                                    return Convert.ToString(r.GetValue(0));
+                                }
+                            }
+                        }
+                        if (DateTime.Now > deadline)
+                        {
+                            using (SqlCommand cmd = new SqlCommand(
+                                "SELECT s.session_id, s.host_process_id, s.program_name, r.status, r.wait_type, r.blocking_session_id, LEFT(t.text, 120) " +
+                                "FROM sys.dm_exec_sessions s JOIN sys.dm_exec_connections cn ON cn.session_id = s.session_id " +
+                                "LEFT JOIN sys.dm_exec_requests r ON r.session_id = s.session_id " +
+                                "OUTER APPLY sys.dm_exec_sql_text(COALESCE(r.sql_handle, cn.most_recent_sql_handle)) t " +
+                                "WHERE s.host_process_id = @pid AND s.is_user_process = 1", c2))
+                            {
+                                cmd.Parameters.Add(P("@pid", SqlDbType.Int, hostProcessId));
+                                List<string> rows = new List<string>();
+                                using (SqlDataReader r = await cmd.ExecuteReaderAsync())
+                                    while (await r.ReadAsync()) rows.Add("spid=" + r.GetValue(0) + " pid=" + r.GetValue(1) + " program=" + r.GetValue(2) + " status=" + r.GetValue(3) + " wait=" + r.GetValue(4) + " blk=" + r.GetValue(5) + " sql=" + r.GetValue(6));
+                                Diagnostics = "このロックに待たされている要求は無い。アプリのプロセスの接続（" + hostProcessId + "）：" + (rows.Count == 0 ? "無し" : string.Join(" / ", rows));
+                            }
+                            return null;
+                        }
+                    }
+                    await System.Threading.Tasks.Task.Delay(50);   // 待たされるのを待つ間隔（固定の待ちではない。同期で待つと、NUnit の同期コンテキストが塞がり、保存の click の続きが進まない）
+                }
+            }
+
+            public void Dispose()
+            {
+                SqlTransaction t = tx; SqlConnection c = cn;
+                tx = null; cn = null;
+                try { if (t != null) t.Rollback(); } catch (Exception) { /* 接続が切れていれば、ロックも外れている */ }
+                try { if (c != null) c.Dispose(); } catch (Exception) { }
+            }
+        }
+
+        /// <summary>顧客の行をコミットせずに書き換えて持つ（Dispose でロールバック）</summary>
+        public static CustomerLock HoldCustomerLock(string customerId)
+        {
+            return new CustomerLock(customerId);
+        }
+
         /// <summary>画面の保存で採番された受注 ID を、後片付けの対象に記録する（顧客が K でない誤保存も消すため）</summary>
         public void Track(int orderId)
         {

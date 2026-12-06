@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Playwright;
 using NUnit.Framework;
@@ -2261,6 +2262,200 @@ namespace WebForms_Sample.E2ETests
             await Expect(Loc("#OrderDateError")).ToHaveTextAsync(Empty);
             await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
             Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(0));
+        }
+
+        // ================================================================ 出荷ダイアログの 19 回目の申し送りの片付け（OrdTfShipFollowup。仕様 docs/spec/test3-testfirst-OrdTfShipFollowup-webforms-tests.md の FU-1・FU-2）
+
+        private int routed;
+        private int hookId;
+
+        private static readonly LocatorAssertionsToHaveTextOptions LongText = new LocatorAssertionsToHaveTextOptions { Timeout = 60000 };
+
+        /// <summary>受注 ID のリンクがある一覧の行</summary>
+        private ILocator RowOf(int orderId)
+        {
+            return ListRows.Filter(new LocatorFilterOptions { Has = page.Locator("td:first-child a:text-is('" + orderId + "')") });
+        }
+
+        /// <summary>
+        /// 保存の POST の最初の 1 回を捕まえ、サーバにコミットさせ（302 を返させ）、Location が locationRe に合い shouldAct のときだけ act で受注を消す。
+        /// その後、応答をそのまま返す（合わない応答は何もせず返す）。リダイレクトで続く GET は route に回らないので、POST で捕まえる
+        /// </summary>
+        private async Task HookSaveAsync(Regex locationRe, Func<int, bool> shouldAct, Action<int> act)
+        {
+            await page.RouteAsync("**/*", async route =>
+            {
+                try
+                {
+                    if (route.Request.Method == "POST" && Interlocked.Exchange(ref routed, 1) == 0)
+                    {
+                        IAPIResponse r = await route.FetchAsync(new RouteFetchOptions { MaxRedirects = 0 });
+                        string loc = null;
+                        if (r.Status == 302)
+                        {
+                            foreach (var h in r.HeadersArray)
+                                if (string.Equals(h.Name, "Location", StringComparison.OrdinalIgnoreCase)) { loc = h.Value; break; }
+                        }
+                        Match m = loc == null ? null : locationRe.Match(loc);
+                        if (m != null && m.Success)
+                        {
+                            int id = int.Parse(m.Groups[1].Value);
+                            if (shouldAct(id)) { act(id); hookId = id; }
+                        }
+                        await route.FulfillAsync(new RouteFulfillOptions { Response = r });
+                    }
+                    else
+                    {
+                        await route.ContinueAsync();
+                    }
+                }
+                catch (PlaywrightException) { /* 待つ間にページが閉じた・要求が取り消された */ }
+            });
+        }
+
+        /// <summary>
+        /// 一覧にいる状態から、o2 の詳細（#messageArea が空）→ 編集（#messageArea が空）。backFirst なら詳細の後に一覧へ戻って #messageArea が空を確かめ、o2 の詳細から続ける。
+        /// 画面が替わったことを、その画面にだけある要素で待ってから #messageArea を見る
+        /// </summary>
+        private async Task ExpectNoStaleMessagesAsync(int o2, bool backFirst)
+        {
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+            await RowOf(o2).Locator("td:first-child a").ClickAsync();
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o2.ToString(), LongText);
+            await Expect(Loc("#detailList")).ToBeVisibleAsync(Long);
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+            if (backFirst)
+            {
+                await page.ClickAsync("#btnBack");
+                await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+                await ExpectNoRowsAsync(Loc("#messageArea"));
+                await RowOf(o2).Locator("td:first-child a").ClickAsync();
+                await Expect(Loc("#detailList")).ToBeVisibleAsync(Long);
+                await Expect(Loc("#orderId")).ToHaveTextAsync(o2.ToString(), LongText);
+            }
+            await ClickNoPostAsync("#btnEdit");
+            await Expect(Loc("#CustomerID")).ToBeVisibleAsync(Long);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o2.ToString(), LongText);
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+        }
+
+        [TestCase("登録")]
+        [TestCase("編集")]
+        [Basis("EV-ORD-308"), Basis("EV-ORD-201"), Basis("共通仕様 7 節（ERR-NOTFOUND）"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28"), Basis("DEC-ORD-35"), Basis("DEC-ORD-92"), Basis("規約：画面共通（同時に当たるメッセージ。当たらないメッセージは出さない）")]
+        public async Task 保存_成功の後に詳細の表示で受注が消されていたら一覧にERR_NOTFOUNDと保存の完了が出て次の画面に残らない(string mode)
+        {
+            bool isNew = mode == "登録";
+            routed = 0; hookId = 0;
+            Ctx c = NewCtx();
+            int o2 = data.NewOrder(customerId: c.K, orderDate: new DateTime(2198, 3, 2), requiredDate: new DateTime(2198, 12, 31));
+            int o = 0;
+            if (!isNew)
+            {
+                o = NewEditOrder(c);
+                data.NewDetail(o, c.P1, 10.00m, 1, 0f);
+            }
+            await ListSearchAsync(c.K);
+            await Expect(RowOf(o2)).ToBeVisibleAsync();   // 検索の結果（一覧状態が保持された後）を待つ
+            if (isNew)
+            {
+                await FillRegisterAsync(c);
+            }
+            else
+            {
+                await RowOf(o).Locator("td:first-child a").ClickAsync();
+                await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString(), LongText);
+                await ClickNoPostAsync("#btnEdit");
+                await Expect(Loc("#CustomerID")).ToBeVisibleAsync(Long);
+                await SetAsync("#Freight", "7");
+            }
+            // 保存の POST が 302（詳細へ）を返した後、詳細の GET の前に、保存された受注を消す
+            await HookSaveAsync(new Regex(@"OrdTfDetail\.aspx\?id=(\d+)", RegexOptions.IgnoreCase), id => id != o2,
+                id => { if (isNew) data.Track(id); TestData.DeleteOrder(id); });
+            await ClickAsync("#btnMain1");
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+            await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+            int saved = hookId;
+            Assert.That(saved, Is.GreaterThan(0), "仕掛けが働いていない（保存の POST の応答の Location から受注 ID を読めていない）");
+            if (!isNew) Assert.That(saved, Is.EqualTo(o));
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound), InfoRow("受注 ID " + saved + " を保存しました。"));
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(c.K);
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 1 件");
+            await Expect(RowOf(saved)).ToHaveCountAsync(0);
+            await Expect(RowOf(o2)).ToHaveCountAsync(1);
+
+            await ExpectNoStaleMessagesAsync(o2, true);
+        }
+
+        [TestCase("削除")]
+        [TestCase("出荷済")]
+        [Basis("EV-ORD-308"), Basis("EV-ORD-301"), Basis("共通仕様 7 節"), Basis("HLD/Common.md 4 節（メッセージの種類の区別）"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28"), Basis("DEC-ORD-34"), Basis("DEC-ORD-87"), Basis("DEC-ORD-93"), Basis("規約：画面共通（同時に当たるメッセージ。当たらないメッセージは出さない）")]
+        public async Task 保存_ERR_CONFLICTの後の再読み込みで受注が消えるか出荷されても古いメッセージが次の画面に残らない(string how)
+        {
+            bool del = how == "削除";
+            Ctx c = NewCtx();
+            int o = NewEditOrder(c);
+            data.NewDetail(o, c.P1, 10.00m, 1, 0f);
+            int o2 = data.NewOrder(customerId: c.K, orderDate: new DateTime(2198, 3, 2), requiredDate: new DateTime(2198, 12, 31));
+            await ListSearchAsync(c.K);
+            await Expect(RowOf(o2)).ToBeVisibleAsync();
+            await RowOf(o).Locator("td:first-child a").ClickAsync();
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString(), LongText);
+            await ClickNoPostAsync("#btnEdit");
+            await Expect(Loc("#CustomerID")).ToBeVisibleAsync(Long);
+            await SetAsync("#ShipCity", "Osaka");
+            if (del)
+            {
+                TestData.BumpOrder(o, 99.00m);   // 保存を ERR-CONFLICT にする
+                // 保存と再読み込みは同じ要求の中なので、HTTP の間に窓は無い。テストが作った顧客 K2 の行をコミットせずに書き換えて持ち、
+                // 保存の要求が最新の読み直し（顧客の選択肢の SELECT。受注の SELECT より前）で待たされている間に、受注を消す
+                TestData.CustomerLock gate = TestData.HoldCustomerLock(c.K2);
+                Task save = null;
+                try
+                {
+                    save = ClickAsync("#btnMain1");
+                    string sql = await gate.WaitUntilBlockedAsync(AppHost.AppProcessId, 10000);
+                    Assert.That(sql, Is.Not.Null, "保存の要求が待たされない（窓が作れない）：" + gate.Diagnostics);
+                    TestContext.Progress.WriteLine("窓：待たされた SQL = [" + Regex.Replace(sql, @"\s+", " ").Trim() + "] host_process_id = " + gate.BlockedHostProcessId
+                        + "（iisexpress = " + AppHost.AppProcessId + "）program_name（アプリ）= [" + gate.BlockedProgramName + "]・（ロックの接続）= [" + gate.HolderProgramName + "]");
+                    Assert.That(Regex.IsMatch(sql, @"FROM\s+Customers", RegexOptions.IgnoreCase) && Regex.IsMatch(sql, @"ORDER\s+BY", RegexOptions.IgnoreCase)
+                        && !Regex.IsMatch(sql, @"\bWHERE\b", RegexOptions.IgnoreCase),
+                        "待たされている SQL が顧客の選択肢の SELECT でない（窓の作り方が合わない）：" + sql);
+                    TestData.DeleteOrder(o);
+                }
+                finally
+                {
+                    gate.Dispose();   // ロールバック（ロックを外す）
+                }
+                await save;
+            }
+            else
+            {
+                TestData.ShipOrder(o);   // 保存を ERR-CONFLICT にし、出荷済にする（C-74b と同じ）
+                await ClickAsync("#btnMain1");
+            }
+
+            if (del)
+            {
+                await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+                await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+                await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound), ErrorRow(MsgConflict));
+                await Expect(Loc("#CustomerID")).ToHaveValueAsync(c.K);
+                await Expect(RowOf(o)).ToHaveCountAsync(0);
+                await Expect(RowOf(o2)).ToHaveCountAsync(1);
+                await ExpectNoStaleMessagesAsync(o2, false);
+            }
+            else
+            {
+                await Expect(Loc("#detailList")).ToBeVisibleAsync(Long);
+                await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString(), LongText);
+                await Expect(Loc("#CustomerID")).ToHaveCountAsync(0);
+                await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgConflict), ErrorRow(MsgShipped));
+                await page.ClickAsync("#btnBack");
+                await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+                await ExpectNoRowsAsync(Loc("#messageArea"));
+                await ExpectNoStaleMessagesAsync(o2, false);
+            }
         }
     }
 }
