@@ -288,3 +288,9 @@ FU-2 削除：locationRe = /OrdTf/Edit\?mode=edit&id=(\d+)$、shouldAct = (id ==
 - 実装の決定：仕掛けは DB の削除だけを行い、後片付けは `CleanUp` に任せる（`TestData.Track` が無い）。`Detail` の `ERR-NOTFOUND` の直しは情報の行だけを移し（DEC-ORD-94 は範囲外）、`Detail`・`Edit` の `ERR-NOTFOUND` の分岐で読んだ後に `TempData.Remove` で消す（`Keep()` で残るため。3.1）。
 - 申し送り（ケース 2 の段 2〜4 へ）：段 2 の最初に、**仕掛けを通しても運ぶ TempData（Cookie）が届くか**を、消すのを止めた一時的な流しで確かめる（3.4。結果と戻したことを 3 章に書く。届かなければ止まって報告）。あわせて仕掛けの実測（`FulfillAsync` の応答にブラウザが追従するか・`Location` の綴り・FU-3 で最初の POST が確定・取消か）を 3 章に書く。持ち越しの型は **`Edit`・`Detail` の `ERR-NOTFOUND` の分岐にある**（3.1。実物で確かめた）ので、段 4 の直しは `TempData.Remove` を含む。FU-2 `出荷済`は `LocalRedirect` の経路の回帰の確かめ。
 - 規約（`cmn-framework.md`）・本文・決定記録の変更は無い（食い違う点も見つからなかった）。
+
+## 8. 終わりの直し：テストの待ちの不足（2026-12-07。決定のレポートの終わり 2。期待を確かめる行は変えていない。待ちを足しただけ）
+
+段 4 で見つかった揺れ（3.6）の原因は、`FillRegisterAsync` が 2 行目の商品を選んだ後、**単価の自動入力（商品情報の取得）を待たずに保存を押す**ことだった。`MVC_Sample_Core\MVC_Sample.E2ETests\OrdTfEditScreenTests.cs` の `FillRegisterAsync` の末尾に、`await Expect(Row(1).Locator(".line-unitprice")).Not.ToHaveValueAsync("");` を足した（期待を確かめる行は変えていない。既存の `二重登録しない`・FU-1 `登録`の両方に効く）。ケース 1 の同じ型の洗い出しは、ケース 1 の 8 章。
+
+**流した結果**（`OrdTfEditScreenTests` の全件を 2 回。1 つのスクリプトを 1 回起動し、重複が無いことを確かめた。流しの前後に `db-counts.ps1`：どちらも始めの値どおり）：1 回目 07:45:55〜07:50:04、2 回目 07:50:04〜07:54:13。**どちらも 93 件すべて合格**（3.6 では 3 回とも 1 件落ちていた）。揺れ 0。ほかのテストのプロセス（`iisexpress`・`testhost`）：流しの前後は 0 件、重なり 0。

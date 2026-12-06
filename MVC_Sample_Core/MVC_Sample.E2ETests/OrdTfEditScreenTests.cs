@@ -829,6 +829,7 @@ namespace MVC_Sample.E2ETests
             await ClickAsync("#btnAddLine");
             await Expect(Lines).ToHaveCountAsync(2);
             await LineSelectAsync(1, c.P2);
+            await Expect(Row(1).Locator(".line-unitprice")).Not.ToHaveValueAsync("");   // 単価の自動入力（商品情報の取得）を待つ。待たずに保存すると「単価は必須です。」で止まる
         }
 
         [Test, Basis("EV-ORD-308"), Basis("SC-ORD-02"), Basis("DEC-ORD-35"), Basis("規約：同時に当たるメッセージ")]
