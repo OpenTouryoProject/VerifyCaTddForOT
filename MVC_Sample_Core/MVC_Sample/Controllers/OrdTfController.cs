@@ -25,6 +25,7 @@
 //*  2026/11/26  実装役            受注管理の直し（OrdTfRevise）：ページ番号の入力（DEC-CMN-08）、日付の入力の変換（yyyy-MM-dd → yyyy/MM/dd）、編集の商品マスタに無い行（DEC-ORD-76）
 //*  2026/11/30  実装役            共通メッセージ領域を 1 件 1 行の一覧に（受注管理のメッセージの重なり。TempData は行の JSON）
 //*  2026/12/05  実装役            Edit：ERR-CONFLICT の行を先に取り出し、出荷済なら詳細へ 2 行（DEC-ORD-87）。ReadEditForm：選択中の商品の文言（DEC-ORD-89）（OrdTfEditFollowup）
+//*  2026/12/07  実装役            Detail の ERR-NOTFOUND：完了の情報を一覧へ移し TempData から消す（DEC-ORD-91・92）。Edit の ERR-NOTFOUND：ERR-CONFLICT の行を一覧へ移し消す（DEC-ORD-93）（OrdTfShipFollowup）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -392,6 +393,14 @@ namespace MVC_Sample.Controllers
             OrdTfReturnValue rv = await this.CallDetail(id);
             if (rv.ErrorFlag)
             {
+                // ERR-NOTFOUND：詳細向けに運んだ完了の情報（保存・確定・取消。DEC-ORD-91・92）は、成功を伝えるため一覧へ移す。
+                // エラー・警告の行は移さない（DEC-ORD-94 は範囲外）。BackWithMessage が RedirectToAction（IKeepTempDataResult）で終わり
+                // Keep() が読んだキーも残すので、読んだ後に消す（消さないと、次に開いた詳細に古い行が出る）
+                foreach (OrdTfMessageRow r in PopMessages(TempDetailMessage))
+                {
+                    if (r.Css == OrdTfMessageRow.ClassInfo) PushMessage(TempMessage, r);
+                }
+                TempData.Remove(TempDetailMessage);
                 return this.BackWithMessage(rv.ErrorMessage, true);
             }
             // 保存の完了・出荷済で戻ってきたときのメッセージ（PRG。EV-ORD-308 手順 6・EV-ORD-301 手順 3-2）
@@ -528,6 +537,8 @@ namespace MVC_Sample.Controllers
 
             // 保存の ERR-CONFLICT から来たときに持たせた行（DEC-ORD-87）。先に取り出す（出荷済で詳細へ戻るときも、古い行が次の画面に残らないように）
             List<OrdTfMessageRow> carried = PopMessages(TempEditMessage);
+            // ERR-NOTFOUND は BackWithMessage（RedirectToAction。IKeepTempDataResult）で終わり、Keep() が読んだキーも残す。読んだ直後に消す
+            TempData.Remove(TempEditMessage);
 
             if (rv.ErrorFlag)
             {
@@ -538,7 +549,9 @@ namespace MVC_Sample.Controllers
                     PushMessage(TempDetailMessage, OrdTfMessageRow.Error(rv.ErrorMessage));
                     return this.RedirectToDetail(id ?? 0);
                 }
-                return this.BackWithMessage(rv.ErrorMessage, true);   // ERR-NOTFOUND（一覧状態は保持された状態。DEC-ORD-28）
+                // ERR-NOTFOUND（一覧状態は保持された状態。DEC-ORD-28）。保存の ERR-CONFLICT から来たときは、入力が捨てられた理由も一覧へ（DEC-ORD-93）
+                foreach (OrdTfMessageRow r in carried) PushMessage(TempMessage, r);
+                return this.BackWithMessage(rv.ErrorMessage, true);
             }
 
             OrdTfEditViewModel model = this.BuildEditModel(rv, isEdit);
