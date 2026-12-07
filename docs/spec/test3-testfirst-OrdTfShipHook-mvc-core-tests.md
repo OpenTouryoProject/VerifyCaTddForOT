@@ -39,7 +39,7 @@
 - **`hooked`（仕掛けが働いた印）は変えない**。例外が `DeleteOrder` で起きれば `hooked` は 0 のまま（印は `DeleteOrder` の後）。`r` が `FetchAsync` の後なら応答を返す（サーバはコミット済み。ブラウザには成功の応答を返し、画面は進む）。`FetchAsync` より前・中で例外が起きたときは `r == null` で `ContinueAsync`。どちらでも route は終わる。失敗の原因は `TearDown` で出る。
 - `PlaywrightException`（ページが閉じた・要求の取り消し）は今までどおり黙って終える。
 - `hookError` を見る場所を TearDown にする理由：仕掛けは Playwright のコールバックのスレッドで動き、そこで投げてもテストの流れに届かない。編集のクラスと同じ。
-- 文字コード：既存の `.cs` は UTF-8 BOM のまま。ファイルヘッダの更新履歴に 1 行足す（例：`2026/12/07  実装役  確定・取消の仕掛けの例外の扱い（OrdTfShipHook）`。更新履歴の表の形は実ファイルで確かめる）。
+- 文字コード：既存の `.cs` は UTF-8 BOM のまま。**このケースの E2E の `.cs` にはファイルヘッダが無い（出荷・編集のクラスとも）。この回は仕掛けだけを直す範囲なので、ヘッダは足さない。更新の記録はテスト仕様の 8 章とコミットに残す**。
 
 ## 3. 確かめ方（段 1 の見込み。**流して確かめるのは直しの後**）
 
@@ -97,3 +97,34 @@
 - 実装の決定：このケースの編集のクラスの `HookSaveAsync`（0afc625。インライン、部品なし、コメントつき）の形にそろえる。`hooked` は変えない。共通の部品にはまとめない。
 - 壊す確かめ：仕掛けの中の例外で、確定・取消の route が終わり、TearDown が原因を指すこと（3.1。直す前の落ち方も 1 回比べる。直す前・直した後とも 5 秒の `Expect` で落ちる見込みで、落ちる行と TearDown の有無で区別する）。
 - 段 2 の Red・段 3・段 4 は無い（この回はテストだけを直す）。
+
+## 8. 直しの結果（直し・壊す確かめ・全件。2026-12-07 19:44〜20:04。計画：[docs/plan/test3-testfirst-OrdTfShipHook-mvc-core.md](../plan/test3-testfirst-OrdTfShipHook-mvc-core.md)）
+
+- 直し：2 章の 4 点を `OrdTfShipScreenTests.cs` に入れた。**ファイルヘッダは足していない**（このケースの E2E の `.cs` にはヘッダが無い。2 章の末尾の決め）。差分は 17 行の追加・1 行の変更（`git diff` の numstat では 18 行の追加・1 行の削除）（`IAPIResponse r = await …` → `r = await …`）。**期待を確かめる行・`[Basis]`・`[TestCase]`・テスト名の差分は無い**。UTF-8 BOM は保たれ、制御文字は 0 件。`hooked` は変えていない。アプリ・ほかのファイルは変えていない（`git status` は `OrdTfShipScreenTests.cs` と本書だけ）。
+- 低の指摘 1 件（2 章の文字コードの行）を直した。
+
+### 8.1 壊す確かめ（`DeleteOrder` の直前に `throw new InvalidOperationException("壊す確かめ：仕掛けの例外");` を一時に足す。2 実行 `確定`・`取消`。`dotnet test` がアプリごと組み直す）
+
+| | 直す前（HEAD に一時の行だけ。19:44:48〜19:45:49。アプリの組み直しを含む） | 直した後（直し＋一時の行。19:46:08〜19:46:42） |
+| --- | --- | --- |
+| 落ちた行・例外 | **2 実行とも** `ExpectDialogClosedAsync`（215 行）の `Microsoft.Playwright.PlaywrightException : Locator expected to be hidden`（`Expect "ToBeHiddenAsync" Locator("#shipDialog") with timeout 5000ms`、`unexpected value "visible"` を 14 回）。呼び出し元は当時の 1299 行。**見込みどおり**（クリックの待ちの時間切れではなく、5 秒の `Expect`） | **2 実行とも** `ExpectDialogClosedAsync` は通り、`Expect(Loc("#orderList")).ToBeVisibleAsync()`（直しの後の形で 1316 行。当時 1317 行）の `Microsoft.Playwright.PlaywrightException : Locator expected to be visible`（`Expect "ToBeVisibleAsync" Locator("#orderList") with timeout 5000ms`）で落ちた。`Assert.That(hooked, …)` には届いていない（見込みどおり） |
+| TearDown の失敗 | **無い**（1 件目の失敗だけ。原因は出ない） | **ある**：`2) 仕掛け（確定・取消の route）の中で例外が起きた：System.InvalidOperationException: 壊す確かめ：仕掛けの例外`（仕掛けのスタックの 1291 行〔一時の行の位置〕。`TearDownAsync` の 86 行の `Assert.Fail`）。2 実行とも |
+| 落ちるまでの時間 | `確定` **14 s**、`取消` **7 s** | `確定` **10 s**、`取消` **7 s** |
+
+- **効いた壊し方が意図どおりか**：直す前は route が終わらずダイアログが閉じず、TearDown に原因が出ない。直した後は route が終わって成功の応答が返り（ダイアログが閉じる）、受注が残ったまま詳細に留まるので `#orderList` で落ち、TearDown の失敗が原因を指す。**直しが効いている**。見込みとの違いは無い（見込みで書いた「約 10 秒」は、`確定` の直す前の 14 s〔初回の組み直しの直後〕以外は 7〜10 s）。
+- 件数：壊す確かめの 2 回の前後とも始めの値どおり（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21）。後片付けは流れた。
+- 一時の行は消した（`git diff` に `壊す確かめ` が 0 件。残るのは 2 章の直しだけ）。消した後に更新時刻を今にした。
+
+### 8.2 全件（クラスごと。流しの前後と、流しの最中の約 45 秒ごとに外のプロセスを見た。1 つのスクリプトを 1 回だけ起動。起動の前に `iisexpress`・`testhost`・`vstest.console`・`MVC_Sample` のアプリ・テストの `dotnet` が 0 件であることを確かめた）
+
+| クラス | 時刻 | 結果 |
+| --- | --- | --- |
+| `OrdTfShipScreenTests` | 19:46:58〜19:50:03 | **53 件すべて合格**（`[Test]`・`[TestCase]` の属性の数 53 と一致。`確定_取消_再読み込みの前に…`〔`確定`・`取消`〕を含む） |
+| `OrdTfEditScreenTests` | 19:50:04〜19:54:39 | 96 件すべて合格（前の回の 96 件と同じ） |
+| `OrdTfScreenTests` | 19:54:40〜20:00:46 | 106 件すべて合格 |
+| `OrdTfDetailScreenTests` | 20:00:48〜20:02:20 | 29 件すべて合格 |
+| `OrdTfReportScreenTests` | 20:02:21〜20:03:54 | 21 件すべて合格 |
+
+- **揺れ 0**（失敗なし）。件数は、どの流しの前後も始めの値どおり。
+- **外のテストのプロセス**：流しの前後はもちろん、**流しの最中**（19:47:45〜20:03:53 の約 45 秒ごと、計 約 20 回）も、`iisexpress`・`vstest.console`・`OpenTouryoSmokeTest`・`MultiPurposeAuthSite` のプロセスは見えなかった（見えたのは、この回自身の `testhost` だけ）。**重なり 0**。ただし、約 45 秒ごとの点の観察で、間は見ていない。
+- 件数のずれ：出荷のクラスは属性の数と一致。前の回までの値は、編集の 96 のほかは持たない。
