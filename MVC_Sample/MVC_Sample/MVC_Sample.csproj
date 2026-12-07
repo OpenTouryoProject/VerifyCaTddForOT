@@ -270,6 +270,7 @@
     <Compile Include="Models\ViewModels\OrdTfEditViewModel.cs" />
     <Compile Include="Models\ViewModels\OrdTfListState.cs" />
     <Compile Include="Models\ViewModels\OrdTfMessageRow.cs" />
+    <Compile Include="Models\ViewModels\OrdTfReportViewModel.cs" />
     <Compile Include="Models\ViewModels\OrdTfShipViewModel.cs" />
     <Compile Include="Models\ViewModels\OrdTfViewModel.cs" />
     <Compile Include="Models\ViewModels\ShipperMapper.cs" />
@@ -301,6 +302,7 @@
     <Content Include="images\touryo\logo.png" />
     <Content Include="Index.html" />
     <Content Include="Scripts\app\Site.js" />
+    <Content Include="Scripts\app\ordtf-report.js" />
     <Content Include="Scripts\app\ordtf-ship.js" />
     <Content Include="app.config" />
     <Content Include="Scripts\bootstrap.bundle.js" />

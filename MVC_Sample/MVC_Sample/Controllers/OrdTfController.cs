@@ -22,6 +22,7 @@
 //*  2026/12/07  実装役            編集の保存が ERR-CONFLICT の後に受注が消えていたとき、一覧に ERR-NOTFOUND と ERR-CONFLICT の 2 行を出し（DEC-ORD-93）、運んだ行が次の画面に残らないようにした（OrdTfShipFollowup）
 //*  2026/12/07  実装役            詳細へ運んだ ERR-CONFLICT のエラーも、詳細の表示で受注が消えていたときは一覧へ移す。出荷済のエラーは移さない（DEC-ORD-94・95。OrdTfMsgCarry）
 //*  2026/12/07  実装役            受注帳票プレビュー（SC-ORD-05）の最小の土台（ビルドが通り画面を開けるだけ。要素・ERR-NOTFOUND の分岐は段 4。OrdTfReportCase13）
+//*  2026/12/07  実装役            Report を実装（段 4。EV-ORD-501。受注 ID で B層が読み直す。ERR-NOTFOUND は保持された一覧状態で一覧へ。OrdTfReportCase13）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -240,16 +241,24 @@ namespace MVC_Sample.Controllers
         }
 
         /// <summary>
-        /// 受注帳票プレビュー（SC-ORD-05）のページ読み込み（EV-ORD-501）。最小の土台（段 2）：ビューを返すだけ
+        /// 受注帳票プレビュー（SC-ORD-05）の表示（EV-ORD-501）。読むだけ（保存・ファイル出力・非同期処理は行わない。一覧状態・TempData も触らない）。
+        /// 受け取るのは受注 ID と帳票種別だけで、B層が受注 ID で読み直す
         /// GET: /OrdTf/Report?id=&amp;type=
         /// </summary>
         /// <param name="id">受注 ID</param>
-        /// <param name="type">帳票種別（delivery｜invoice）</param>
-        /// <returns>画面（ViewResult）</returns>
+        /// <param name="type">帳票種別（delivery｜invoice。それ以外は納品書として扱う。DEC-ORD-71：定めない）</param>
+        /// <returns>画面（ViewResult）。受注が無ければ一覧へ戻る（ERR-NOTFOUND。保持された一覧状態で戻る＝DEC-ORD-70・96）</returns>
         [HttpGet]
         public ActionResult Report(int id, string type)
         {
-            return this.View("Report");
+            OrdTfParameterValue pv = new OrdTfParameterValue(this.ControllerName, "-", "OrdTfReport", "SQL", this.UserInfo);
+            pv.OrderID = id;
+            OrdTfReturnValue rv = (OrdTfReturnValue)new OrdTfBusiness().DoBusinessLogic(pv, Iso);
+            if (rv.ErrorFlag)
+            {
+                return this.BackWithMessage(rv.ErrorMessage, true);
+            }
+            return this.View("Report", new OrdTfReportViewModel { Data = rv, Type = (type == "invoice") ? "invoice" : "delivery" });
         }
 
         /// <summary>

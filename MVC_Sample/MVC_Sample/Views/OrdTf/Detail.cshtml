@@ -16,6 +16,7 @@
     //*  2026/12/04  実装役            新規作成（ビルドが通り画面を開ける最小の土台。要素は段 4 で作る）
     //*  2026/12/04  実装役            実装（EV-ORD-201・203。メインボタンは削除だけ。出荷済は非活性＝DEC-ORD-78。OrdTfDetailCase13）
     //*  2026/12/04  実装役            編集（B01）を EditStart へ（EV-ORD-202。OrdTfEditCase13）
+    //*  2026/12/07  実装役            納品書（B04）・請求書（B05）を足した（EV-ORD-204。OrdTfReportCase13）
     //**********************************************************************************
 *@
 
@@ -62,6 +63,11 @@
             onclick="location.href='@Url.Content("~/OrdTf/EditStart?id=" + d.OrderID)'">編集</button>
     @* 出荷更新（B03。画面上部。常時活性。出荷ダイアログを元画面の上に重ねて開く。EV-ORD-205） *@
     <button type="button" id="btnShip" class="btn btn-primary" data-ship-url="@Url.Action("Ship", new { id = d.OrderID, from = "detail" })">出荷更新</button>
+    @* 納品書（B04）・請求書（B05）（画面上部。常時活性。確認なしで帳票プレビューへ遷移する。EV-ORD-204。遷移だけなのでメインボタンに含めない） *@
+    <button type="button" id="btnDelivery" class="btn btn-primary"
+            onclick="location.href='@Url.Content("~/OrdTf/Report?id=" + d.OrderID + "&type=delivery")'">納品書</button>
+    <button type="button" id="btnInvoice" class="btn btn-primary"
+            onclick="location.href='@Url.Content("~/OrdTf/Report?id=" + d.OrderID + "&type=invoice")'">請求書</button>
 </div>
 
 @* 受注情報（SC-ORD-02-I01〜I10） *@
