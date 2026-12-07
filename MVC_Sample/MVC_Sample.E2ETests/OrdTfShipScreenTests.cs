@@ -13,6 +13,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/06  実装役            新規作成
+//*  2026/12/07  実装役            確定・取消の仕掛けの例外の扱い（OrdTfShipHook）
 //**********************************************************************************
 
 using System;
@@ -65,6 +66,9 @@ namespace MVC_Sample.E2ETests
         /// <summary>SH-54 の route：最初の POST だけを捕まえるための印</summary>
         private int routed;
 
+        /// <summary>仕掛けの中で起きた、ページが閉じた以外の例外（あれば TearDown で失敗にして、落ち方が原因を指すようにする）</summary>
+        private volatile Exception hookError;
+
         [SetUp]
         public async Task SetUpAsync()
         {
@@ -72,6 +76,7 @@ namespace MVC_Sample.E2ETests
             dialogs.Clear();
             acceptDialog = true;
             routed = 0;
+            hookError = null;
             context = await AppHost.Browser.NewContextAsync(new BrowserNewContextOptions { BaseURL = AppHost.BaseUrl });
             page = await context.NewPageAsync();
             page.SetDefaultTimeout(5000);
@@ -96,10 +101,22 @@ namespace MVC_Sample.E2ETests
             if (context != null) await context.CloseAsync();   // ブラウザを閉じてからデータを消す
             context = null; page = null;
             if (data != null) { TestData d = data; data = null; d.CleanUp(); }
+            if (hookError != null) Assert.Fail("仕掛け（確定・取消の route）の中で例外が起きた：" + hookError);
         }
 
         // ================================================================ 操作の部品
         // 要素が無いときに、操作が待ち続けて TimeoutException になるのではなく、Expect で落ちるように、操作の前に Expect で待つ。
+
+        /// <summary>route を終わらせる（応答があれば返し、無ければ続ける）。ページが閉じた例外は無視する</summary>
+        private static async Task FinishRouteAsync(IRoute route, IAPIResponse r)
+        {
+            try
+            {
+                if (r != null) await route.FulfillAsync(new RouteFulfillOptions { Response = r });
+                else await route.ContinueAsync();
+            }
+            catch (PlaywrightException) { /* すでに終わった・ページが閉じた */ }
+        }
 
         private ILocator Loc(string selector) { return page.Locator(selector); }
 
@@ -1525,11 +1542,12 @@ namespace MVC_Sample.E2ETests
             // （応答の後の、詳細を再読み込みする要求より前に受注が消える。URL にも応答の形にも依らない）
             await page.RouteAsync("**/*", async route =>
             {
+                IAPIResponse r = null;
                 try
                 {
                     if (route.Request.Method == "POST" && Interlocked.Exchange(ref routed, 1) == 0)
                     {
-                        IAPIResponse r = await route.FetchAsync(new RouteFetchOptions { MaxRedirects = 0 });
+                        r = await route.FetchAsync(new RouteFetchOptions { MaxRedirects = 0 });
                         TestData.DeleteOrder(e.O);
                         await route.FulfillAsync(new RouteFulfillOptions { Response = r });
                     }
@@ -1539,6 +1557,12 @@ namespace MVC_Sample.E2ETests
                     }
                 }
                 catch (PlaywrightException) { /* 待つ間にページが閉じた・要求が取り消された */ }
+                catch (Exception ex)
+                {
+                    // ほかの例外（DB の削除など）：控えて、route を終わらせる（終わらせないと確定・取消が時間切れになり、落ち方が原因を指さない）。TearDown で失敗にする
+                    hookError = ex;
+                    await FinishRouteAsync(route, r);
+                }
             });
             await ClickAsync(confirm ? "#shipMain1" : "#shipMain2");
 

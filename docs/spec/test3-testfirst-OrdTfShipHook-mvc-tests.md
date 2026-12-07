@@ -76,7 +76,7 @@
 | `SetUp` で `hookError = null;` | 足す（#2） | 同じ |
 | `TearDown` の最後で `Assert.Fail`（ブラウザを閉じ・`CleanUp` した後） | 足す（#3）。メッセージの仕掛けの名前は、出荷のクラスの仕掛け（確定・取消の route）に合わせる | 名前だけ変える |
 | `IAPIResponse r = null;` を `try` の外 | そうする（#5） | 同じ |
-| `catch (PlaywrightException) {…}` の次の `catch (Exception ex) { hookError = ex; await FinishRouteAsync(route, r); }` | 足す（#5） | 同じ |
+| `catch (PlaywrightException) {…}` の次の `catch (Exception ex) { hookError = ex; await FinishRouteAsync(route, r); }` | 足す（#5） | コメントを足す（`HookSaveAsync` の 2275 行の趣旨。#5） |
 | `FinishRouteAsync`（`r != null` で `FulfillAsync`・無ければ `ContinueAsync`。`PlaywrightException` は無視） | 足す（#4） | 同じ |
 | 編集のクラスの `routed` が `Interlocked.Exchange` | 出荷のクラスは既に同じ | 変えない |
 | **写し元に無いもの（出荷のクラス固有）**：`TestData.DeleteOrder(e.O)` を route の中で行う（受注を消すのは `Fetch` の後・`Fulfill` の前）。`confirm` と `取消` の 2 実行で同じ仕掛け | **変えない**（`try` の中身は 1 行も変えない） | — |
@@ -97,3 +97,31 @@
 - 実装の決定：編集のクラスの形に揃える（共通の部品にはまとめない。理由は 2 章）。
 - 壊す確かめ：仕掛けの中の例外で、確定・取消が時間切れにならず、TearDown が原因を指すこと（3.1。直す前の落ち方も 1 回比べる）。
 - 段 2 の Red・段 3・段 4 は無い（この回はテストだけを直す）。
+
+## 8. 直しの結果（直し・壊す確かめ・全件。2026-12-07 18:38〜18:55。計画：[docs/plan/test3-testfirst-OrdTfShipHook-mvc.md](../plan/test3-testfirst-OrdTfShipHook-mvc.md)）
+
+- 直し：2 章の 5 点を `OrdTfShipScreenTests.cs` に入れた（ファイルヘッダの更新履歴に 1 行足した）。差分は 25 行の追加・1 行の変更（`IAPIResponse r = await …` → `r = await …`）。**期待を確かめる行・`[Basis]`・`[TestCase]`・テスト名の差分は無い**。UTF-8 BOM は保たれ、制御文字は 0 件。`try` の中の処理は、`r` の宣言を外へ出した 1 行以外は変えていない。アプリ・ほかのファイルは変えていない（`git status` は `OrdTfShipScreenTests.cs` だけ）。
+
+### 8.1 壊す確かめ（`DeleteOrder` の直前に `throw new InvalidOperationException("壊す確かめ：仕掛けの例外");` を一時に足す。2 実行 `確定`・`取消`）
+
+| | 直す前（HEAD に一時の行だけ。18:38〜18:40） | 直した後（直し＋一時の行。18:40〜18:42） |
+| --- | --- | --- |
+| 落ちた行・例外 | **2 実行とも** `ExpectDialogClosedAsync`（230 行）の `Microsoft.Playwright.PlaywrightException : Locator expected to be hidden`（`Expect "ToBeHiddenAsync" Locator("#shipDialog") with timeout 5000ms`、`unexpected value "visible"` を 13 回。ダイアログが開いたまま〔確定・取消のボタンが無効化されたまま。route が終わらず fetch が返らない〕）。呼び出し元は 1546 行（当時） | **2 実行とも** `ExpectDialogClosedAsync` は通り、`Expect(Loc("#orderList")).ToBeVisibleAsync()`（直しの後の形で 1570 行）の `Microsoft.Playwright.PlaywrightException : Locator expected to be visible`（`Error: element(s) not found`、`Expect "ToBeVisibleAsync" Locator("#orderList") with timeout 5000ms`）で落ちた。画面は詳細のまま（`受注 ID … の出荷情報を更新しました。`・`出荷済`。受注が残ったまま詳細へ移った） |
+| TearDown の失敗 | **無い**（1 件目の失敗だけ。原因は出ない） | **ある**：`2) 仕掛け（確定・取消の route）の中で例外が起きた：System.InvalidOperationException: 壊す確かめ：仕掛けの例外`（`OrdTfShipScreenTests.cs:行 1551`〔一時の行の位置〕の仕掛けのスタック付き。`TearDownAsync` の 104 行の `Assert.Fail`）。2 実行とも |
+| 落ちるまでの時間 | `確定` 16 s（1 回目）・13 s（2 回目）、`取消` 14 s（2 回目。1 回目は表示を絞って読めなかった） | `確定` 10 s、`取消` 6 s（Web の組み直し〔2 回目の組み直し〕の後の初回を含む） |
+
+- **効いた壊し方が意図どおりか**：直す前は route が終わらず、直した後は route が終わって成功の応答が返る（`ExpectDialogClosedAsync` を通る）ので、**直しが効いている**。直した後に落ちる行は見込み（`#orderList`）どおり。時間は、どちらも 5 秒の `Expect` 1 回を含み、時間切れ（`TimeoutException`）にはならない。直す前でも、落ち方が `Expect` の失敗で原因（DB の例外）が出ないことは見込みどおり。
+- 件数：壊す確かめの 2 回の前後とも始めの値どおり（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21）。後片付けは流れた。
+- 一時の行は消した（`git diff` に `壊す確かめ` が 0 件。残るのは 2 章の直しだけ）。消した後に更新時刻を今にして組み直した。
+
+### 8.2 全件（クラスごと。流しの前後に `db-counts.ps1`。1 つのスクリプトを 1 回だけ起動。起動の前に `iisexpress`・`testhost`・`vstest.console`・テストの `dotnet test` が残っていないことを確かめた）
+
+| クラス | 時刻 | 結果 |
+| --- | --- | --- |
+| `OrdTfShipScreenTests` | 18:42:21〜18:45:02 | 63 件すべて合格（2 分 38 秒。`確定_取消_再読み込みの前に…`〔`確定`・`取消`〕を含む） |
+| `OrdTfEditScreenTests` | 18:45:03〜18:49:14 | 97 件すべて合格（4 分 9 秒） |
+| `OrdTfScreenTests` | 18:49:16〜18:53:25 | 85 件すべて合格（4 分 7 秒） |
+| `OrdTfDetailScreenTests` | 18:53:26〜18:55:11 | 35 件すべて合格（1 分 42 秒） |
+
+- **揺れ 0**（失敗なし）。件数は、どの流しの前後も始めの値どおり（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21。受注 ID の最大は 11077 のまま）。
+- **ほかのテストのプロセス**：各流しの前後で、`iisexpress`・`testhost`・`vstest.console` は 0 件（流しの前後の確かめ。流しの最中は見ていない）。このリポジトリの外の iisexpress（`OpenTouryoSmokeTest\deploy_core\web`。指示では 18:36 から）は止めていない。流しの前後の一覧には出なかった。重なりの影響は見えない。
