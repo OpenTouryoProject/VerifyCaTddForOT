@@ -20,6 +20,7 @@
 //*  2026/12/04  実装役            受注詳細の登録・編集（EV-ORD-301〜309）と、詳細の「編集」（EV-ORD-202）を足した（OrdTfEditCase13）
 //*  2026/12/06  実装役            出荷ステータス更新ダイアログ（EV-ORD-108・205・401〜404。Ship・ShipSave・ShipCancel）を足し、詳細の ERR-NOTFOUND で完了も一覧へ運ぶ（OrdTfShipCase13）
 //*  2026/12/07  実装役            編集の保存が ERR-CONFLICT の後に受注が消えていたとき、一覧に ERR-NOTFOUND と ERR-CONFLICT の 2 行を出し（DEC-ORD-93）、運んだ行が次の画面に残らないようにした（OrdTfShipFollowup）
+//*  2026/12/07  実装役            詳細へ運んだ ERR-CONFLICT のエラーも、詳細の表示で受注が消えていたときは一覧へ移す。出荷済のエラーは移さない（DEC-ORD-94・95。OrdTfMsgCarry）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -221,12 +222,15 @@ namespace MVC_Sample.Controllers
             if (rv.ErrorFlag)
             {
                 // 出荷ダイアログの確定・取消の後の再読み込みで受注が消えていたら、完了（情報）も一覧に出す（DEC-ORD-91）。編集の保存の後に消えていたときも、保存の完了を同じく移す（DEC-ORD-92。詳細向けの情報行を絞らず一覧へ移す）。残すと次の詳細に古い完了が出る
+                // 詳細へ運んだエラーのうち、ERR-CONFLICT（保存の衝突。DEC-ORD-94 (i)）だけを一覧のエラーに足す。出荷済のエラー（編集できない理由）は、受注が無いので出さない（DEC-ORD-94 (ii)・DEC-ORD-95。運んだ行の既定は「移さない」）
+                List<string> errors = new List<string> { rv.ErrorMessage };
                 foreach (OrdTfMessageRow r in this.PopRows(TempDetailMessage))
                 {
                     if (r.Css == OrdTfMessageRow.ClassInfo) TempData[TempInfo] = r.Text;
+                    else if (r.Css == OrdTfMessageRow.ClassError && r.Text == OrdTfBusiness.MsgConflict) errors.Add(r.Text);
                 }
                 TempData.Remove(TempDetailMessage);
-                return this.BackWithMessage(rv.ErrorMessage, true);
+                return this.BackWithErrors(errors);
             }
             // 保存の完了・出荷済で戻ってきたときのメッセージ（PRG。EV-ORD-308 手順 6・EV-ORD-301 手順 3-2・EV-ORD-202 手順 1）
             OrdTfDetailViewModel dm = new OrdTfDetailViewModel { Data = rv };
