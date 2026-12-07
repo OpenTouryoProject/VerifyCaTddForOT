@@ -9,13 +9,13 @@ E2E は、文言・要素の有無・活性・DB の値を確かめています�
 ## 準備
 
 1. DB のコンテナを起こす：`docker start localservicesondocker-sqlserver-1`（代行役に頼んでもよい）。
-2. 3 つのアプリを起動する（どれもログインは利用者名を入れるだけ）。
+2. 3 つのアプリを、それぞれ別の PowerShell で起動する（どれもログインは利用者名を入れるだけ）。PowerShell では、パスを引用符で囲んだコマンドの前に `&` が要る。
 
 | ケース | 起動 | 開く URL |
 | --- | --- | --- |
-| ケース 1（MVC_Sample） | `"C:\Program Files\IIS Express\iisexpress.exe" /path:"D:\git\local\OpenTouryoProject\VerifyCaTddForOT\MVC_Sample\MVC_Sample" /port:8090 /clr:v4.0` | `http://localhost:8090/Home/Login` → メニューの「受注一覧」 |
-| ケース 3（WebForms_Sample） | `"C:\Program Files\IIS Express\iisexpress.exe" /path:"D:\git\local\OpenTouryoProject\VerifyCaTddForOT\WebForms_Sample\WebForms_Sample" /port:8091 /clr:v4.0` | `http://localhost:8091/Aspx/start/login.aspx` → `/Aspx/OrdTf/OrdTf.aspx` |
-| ケース 2（MVC_Sample_Core） | `MVC_Sample_Core\MVC_Sample` で `dotnet run --no-launch-profile --urls http://localhost:8092`（環境変数 `ASPNETCORE_ENVIRONMENT=Development`） | `http://localhost:8092/Home/Login` → `/OrdTf` |
+| ケース 1（MVC_Sample） | `& "C:\Program Files\IIS Express\iisexpress.exe" /path:"D:\git\local\OpenTouryoProject\VerifyCaTddForOT\MVC_Sample\MVC_Sample" /port:8090 /clr:v4.0` | `http://localhost:8090/Home/Login` → メニューの「受注一覧」 |
+| ケース 3（WebForms_Sample） | `& "C:\Program Files\IIS Express\iisexpress.exe" /path:"D:\git\local\OpenTouryoProject\VerifyCaTddForOT\WebForms_Sample\WebForms_Sample" /port:8091 /clr:v4.0` | `http://localhost:8091/Aspx/start/login.aspx` → `/Aspx/OrdTf/OrdTf.aspx` |
+| ケース 2（MVC_Sample_Core） | `MVC_Sample_Core\MVC_Sample` で `$env:ASPNETCORE_ENVIRONMENT='Development'; dotnet run --no-launch-profile --urls http://localhost:8092` | `http://localhost:8092/Home/Login` → `/OrdTf` |
 
 - 環境変数 `OT_RESOURCE_ROOT`（`D:\git\local\OpenTouryoProject\VerifyCaTddForOT\resource`）が、起動するシェルに入っていること。
 - ケース 1・3 は E2E で組んだ物（`bin`）をそのまま使います。組み直すなら、その前に E2E を流していないことを確かめてください。
