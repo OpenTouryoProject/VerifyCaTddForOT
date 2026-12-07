@@ -45,6 +45,7 @@ namespace WebForms_Sample.E2ETests
         public async Task SetUpAsync()
         {
             data = new TestData();
+            hookError = null;
             context = await AppHost.Browser.NewContextAsync(new BrowserNewContextOptions { BaseURL = AppHost.BaseUrl });
             page = await context.NewPageAsync();
             page.SetDefaultTimeout(5000);
@@ -65,6 +66,7 @@ namespace WebForms_Sample.E2ETests
             if (context != null) await context.CloseAsync();   // ブラウザを閉じてからデータを消す
             context = null; page = null;
             if (data != null) { TestData d = data; data = null; d.CleanUp(); }
+            if (hookError != null) Assert.Fail("仕掛け（HookNavigationAsync）の中で例外が起きた：" + hookError);
         }
 
         // ================================================================ 操作の部品
@@ -2269,6 +2271,9 @@ namespace WebForms_Sample.E2ETests
         private int routed;
         private int hookId;
 
+        /// <summary>仕掛け（HookNavigationAsync）の中で起きた、ページが閉じた以外の例外（あれば TearDown で失敗にして、落ち方が原因を指すようにする）</summary>
+        private volatile Exception hookError;
+
         private static readonly LocatorAssertionsToHaveTextOptions LongText = new LocatorAssertionsToHaveTextOptions { Timeout = 60000 };
 
         /// <summary>受注 ID のリンクがある一覧の行</summary>
@@ -2456,6 +2461,119 @@ namespace WebForms_Sample.E2ETests
                 await ExpectNoRowsAsync(Loc("#messageArea"));
                 await ExpectNoStaleMessagesAsync(o2, false);
             }
+        }
+
+        // ================================================================ 詳細へ運んだエラーの片付け（OrdTfMsgCarry。仕様 docs/spec/test3-testfirst-OrdTfMsgCarry-webforms-tests.md の MC-1・MC-2。DEC-ORD-94）
+
+        /// <summary>
+        /// 直接開く要求（GotoAsync。リダイレクトで続く要求ではない）の GET のうち、URL が urlRe に合う最初の 1 回を捕まえ、
+        /// サーバに処理させ（302 を返させ）、Location が locationRe に合い shouldAct のときだけ act で受注を消す。その後、応答をそのまま返す
+        /// </summary>
+        private async Task HookNavigationAsync(Regex urlRe, Regex locationRe, Func<int, bool> shouldAct, Action<int> act)
+        {
+            await page.RouteAsync("**/*", async route =>
+            {
+                IAPIResponse r = null;
+                try
+                {
+                    if (route.Request.Method == "GET" && urlRe.IsMatch(route.Request.Url) && Interlocked.Exchange(ref routed, 1) == 0)
+                    {
+                        r = await route.FetchAsync(new RouteFetchOptions { MaxRedirects = 0 });
+                        string loc = null;
+                        if (r.Status == 302)
+                        {
+                            foreach (var h in r.HeadersArray)
+                                if (string.Equals(h.Name, "Location", StringComparison.OrdinalIgnoreCase)) { loc = h.Value; break; }
+                        }
+                        Match m = loc == null ? null : locationRe.Match(loc);
+                        if (m != null && m.Success)
+                        {
+                            int id = int.Parse(m.Groups[1].Value);
+                            if (shouldAct(id)) { act(id); hookId = id; }
+                        }
+                        await route.FulfillAsync(new RouteFulfillOptions { Response = r });
+                    }
+                    else
+                    {
+                        await route.ContinueAsync();
+                    }
+                }
+                catch (PlaywrightException) { /* 待つ間にページが閉じた・要求が取り消された */ }
+                catch (Exception ex)
+                {
+                    // ほかの例外：控えて、route を終わらせる（終わらせないと操作が時間切れになり、落ち方が原因を指さない）。TearDown で失敗にする
+                    hookError = ex;
+                    try
+                    {
+                        if (r != null) await route.FulfillAsync(new RouteFulfillOptions { Response = r });
+                        else await route.ContinueAsync();
+                    }
+                    catch (PlaywrightException) { /* すでに終わった・ページが閉じた */ }
+                }
+            });
+        }
+
+        /// <summary>一覧が表示され（保持された一覧状態＝顧客 K。全 1 件で o は無く o2 がある）、メッセージ領域が rows のとおり（DEC-ORD-28）。次の画面に古い行が残らない</summary>
+        private async Task ExpectBackToListAsync(Ctx c, int o, int o2, params MsgRow[] rows)
+        {
+            await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
+            await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+            Assert.That(hookId, Is.EqualTo(o), "仕掛けが働いていない（受注 " + o + " を消せていない）");
+            await ExpectRowsAsync(Loc("#messageArea"), rows);
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(c.K);
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 1 件");
+            await Expect(RowOf(o)).ToHaveCountAsync(0);
+            await Expect(RowOf(o2)).ToHaveCountAsync(1);
+            await ExpectNoStaleMessagesAsync(o2, true);
+        }
+
+        /// <summary>編集用の受注 o（明細 1 行）と、同じ K の別の受注 o2 を作る</summary>
+        private void NewMsgCarryOrders(Ctx c, out int o, out int o2)
+        {
+            o = NewEditOrder(c);
+            data.NewDetail(o, c.P1, 10.00m, 1, 0f);
+            o2 = data.NewOrder(customerId: c.K, orderDate: new DateTime(2198, 3, 2), requiredDate: new DateTime(2198, 12, 31));
+        }
+
+        [Test]
+        [Basis("EV-ORD-308"), Basis("EV-ORD-301"), Basis("EV-ORD-201"), Basis("共通仕様 7 節（ERR-NOTFOUND・ERR-CONFLICT）"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28"), Basis("DEC-ORD-87"), Basis("DEC-ORD-93"), Basis("DEC-ORD-94"), Basis("規約：画面共通（同時に当たるメッセージをすべて出す。当たらないメッセージは出さない）")]
+        public async Task 保存_ERR_CONFLICTの後に出荷済で詳細へ戻した受注が詳細の表示で消されていたら一覧にERR_NOTFOUNDとERR_CONFLICTが出て出荷済は出ず次の画面に残らない()
+        {
+            routed = 0; hookId = 0;
+            Ctx c = NewCtx();
+            int o, o2;
+            NewMsgCarryOrders(c, out o, out o2);
+            await ListSearchAsync(c.K);
+            await Expect(RowOf(o2)).ToBeVisibleAsync();
+            await RowOf(o).Locator("td:first-child a").ClickAsync();
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString(), LongText);
+            await ClickNoPostAsync("#btnEdit");
+            await Expect(Loc("#CustomerID")).ToBeVisibleAsync(Long);
+            await SetAsync("#ShipCity", "Osaka");
+            TestData.ShipOrder(o);   // 保存を ERR-CONFLICT にし、出荷済にする（C-74b と同じ）
+            // 保存の POST が 302（詳細へ）を返した後、詳細の GET の前に、受注を消す
+            await HookSaveAsync(new Regex(@"OrdTfDetail\.aspx\?id=(\d+)", RegexOptions.IgnoreCase), id => id == o, id => TestData.DeleteOrder(o));
+            await ClickAsync("#btnMain1");
+
+            await ExpectBackToListAsync(c, o, o2, ErrorRow(MsgNotFound), ErrorRow(MsgConflict));
+        }
+
+        [Test]
+        [Basis("EV-ORD-301"), Basis("EV-ORD-201"), Basis("共通仕様 7 節（ERR-NOTFOUND）"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28"), Basis("DEC-ORD-94"), Basis("規約：画面共通（当たらないメッセージは出さない）")]
+        public async Task 編集_開いた時点で出荷済で詳細へ戻した受注が詳細の表示で消されていたら一覧にERR_NOTFOUNDだけが出て出荷済は出ず次の画面に残らない()
+        {
+            routed = 0; hookId = 0;
+            Ctx c = NewCtx();
+            int o, o2;
+            NewMsgCarryOrders(c, out o, out o2);
+            TestData.ShipOrder(o);
+            await ListSearchAsync(c.K);
+            await Expect(RowOf(o2)).ToBeVisibleAsync();
+            await HookNavigationAsync(new Regex(@"OrdTfEdit\.aspx\?mode=edit&id=" + o + @"(?:&|$)", RegexOptions.IgnoreCase),
+                new Regex(@"OrdTfDetail\.aspx\?id=(" + o + @")(?:&|$)", RegexOptions.IgnoreCase), id => id == o, id => TestData.DeleteOrder(o));
+            await OpenEditAsync(o);
+
+            await ExpectBackToListAsync(c, o, o2, ErrorRow(MsgNotFound));
         }
     }
 }
