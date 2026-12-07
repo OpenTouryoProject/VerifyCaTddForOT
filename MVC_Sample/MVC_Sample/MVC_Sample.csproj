@@ -348,6 +348,7 @@
     <Content Include="Views\OrdTf\Detail.cshtml" />
     <Content Include="Views\OrdTf\Edit.cshtml" />
     <Content Include="Views\OrdTf\Index.cshtml" />
+    <Content Include="Views\OrdTf\Report.cshtml" />
     <Content Include="Views\OrdTf\Ship.cshtml" />
     <Content Include="Views\Home\Login.cshtml" />
     <Content Include="Views\Home\Scroll.cshtml" />

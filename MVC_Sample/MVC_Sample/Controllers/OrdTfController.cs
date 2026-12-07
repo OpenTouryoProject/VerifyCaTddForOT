@@ -21,6 +21,7 @@
 //*  2026/12/06  実装役            出荷ステータス更新ダイアログ（EV-ORD-108・205・401〜404。Ship・ShipSave・ShipCancel）を足し、詳細の ERR-NOTFOUND で完了も一覧へ運ぶ（OrdTfShipCase13）
 //*  2026/12/07  実装役            編集の保存が ERR-CONFLICT の後に受注が消えていたとき、一覧に ERR-NOTFOUND と ERR-CONFLICT の 2 行を出し（DEC-ORD-93）、運んだ行が次の画面に残らないようにした（OrdTfShipFollowup）
 //*  2026/12/07  実装役            詳細へ運んだ ERR-CONFLICT のエラーも、詳細の表示で受注が消えていたときは一覧へ移す。出荷済のエラーは移さない（DEC-ORD-94・95。OrdTfMsgCarry）
+//*  2026/12/07  実装役            受注帳票プレビュー（SC-ORD-05）の最小の土台（ビルドが通り画面を開けるだけ。要素・ERR-NOTFOUND の分岐は段 4。OrdTfReportCase13）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -236,6 +237,19 @@ namespace MVC_Sample.Controllers
             OrdTfDetailViewModel dm = new OrdTfDetailViewModel { Data = rv };
             dm.Messages.AddRange(this.PopRows(TempDetailMessage));
             return this.View("Detail", dm);
+        }
+
+        /// <summary>
+        /// 受注帳票プレビュー（SC-ORD-05）のページ読み込み（EV-ORD-501）。最小の土台（段 2）：ビューを返すだけ
+        /// GET: /OrdTf/Report?id=&amp;type=
+        /// </summary>
+        /// <param name="id">受注 ID</param>
+        /// <param name="type">帳票種別（delivery｜invoice）</param>
+        /// <returns>画面（ViewResult）</returns>
+        [HttpGet]
+        public ActionResult Report(int id, string type)
+        {
+            return this.View("Report");
         }
 
         /// <summary>
