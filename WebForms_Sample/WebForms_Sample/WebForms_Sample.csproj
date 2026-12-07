@@ -252,6 +252,7 @@
     <Content Include="Aspx\OrdTf\OrdTfDetail.aspx" />
     <Content Include="Aspx\OrdTf\OrdTfEdit.aspx" />
     <Content Include="Aspx\OrdTf\OrdTfShip.aspx" />
+    <Content Include="Aspx\OrdTf\OrdTfReport.aspx" />
     <Content Include="Aspx\testFxLayerP\nest\testNestMasterScreen.aspx" />
     <Content Include="Aspx\testFxLayerP\nest\testScreen1nest.aspx" />
     <Content Include="Aspx\testFxLayerP\nest\testScreen2nest.aspx" />
@@ -430,6 +431,13 @@
     </Compile>
     <Compile Include="Aspx\OrdTf\OrdTfDetail.aspx.designer.cs">
       <DependentUpon>OrdTfDetail.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="Aspx\OrdTf\OrdTfReport.aspx.cs">
+      <DependentUpon>OrdTfReport.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="Aspx\OrdTf\OrdTfReport.aspx.designer.cs">
+      <DependentUpon>OrdTfReport.aspx</DependentUpon>
     </Compile>
     <Compile Include="Aspx\OrdTf\OrdTfShip.aspx.cs">
       <DependentUpon>OrdTfShip.aspx</DependentUpon>

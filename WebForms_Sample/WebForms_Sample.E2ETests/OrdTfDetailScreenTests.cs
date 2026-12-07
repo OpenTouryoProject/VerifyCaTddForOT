@@ -13,6 +13,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/04  実装役            新規作成
+//*  2026/12/07  実装役            詳細の「納品書」「請求書」のケース（RC-12・RC-13。OrdTfReportCase13 ケース 3）を足した
 //**********************************************************************************
 
 using System;
@@ -1072,6 +1073,68 @@ namespace WebForms_Sample.E2ETests
             await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
             await ExpectPageAsync("2 / 2 ページ", "全 24 件");
+        }
+
+        // ================================================================ 詳細の「納品書」「請求書」（EV-ORD-204。OrdTfReportCase13 ケース 3 の RC-12・RC-13）
+        // 仕様：docs/spec/test3-testfirst-OrdTfReportCase13-webforms-tests.md（NorthwindDbSampleSpec@1ef3ca8）の 3.3。
+
+        [TestCase(null)]
+        [TestCase("2198/03/10")]
+        [Basis("EV-ORD-204"), Basis("SC-ORD-02-B04"), Basis("SC-ORD-02-B05"), Basis("規約：画面共通")]
+        public async Task 詳細_帳票ボタンは常時活性(string shipped)
+        {
+            DateTime? shippedDate = shipped == null ? (DateTime?)null : DateTime.ParseExact(shipped, "yyyy/MM/dd", System.Globalization.CultureInfo.InvariantCulture);
+            int p = data.NewProduct(mark: 'P');
+            int o = data.NewOrder(orderDate: new DateTime(2198, 3, 1), requiredDate: new DateTime(2198, 4, 1), shippedDate: shippedDate);
+            data.NewDetail(o, p, 10.00m, 1, 0f);
+
+            await OpenDetailAsync(o);
+
+            await Expect(Loc("#contents #btnDelivery")).ToHaveAccessibleNameAsync("納品書");
+            await Expect(Loc("#contents #btnInvoice")).ToHaveAccessibleNameAsync("請求書");
+            foreach (string b in new[] { "#btnDelivery", "#btnInvoice" })
+            {
+                await Expect(Loc("#contents " + b)).ToBeVisibleAsync();
+                await Expect(Loc(b)).ToBeEnabledAsync();
+                await Expect(Loc("#footer-buttons " + b)).ToHaveCountAsync(0);
+                await ExpectBeforeAsync(b, "#detailList");   // 画面上部（明細一覧より前）
+            }
+            await Expect(Loc("#contents input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=image]):not([type=reset]), #contents select, #contents textarea"))
+                .ToHaveCountAsync(0);
+        }
+
+        [TestCase("delivery", "#btnDelivery", "納品書")]
+        [TestCase("invoice", "#btnInvoice", "請求書")]
+        [Basis("EV-ORD-204"), Basis("画面遷移（SC-ORD-02 → SC-ORD-05：受注 ID、帳票種別）")]
+        public async Task 詳細_帳票ボタンで帳票へ遷移する(string type, string button, string title)
+        {
+            string k = data.NewCustomer('K', address: "CustStreet", city: "CustCity", country: "CustLand");
+            int e = data.NewEmployee(TestData.NewLastName('L'), TestData.NewFirstName('F'));
+            int s = data.NewShipper();
+            int pa = data.NewProduct(mark: 'A');
+            int pm = data.NewProduct(mark: 'M');
+            int px = data.NewProduct(mark: 'X');
+            int o = data.NewOrder(customerId: k, employeeId: e, orderDate: new DateTime(2198, 3, 5, 15, 30, 0),
+                requiredDate: new DateTime(2198, 4, 1), shippedDate: new DateTime(2198, 3, 10, 9, 45, 0), shipVia: s, freight: 34.50m,
+                shipName: "ShipTo Co", shipAddress: "4-5-6 Ginza", shipCity: "Chuo", shipRegion: "Tokyo",
+                shipPostalCode: "104-0061", shipCountry: "Japan");
+            data.NewDetail(o, pm, 50.00m, 2, 0.25f);
+            data.NewDetail(o, px, 20.00m, 3, 0.05f);
+            data.NewDetail(o, pa, 100.00m, 12, 0.15f);
+            await OpenDetailAsync(o);
+            await Expect(Loc(button)).ToBeEnabledAsync();
+
+            await page.ClickAsync(button);
+
+            await Expect(page).ToHaveURLAsync(new Regex(@"/Aspx/OrdTf/OrdTfReport\.aspx\?", RegexOptions.IgnoreCase),
+                new PageAssertionsToHaveURLOptions { Timeout = 60000 });
+            Uri u = new Uri(page.Url);
+            Assert.That(u.AbsolutePath, Is.EqualTo("/Aspx/OrdTf/OrdTfReport.aspx").IgnoreCase);
+            Assert.That(u.Query, Does.Match(@"(^|[?&])id=" + o + "($|&)"));
+            Assert.That(u.Query, Does.Match(@"(^|[?&])type=" + type + "($|&)"));
+            await Expect(Loc("#reportTitle")).ToHaveTextAsync(title, new LocatorAssertionsToHaveTextOptions { Timeout = 60000 });
+            await Expect(Loc("#reportType")).ToHaveValueAsync(type);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
         }
     }
 }

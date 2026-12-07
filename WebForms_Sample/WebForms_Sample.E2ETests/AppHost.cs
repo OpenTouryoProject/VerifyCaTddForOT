@@ -90,7 +90,7 @@ namespace WebForms_Sample.E2ETests
         }
 
         /// <summary>
-        /// 使い捨てのブラウザ コンテキストで、ログイン → 受注一覧 → 受注詳細（存在しない ID。一覧へ戻る）→ 登録 → 編集（存在しない ID。一覧へ戻る）を 1 回ずつ開く。
+        /// 使い捨てのブラウザ コンテキストで、ログイン → 受注一覧 → 受注詳細（存在しない ID。一覧へ戻る）→ 登録 → 編集（存在しない ID。一覧へ戻る）→ 帳票（存在しない ID。一覧へ戻る）を 1 回ずつ開く。
         /// データは書き換えない。落ちたときは、どの画面かが分かる例外にし、起動したものを片付けてから投げる（[OneTimeTearDown] で二重に片付けない）
         /// </summary>
         private static async Task WarmUpAsync()
@@ -117,13 +117,15 @@ namespace WebForms_Sample.E2ETests
                     new[] { "受注詳細", "/Aspx/OrdTf/OrdTfDetail.aspx?id=0", "#btnNew" },
                     new[] { "登録", "/Aspx/OrdTf/OrdTfEdit.aspx?mode=new", "#orderId" },
                     new[] { "編集", "/Aspx/OrdTf/OrdTfEdit.aspx?mode=edit&id=0", "#btnNew" },
+                    // 帳票（OrdTfReportCase13。存在しない受注 ID。一覧へ戻る）。待つ要素は付けず、読み込みの完了だけを待つ（段 2 の土台の空の画面でも落ちない）
+                    new[] { "帳票", "/Aspx/OrdTf/OrdTfReport.aspx?id=0&type=delivery", null },
                 };
                 foreach (string[] sc in screens)
                 {
                     step = sc[0];
                     url = sc[1];
                     await page.GotoAsync(url);
-                    await page.Locator(sc[2]).WaitForAsync();
+                    if (sc[2] != null) await page.Locator(sc[2]).WaitForAsync();
                 }
                 await ctx.CloseAsync();
             }
