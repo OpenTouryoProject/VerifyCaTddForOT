@@ -18,6 +18,7 @@
 //*  2026/12/05  実装役            編集（EV-ORD-202）を実装した。編集・保存から運ばれたメッセージを出す（OrdTfEditCase13 ケース 3）
 //*  2026/12/06  実装役            出荷更新（btnShip。子画面を開く）と、子画面を閉じた後の再読み込み、ERR-NOTFOUND で完了の情報を一覧へ移す処理を足した（OrdTfShipCase13 ケース 3）
 //*  2026/12/07  実装役            詳細の表示で受注が消えていたとき、運ばれた ERR-CONFLICT も一覧へ移す（出荷済のエラーは移さない）（OrdTfMsgCarry ケース 3。DEC-ORD-94）
+//*  2026/12/07  実装役            納品書・請求書（B04・B05）の遷移先の URL のために、受注 ID を .aspx へ出すプロパティを足した（OrdTfReportCase13 ケース 3）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -65,6 +66,9 @@ namespace WebForms_Sample.Aspx.OrdTf
 
         /// <summary>保持：受注 ID</summary>
         private int POrderId { get { object o = this.ViewState["POrderId"]; return o == null ? 0 : (int)o; } set { this.ViewState["POrderId"] = value; } }
+
+        /// <summary>受注 ID（納品書・請求書の遷移先の URL に使う。.aspx が出す）</summary>
+        protected int ReportOrderId { get { return this.POrderId; } }
 
         /// <summary>保持：読み込み時の Orders.RowVersion（削除の楽観排他。EV-ORD-201 手順 7）</summary>
         private int PRowVersion { get { object o = this.ViewState["PRowVersion"]; return o == null ? 0 : (int)o; } set { this.ViewState["PRowVersion"] = value; } }

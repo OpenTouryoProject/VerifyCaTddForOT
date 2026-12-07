@@ -20,6 +20,10 @@
         <%-- 出荷更新（SC-ORD-02-B03。画面上部。常時活性）。押すとクリックの中で出荷ステータス更新の子画面（SC-ORD-04）を開く（コードビハインドが
              OnClientClick に起動の script を入れる。script が false を返すので送信しない）。遷移だけのボタンで、メインボタンに含めない --%>
         <cc1:WebCustomButton ID="btnShip" ClientIDMode="Static" runat="server" Text="出荷更新" CssClass="btn btn-primary" />
+        <%-- 納品書（B04）・請求書（B05）（EV-ORD-204。画面上部。常時活性）。受注 ID と帳票種別を渡して帳票（SC-ORD-05）へ遷移するだけの GET のリンク。
+             詳細は受注を読み直さない（検証なし。受注が無ければ遷移先の帳票が ERR-NOTFOUND を扱う＝EV-ORD-501）。遷移だけのボタンで、メインボタンに含めない（規約「画面共通」） --%>
+        <a id="btnDelivery" class="btn btn-primary" href="OrdTfReport.aspx?id=<%= this.ReportOrderId %>&amp;type=delivery">納品書</a>
+        <a id="btnInvoice" class="btn btn-primary" href="OrdTfReport.aspx?id=<%= this.ReportOrderId %>&amp;type=invoice">請求書</a>
     </div>
 
     <%-- 受注情報（SC-ORD-02-I01〜I10） --%>
