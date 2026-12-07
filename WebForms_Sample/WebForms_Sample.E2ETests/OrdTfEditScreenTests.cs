@@ -66,7 +66,7 @@ namespace WebForms_Sample.E2ETests
             if (context != null) await context.CloseAsync();   // ブラウザを閉じてからデータを消す
             context = null; page = null;
             if (data != null) { TestData d = data; data = null; d.CleanUp(); }
-            if (hookError != null) Assert.Fail("仕掛け（HookNavigationAsync）の中で例外が起きた：" + hookError);
+            if (hookError != null) Assert.Fail("仕掛け（HookSaveAsync・HookNavigationAsync）の中で例外が起きた：" + hookError);
         }
 
         // ================================================================ 操作の部品
@@ -2290,11 +2290,12 @@ namespace WebForms_Sample.E2ETests
         {
             await page.RouteAsync("**/*", async route =>
             {
+                IAPIResponse r = null;
                 try
                 {
                     if (route.Request.Method == "POST" && Interlocked.Exchange(ref routed, 1) == 0)
                     {
-                        IAPIResponse r = await route.FetchAsync(new RouteFetchOptions { MaxRedirects = 0 });
+                        r = await route.FetchAsync(new RouteFetchOptions { MaxRedirects = 0 });
                         string loc = null;
                         if (r.Status == 302)
                         {
@@ -2315,6 +2316,17 @@ namespace WebForms_Sample.E2ETests
                     }
                 }
                 catch (PlaywrightException) { /* 待つ間にページが閉じた・要求が取り消された */ }
+                catch (Exception ex)
+                {
+                    // ほかの例外（Location の解釈・DB の削除など）：控えて、route を終わらせる（終わらせないと保存が時間切れになり、落ち方が原因を指さない）。TearDown で失敗にする
+                    hookError = ex;
+                    try
+                    {
+                        if (r != null) await route.FulfillAsync(new RouteFulfillOptions { Response = r });
+                        else await route.ContinueAsync();
+                    }
+                    catch (PlaywrightException) { /* すでに終わった・ページが閉じた */ }
+                }
             });
         }
 

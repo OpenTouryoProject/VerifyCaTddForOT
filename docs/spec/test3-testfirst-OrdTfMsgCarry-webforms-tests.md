@@ -203,3 +203,11 @@
 - 実装の決定：クラスの選び方（`OrdTfEditScreenTests` に足す。0 章）・仕掛けの作り方（2.2。`MC-1` は既存の `HookSaveAsync`、`MC-2` は `HookNavigationAsync`）。作りの直し方（どの行を移すかの見分け方）は計画（段 3）に書く。
 - 段 2 の見込み：`MC-1` は Red、`MC-2` は通る（壊す確かめを行う）。
 - 規約（`cmn-framework.md`）・本文・決定記録の食い違いは見つからなかった。
+
+## 8. 既存の仕掛け `HookSaveAsync` の例外の扱いの直し（終わりの判断 2。代行役の答え）
+
+- **何を**：`OrdTfEditScreenTests` の既存の `HookSaveAsync`（`MC-1` が使う。`FU-1`・`FU-2` も使う）を、新しい仕掛け（`HookNavigationAsync`）と同じ形にした。応答 `r` を try の外で宣言し、`PlaywrightException` 以外の例外は `catch (Exception ex)` で `hookError = ex` に控え、route を終わらせる（`r` があれば Fulfill、無ければ Continue。その中の `PlaywrightException` は受ける）。`TearDown` の `Assert.Fail` の文言に挙げる仕掛けの名前に `HookSaveAsync` を足した。`hookError` の欄・`SetUp` の初期化は、すでにあった。ケース 1（MVC_Sample）の 20 回目の直し（c31dec2）と同じ形。
+- **なぜ**：直す前は `PlaywrightException` だけを受けていたので、ほかの例外（`Location` の解釈・DB の削除など）で route が終わらず、保存が時間切れになって落ち方が原因を指さなかった。1.2 の「既存の `HookSaveAsync` は範囲外」の判断（段 1 の申し送り）を、終わりの判断 2 で改めた。**期待を確かめる行は変えていない**（差分は 14 行の追加・2 行の変更だけ。変更の 2 行は `IAPIResponse r = await …` の宣言の位置と、`Assert.Fail` の文言）。
+- **壊す確かめ**（`MC-1`〔`保存_ERR_CONFLICTの後に出荷済で詳細へ戻した受注が詳細の表示で消されていたら…`〕の `HookSaveAsync` の呼び出しの act を、一時的に `id => { throw new InvalidOperationException("BREAK-HOOK"); }` にした。戻した後は SHA-1 が直しの版と同じ）：`Multiple failures or warnings in test` として 2 つ落ちた。1) テスト本体の `Expect(#orderList).ToBeVisible`（受注が消えず詳細に留まったため。`Locator expected to be visible … timeout 60000ms`。**この待ちが 1 分 5 秒**。Web Forms の `Long`）、2) `TearDown` の `仕掛け（HookSaveAsync・HookNavigationAsync）の中で例外が起きた：System.InvalidOperationException: BREAK-HOOK`（場所は `OrdTfEditScreenTests.cs` の `HookSaveAsync` の呼び出しの 2567 行）。**route は終わった**（保存の応答は返り、詳細へ進んだ。時間切れの落ち方ではなく、2) が原因を指す）。
+- **全件**（`OrdTfEditScreenTests` だけ。`dotnet test --no-build` を 1 回だけ起動）：16:04:32〜16:11:20、**96 件すべて合格**（時間切れ 0）。WU-1（温め）は 5682 ms（Web を組み直した後ではなく、E2E のテストだけを組み直した直後。Web は変えていない）。`db-counts.ps1` は流しの前後とも `Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21`（`MaxOrderID=11077`）で、始めと同じ。流しの前に、`iisexpress`・`testhost`・`vstest`・`dotnet test|run` のプロセスは 0 件（`dotnet` の MSBuild のサーバだけ）。揺れ 0。このリポジトリの外のテストのプロセスとの重なりは見えなかった。
+- **範囲外（直していない）**：出荷のクラスの確定・取消の仕掛け（インライン。`WebForms_Sample` は `OrdTfShipScreenTests.cs` の 1745 行）は、同じ形の catch（`PlaywrightException` だけ）のまま。終わりの判断 2 の範囲（`HookSaveAsync`）の外で、ケース 1 の c31dec2 の 8 章と同じく直していない（司令役の決定のレポートに記録する）。
