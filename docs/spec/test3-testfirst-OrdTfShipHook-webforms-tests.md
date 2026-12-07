@@ -10,7 +10,7 @@
 - **新しいケースは足さない。アプリ（P層・B層・D層・ASPX・マスタ ページ・JS・CSS・設定・親クラス 1・2）は変えない。B層のテストは足さない・流さない。** 変えるのは `WebForms_Sample\WebForms_Sample.E2ETests\OrdTfShipScreenTests.cs` の 1 か所の仕掛け（と、そのための欄）だけ。段 2 の Red・段 3（計画）・段 4 は無い（対象の仕様「回し方」）。実装の決定は本書に書く。
 - **期待を確かめる行（`Expect(`・`Assert.`）・`[Basis]`・`[TestCase]`・テストの名前は 1 行も変えない**（期待値の変更は無い。`Expectation-Change:` は付けない）。差分に、これらの行の増減があれば差し戻し。
 - **根拠の ID は新しく付けない**。既存のケースの根拠はそのまま。この回の直しは、テストが落ちたときの落ち方（原因を指すか）を良くする仕掛けの作りの変更で、仕様に照らして確かめる期待ではない。
-- 設定の確かめ：このケースのテストは `AppHost`（IIS Express・ポート固定）でアプリを起動し、`page.SetDefaultTimeout(5000)`・`SetDefaultNavigationTimeout(60000)`（`OrdTfShipScreenTests.cs` の `SetUp`）。確定・取消のボタンの押下は、子画面（ポップアップ `dlg`）で行う。
+- 設定の確かめ：このケースのテストは `AppHost`（IIS Express。空きポートを探して起動）でアプリを起動し、`page.SetDefaultTimeout(5000)`・`SetDefaultNavigationTimeout(60000)`（`OrdTfShipScreenTests.cs` の `SetUp`）。確定・取消のボタンの押下は、子画面（ポップアップ `dlg`）で行う。
 
 ## 1. 今の作りの確かめ（コードを読んだ。`OrdTfShipScreenTests.cs`）
 
@@ -20,7 +20,7 @@
 | その仕掛けの形 | 確定・取消が DB に届く POST（`target`：確定は子画面の 1 回目、取消は確認の後の 2 回目。`Interlocked.Increment(ref routed) == target`）を `route.FetchAsync(MaxRedirects = 0)` でサーバに処理させ、`TestData.DeleteOrder(e.O)` で受注を消し、`route.FulfillAsync(r)` で応答を返す。`catch` は **`PlaywrightException` だけ**（1760 行）。`IAPIResponse r` は `try` の中のローカル（1751 行） |
 | 何が起きうるか | `DeleteOrder` の DB の例外などが `PlaywrightException` 以外で出ると、`FulfillAsync` に届かず route が終わらない。今は落ちていない |
 | `SetUp`（66〜83 行）・`TearDown`（86〜91 行） | `hookError` の欄も、`TearDown` でそれを見る行も **無い**。`TearDown` は `context.CloseAsync()` → `data.CleanUp()` の順 |
-| 手本（同じケースの `OrdTfEditScreenTests.cs`） | 欄 `private volatile Exception hookError;`（2275 行。`<summary>` つき）、`SetUp` で `hookError = null;`（48 行）、`TearDown` の最後に `if (hookError != null) Assert.Fail("仕掛け（HookSaveAsync・HookNavigationAsync）の中で例外が起きた：" + hookError);`（69 行。**ブラウザを閉じ、`CleanUp` した後**）、仕掛けは `IAPIResponse r = null;` を `try` の外に置き（2293 行）、`catch (PlaywrightException) { … }`（2318 行）の次の **`catch (Exception ex)`**（2319〜2329 行）が、説明のコメント（2321 行）・`hookError = ex;`・**インラインの `try { if (r != null) Fulfill… else Continue… } catch (PlaywrightException) { … }`** を持つ。**このケースの編集のクラスには `FinishRouteAsync` の部品は無い**（ケース 1 とは違う）。同じ形が `HookNavigationAsync` の 2488 行から始まる `HookNavigationAsync` の `catch`（2513〜2524 行）にもある |
+| 手本（同じケースの `OrdTfEditScreenTests.cs`） | 欄 `private volatile Exception hookError;`（2275 行。`<summary>` つき）、`SetUp` で `hookError = null;`（48 行）、`TearDown` の最後に `if (hookError != null) Assert.Fail("仕掛け（HookSaveAsync・HookNavigationAsync）の中で例外が起きた：" + hookError);`（69 行。**ブラウザを閉じ、`CleanUp` した後**）、仕掛けは `IAPIResponse r = null;` を `try` の外に置き（2293 行）、`catch (PlaywrightException) { … }`（2318 行）の次の **`catch (Exception ex)`**（2319〜2329 行）が、説明のコメント（2321 行）・`hookError = ex;`・**インラインの `try { if (r != null) Fulfill… else Continue… } catch (PlaywrightException) { … }`** を持つ。**このケースの編集のクラスには `FinishRouteAsync` の部品は無い**（ケース 1 とは違う）。同じ形が `HookNavigationAsync`（2484 行から。`r = null` は 2488 行、`catch (Exception ex)` は 2514〜2524 行、コメントは 2516 行）にもある |
 
 ## 2. 直す箇所・形（実装の決定。人に上げない）
 
@@ -97,3 +97,34 @@
 - 実装の決定：**このケースの編集のクラスの形（インライン。部品を足さない）に揃える**（ケース 1 は部品を呼ぶ形。手本が違うため）。共通の部品にはまとめない。
 - 壊す確かめ：仕掛けの中の例外で、確定・取消の route が終わり、TearDown が原因を指すこと（3.1。直す前の落ち方も 1 回比べる。直した後は `Long`（60 秒）の待ちで落ちるので長い）。
 - 段 2 の Red・段 3・段 4 は無い（この回はテストだけを直す）。
+
+## 8. 直しの結果（直し・壊す確かめ・全件。2026-12-07 19:08〜19:34。計画：[docs/plan/test3-testfirst-OrdTfShipHook-webforms.md](../plan/test3-testfirst-OrdTfShipHook-webforms.md)）
+
+- 直し：2 章の 4 点を `OrdTfShipScreenTests.cs` に入れた（ファイルヘッダの更新履歴に 1 行足した）。差分は 19 行の追加・1 行の変更（`IAPIResponse r = await …` → `r = await …`）。**期待を確かめる行・`[Basis]`・`[TestCase]`・テスト名の差分は無い**。UTF-8 BOM は保たれ、制御文字は 0 件。アプリ・ほかのファイルは変えていない（`git status` は `OrdTfShipScreenTests.cs` と本書だけ）。
+- 低の指摘 2 件を直した（13 行：`AppHost` は「空きポートを探して起動」〔`AppHost.cs` の 47〜52 行を確かめた〕、23 行：`HookNavigationAsync` の行番号）。
+
+### 8.1 壊す確かめ（`DeleteOrder` の直前に `throw new InvalidOperationException("壊す確かめ：仕掛けの例外");` を一時に足す。2 実行 `確定`・`取消`。E2E のプロジェクトだけを組み直した）
+
+| | 直す前（HEAD に一時の行だけ。19:08〜19:10） | 直した後（直し＋一時の行。19:10〜19:12） |
+| --- | --- | --- |
+| `確定` | **`System.TimeoutException : Timeout 5000ms exceeded.`**（`waiting for Locator("#btnMain1")` → `attempting click action`。`PostAsync`〔265 行〕のクリックの待ち。`IgnoreIfClosedAsync` の 3 秒の後に例外を投げ直す。呼び出し元は当時の 1765 行）。**クリックの待ち（5 秒）の例外**で、見込みの 2 通りのうち後者。TearDown の失敗は **無い** | `PostAsync`・`ExpectDialogClosedAsync`・親の再読み込みは通り、**`Expect(Loc("#orderList")).ToBeVisibleAsync(Long)`（直しの後の形で 1792 行）の `Microsoft.Playwright.PlaywrightException : Locator expected to be visible`（`Expect "ToBeVisibleAsync" Locator("#orderList") with timeout 60000ms`）で落ちた**。**TearDown の失敗が出た**：`2) 仕掛け（確定・取消の route）の中で例外が起きた：System.InvalidOperationException: 壊す確かめ：仕掛けの例外`（仕掛けのスタックの 1759 行〔一時の行の位置〕。`TearDownAsync` の 97 行の `Assert.Fail`） |
+| `取消` | **`子画面が閉じていない`**（`Assert.That(dlg.IsClosed, Is.True)`。`Expected: True／But was: False`。`ExpectDialogClosedAsync` の 277 行、`AnswerAsync` の 318 行、テストの 1770 行。見込みどおり）。TearDown の失敗は **無い** | 同じ `#orderList` の `ToBeVisibleAsync(Long)`（60 秒）で落ちた。TearDown の失敗が **出た**（同じ文言） |
+| 落ちるまでの時間 | `確定` **10 s**、`取消` **14 s**（温め 8903 ms を含まない。テストの所要時間） | `確定` **1 分 5 秒**、`取消` **1 分 4 秒**（`Long`＝60 秒の本体の待ち。温め 4751 ms） |
+
+- **効いた壊し方が意図どおりか**：直す前は route が終わらず（`確定`はクリックの待ちの時間切れ、`取消`は子画面が閉じない）、TearDown に原因が出ない。直した後は route が終わって成功の応答が返り（ダイアログが閉じ、親が再読み込みされる）、受注が残ったまま詳細に留まるので `#orderList` で落ち、TearDown の失敗が原因を指す。**直しが効いている**。見込みとの違いは、直す前の `確定`の落ち方が応答待ち（60 秒）でなくクリックの待ち（5 秒）だったことだけ（見込みに 2 通りを書いていた）。直した後の 60 秒超は `Long` の本体の待ちで、応答待ちの時間切れではない。
+- 件数：壊す確かめの 2 回の前後とも始めの値どおり（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21）。後片付けは流れた。
+- 一時の行は消した（`git diff` に `壊す確かめ` が 0 件。残るのは 2 章の直しだけ）。消した後に更新時刻を今にして組み直した。
+
+### 8.2 全件（クラスごと。流しの前後に `db-counts.ps1`。1 つのスクリプトを 1 回だけ起動。起動の前に `iisexpress`・`testhost`・`vstest.console` が 0 件であることを確かめた）
+
+| クラス | 時刻 | 結果 | 温め（WU-1） |
+| --- | --- | --- | --- |
+| `OrdTfShipScreenTests` | 19:13:12〜19:17:32 | **65 件すべて合格**（4 分 17 秒。`確定_取消_再読み込みの前に…`〔`確定`・`取消`〕を含む） | 4936 ms |
+| `OrdTfEditScreenTests` | 19:17:33〜19:24:46 | 96 件すべて合格（7 分 10 秒。前の回の 96 件と同じ） | 4919 ms |
+| `OrdTfScreenTests` | 19:24:47〜19:30:09 | **85 件中 84 件合格・1 件失敗**（5 分 18 秒）：`検索_送信すると処理中ダイアログが出る`（14 s）。`OrdTfScreenTests.cs:569` の `Expect(Rows).ToHaveCountAsync(2, Timeout=10000)` が `Locator expected to have count '2'／But was: '0'`（`/Aspx/OrdTf/OrdTf.aspx` へ遷移はしたが、行が 20 回とも 0 件）。**揺れ**（下） | 5064 ms |
+| `OrdTfDetailScreenTests` | 19:30:10〜19:32:38 | 35 件すべて合格（2 分 25 秒） | 4775 ms |
+
+- 件数が前の回とずれたか：出荷のクラスは **65 件**（`[TestCase]` を数えた実行数。前の回までの値を本書は持たない。クラスの `[Test]`・`[TestCase]` を数えて確かめた）。ほかは 96・85・35 で、前の回の編集 96 と同じ。ずれは無い。
+- **温めの時間切れ**：4 回の流しの温め（WU-1）は 4.8〜5.1 秒で、時間切れは 0 件（Web は組み直していない。E2E のプロジェクトだけを組み直した）。
+- **揺れ 1 件（`OrdTfScreenTests` の `検索_送信すると処理中ダイアログが出る`）**：仕掛け（確定・取消の route）を使わないテストで、この回の直しと無関係。`SubmitGuard.HoldPostsAsync` で POST を止め、処理中ダイアログを見た後、検索結果の行を待つ 10 秒が足りなかった形。**単独で 3 回流して 3 回とも合格**（19:32:54〜19:34:04。所要 6〜7 s）。流しの最中の外のテストのプロセスは、流しの前後のどの確かめにも出なかった（前後の確かめだけで、最中は見ていない）ので、重なりは確かめられない。ほかの 3 クラス（出荷・編集・詳細）は揺れ 0。
+- 件数は、どの流しの前後も、単独の再実行の後も始めの値どおり。
