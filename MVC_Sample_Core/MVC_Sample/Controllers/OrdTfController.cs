@@ -26,6 +26,7 @@
 //*  2026/11/30  実装役            共通メッセージ領域を 1 件 1 行の一覧に（受注管理のメッセージの重なり。TempData は行の JSON）
 //*  2026/12/05  実装役            Edit：ERR-CONFLICT の行を先に取り出し、出荷済なら詳細へ 2 行（DEC-ORD-87）。ReadEditForm：選択中の商品の文言（DEC-ORD-89）（OrdTfEditFollowup）
 //*  2026/12/07  実装役            Detail の ERR-NOTFOUND：完了の情報を一覧へ移し TempData から消す（DEC-ORD-91・92）。Edit の ERR-NOTFOUND：ERR-CONFLICT の行を一覧へ移し消す（DEC-ORD-93）（OrdTfShipFollowup）
+//*  2026/12/07  実装役            Detail の ERR-NOTFOUND：運ばれた ERR-CONFLICT も一覧へ移す（出荷済のエラーは移さない）（OrdTfMsgCarry ケース 2。DEC-ORD-94）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -394,11 +395,13 @@ namespace MVC_Sample.Controllers
             if (rv.ErrorFlag)
             {
                 // ERR-NOTFOUND：詳細向けに運んだ完了の情報（保存・確定・取消。DEC-ORD-91・92）は、成功を伝えるため一覧へ移す。
-                // エラー・警告の行は移さない（DEC-ORD-94 は範囲外）。BackWithMessage が RedirectToAction（IKeepTempDataResult）で終わり
-                // Keep() が読んだキーも残すので、読んだ後に消す（消さないと、次に開いた詳細に古い行が出る）
+                // エラーは、ERR-NOTFOUND と、運ばれた ERR-CONFLICT（保存で捨てられた理由。DEC-ORD-94 (i)）だけを一覧へ移す。
+                // 出荷済のエラー（編集を開いて・詳細の「編集」で分かったもの。DEC-ORD-94 (ii)・95）は、その受注へ戻した事実で、一覧には出さない。
+                // BackWithMessage が RedirectToAction（IKeepTempDataResult）で終わり Keep() が読んだキーも残すので、読んだ後に消す（消さないと、次に開いた詳細に古い行が出る）
                 foreach (OrdTfMessageRow r in PopMessages(TempDetailMessage))
                 {
                     if (r.Css == OrdTfMessageRow.ClassInfo) PushMessage(TempMessage, r);
+                    else if (r.Css == OrdTfMessageRow.ClassError && r.Text == OrdTfBusiness.MsgConflict) PushMessage(TempMessage, r);
                 }
                 TempData.Remove(TempDetailMessage);
                 return this.BackWithMessage(rv.ErrorMessage, true);

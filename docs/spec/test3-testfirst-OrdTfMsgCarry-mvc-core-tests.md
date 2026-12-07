@@ -195,6 +195,33 @@
 - 2 行目は、ループの中で `TempMessage` に足す形が**効いた**（`BackWithMessage` が `TempMessage` に `ERR-NOTFOUND` を足すので上書きされず、2 行・3 行になった。4 章の予想どおり。ケース 1 の `TempError` の上書きは起きない）。
 - 3・4・5 行目（`ERR-CONFLICT` を移す処理・移す行の条件・`Edit` の `carried` の積み直し）は、段 4 の直しの後に当てる。
 
+**段 4 の結果（Green。2026-12-07 15:1x〜15:36。実装は `Controllers\OrdTfController.cs` の `Detail` の `ERR-NOTFOUND` の分岐だけ。計画：[docs/plan/test3-testfirst-OrdTfMsgCarry-mvc-core.md](../plan/test3-testfirst-OrdTfMsgCarry-mvc-core.md)）**
+
+- 直し：`PopMessages(TempDetailMessage)` の行のうち、情報は今までどおり `TempMessage` へ、**文言が `OrdTfBusiness.MsgConflict` のエラーの行だけ**も `TempMessage` へ足す（`BackWithMessage` が `ERR-NOTFOUND` を同じ `TempMessage` に足す）。`TempData.Remove(TempDetailMessage)` は残す。出荷済のエラーは移さない。テストは変えていない。B層・ビュー・JS・CSS・設定は変えていない。`OrdTfController.cs` は BOM のまま。
+- **`MC-1`〜`MC-3` を含む「消されていたら」の 6 実行がすべて通った**。**`MC-1` は o2 の 4 画面（詳細・一覧・詳細・編集）まで届いて通った**（Cookie の TempData の引き継ぎ〔2.2 (a)〕は、段 4 で `MC-1` が通ったことで確かめ直せた。o2 の画面まで Cookie は壊れなかった〔(c)〕）。
+- **壊す確かめ**（直した実装を 1 か所ずつ壊し、戻した。戻した後は SHA-1 が直した版と同じで、更新時刻を今にした。流したのは `OrdTfEditScreenTests` の「消されていたら」・`保存_出荷確定の後の保存`・`保存_ERR_CONFLICTの後の編集の読み込みで` を含む 9 実行）：
+
+| 壊した箇所 | 落ちたケースと落ち方（実際の値） |
+| --- | --- |
+| (a) `ERR-CONFLICT` を移す 1 行（`else if (… MsgConflict) PushMessage(TempMessage, r);`）を外した | `MC-1` だけが落ちた（9 実行中 1 失敗）：`行の数が違う（期待 2：Error:対象のデータは存在しません。, Error:他の利用者によって更新されています。最新の内容を読み込み直してください。／実際 1：[(text-danger) 対象のデータは存在しません。]）` |
+| (b) `TempData.Remove(TempDetailMessage);` をコメントにした | 5 失敗（9 実行中 4 合格）：`MC-2`：`期待 0／実際 1：[(text-danger) 出荷済の受注は編集できません。]`、`MC-3`：`期待 0／実際 1：[(text-danger) 出荷済の受注は編集できません。出荷を取り消してから編集してください。]`、`MC-1`（一覧の 2 行は通り、**o2 の詳細で**）：`期待 0／実際 2：[(text-danger) 他の利用者によって更新されています。最新の内容を読み込み直してください。 \| (text-danger) 出荷済の受注は編集できません。]`、`FU-1` の 2 実行：`期待 0／実際 1：[(text-info) 受注 ID … を保存しました。]` |
+| (c) 移す行の条件を「エラーの行すべて」（`r.Css == ClassError`。出荷済を含む）にした | 3 失敗（9 実行中 6 合格）：`MC-2`：`期待 1：Error:対象のデータは存在しません。／実際 2：[(text-danger) 出荷済の受注は編集できません。 \| (text-danger) 対象のデータは存在しません。]`、`MC-3`：`期待 1／実際 2：[(text-danger) 出荷済の受注は編集できません。出荷を取り消してから編集してください。 \| (text-danger) 対象のデータは存在しません。]`、`MC-1`：`期待 2／実際 3：[(text-danger) 他の利用者によって更新されています。最新の内容を読み込み直してください。 \| (text-danger) 出荷済の受注は編集できません。 \| (text-danger) 対象のデータは存在しません。]`（**3 行目に出荷済**） |
+| (d) `Edit` の出荷済の分岐の `foreach (OrdTfMessageRow r in carried) PushMessage(TempDetailMessage, r);` をコメントにした | 3 失敗（9 実行中 6 合格）：`MC-1`：`期待 2／実際 1：[(text-danger) 対象のデータは存在しません。]`、既存の `FU-2 出荷済` と `C-74b`（`保存_出荷確定の後の保存は受注詳細へ戻りERR_CONFLICTと出荷済のエラーを出す`）：`期待 2：Error:他の利用者によって更新されています。最新の内容を読み込み直してください。, Error:出荷済の受注は編集できません。／実際 1：[(text-danger) 出荷済の受注は編集できません。]`（既存のケースの守りが効く）。`MC-2`・`MC-3` は通った |
+
+- **全件（このケースの OrdTf の E2E のクラスをすべて。クラスごとに `dotnet test --filter` を 1 回ずつ、1 つのスクリプトで 1 回だけ起動。流しの前後に `db-counts.ps1`。起動の前に、`iisexpress`・`testhost`・`vstest`・`MVC_Sample`・`dotnet test|run` のプロセスが 0 件だったことを確かめた）**：
+
+| クラス | 時刻 | 結果 |
+| --- | --- | --- |
+| `OrdTfEditScreenTests` | 15:20:33〜15:24:34 | 96 件すべて合格（`MC-1`〜`MC-3` を含む） |
+| `OrdTfShipScreenTests` | 15:24:37〜15:26:42 | 53 件すべて合格 |
+| `OrdTfScreenTests` | 15:26:44〜15:32:21 | 106 件すべて合格 |
+| `OrdTfDetailScreenTests` | 15:32:26〜15:34:23 | 29 件すべて合格 |
+| `OrdTfReportScreenTests` | 15:34:26〜15:35:39 | 21 件すべて合格 |
+
+  - **揺れ 0**（失敗なし）。時間の上限で止めていない。件数はどの流しの前後も、壊す確かめの前後も始めの値どおり（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21）。残ったテストのデータは無い。
+  - **ほかのテストのプロセス**：このリポジトリの外のテスト（OpenTouryo の `CS/Frameworks/Tests/NUnit/TestPublic` の `dotnet test -f net48`・`vstest.console`・`testhost.net48`。DB を使わない）が、壊す確かめの前（流しの前の確認）には動いていた。全件の流しの起動の前（15:20）の確認には出ず、流しの前後のプロセスの一覧も 0 件だった（重なり 0。流しの最中は見ていない）。
+- 戻した後：`OrdTfController.cs` は直した版と SHA-1 が同じ。`git status` に出るのは `OrdTfController.cs` の直しと計画だけ。
+
 ## 5. 決定記録の洗い出し（この回に当たるもの・当たらないもの）
 
 `LLD/Decisions/Orders.md`（DEC-ORD-01〜95）・`Common.md`（DEC-CMN-01〜15）から、`ERR-NOTFOUND`・`ERR-CONFLICT`・出荷済・保存の完了・メッセージの残りに触れるものを見た。
