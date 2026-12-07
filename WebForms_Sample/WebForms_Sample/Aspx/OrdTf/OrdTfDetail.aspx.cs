@@ -17,6 +17,7 @@
 //*  2026/12/04  実装役            DB の文字列を Label に入れるときは HtmlEncode を通すようにした（OrdTfDetailCase13 のレビューの指摘）
 //*  2026/12/05  実装役            編集（EV-ORD-202）を実装した。編集・保存から運ばれたメッセージを出す（OrdTfEditCase13 ケース 3）
 //*  2026/12/06  実装役            出荷更新（btnShip。子画面を開く）と、子画面を閉じた後の再読み込み、ERR-NOTFOUND で完了の情報を一覧へ移す処理を足した（OrdTfShipCase13 ケース 3）
+//*  2026/12/07  実装役            詳細の表示で受注が消えていたとき、運ばれた ERR-CONFLICT も一覧へ移す（出荷済のエラーは移さない）（OrdTfMsgCarry ケース 3。DEC-ORD-94）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -95,11 +96,16 @@ namespace WebForms_Sample.Aspx.OrdTf
             {
                 // 受注が無い（ERR-NOTFOUND）：エラーを持たせて、保持された一覧状態の一覧へ戻る（手順 2・DEC-ORD-28）。
                 // 詳細向けに持たされていた情報（出荷・取消の完了。編集の保存の完了）は捨てずに一覧へ移す（DEC-ORD-91・92。次の詳細に古い完了を残さない）
+                // エラーは ERR-NOTFOUND と、運ばれた ERR-CONFLICT（保存で捨てられた理由。DEC-ORD-94 (i)）だけを一覧へ移す。
+                // 出荷済のエラー（編集を開いて分かったもの）は、その受注の詳細へ戻した事実で、一覧には出さない（DEC-ORD-94 (ii)）
+                List<string> errors = new List<string>();
+                errors.Add(rv.ErrorMessage);
                 foreach (KeyValuePair<bool, string> n in notices)
                 {
                     if (!n.Key) OrdTfListState.PutMessage(OrdTfListState.InfoKey, n.Value);
+                    else if (n.Value == OrdTfBusiness.MsgConflict) errors.Add(n.Value);
                 }
-                OrdTfListState.PutMessage(OrdTfListState.ErrorKey, rv.ErrorMessage);
+                OrdTfListState.PutMessages(OrdTfListState.ErrorKey, errors.ToArray());
                 this.FxRedirect(BackUrl);
                 return;
             }

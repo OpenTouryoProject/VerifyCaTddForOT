@@ -151,6 +151,29 @@
 - 壊し方の途中の誤り：最初に `PutMessage(ErrorKey, n.Value)` を取り出した行ごとに足す形にしたところ、直後の `PutMessage(ErrorKey, rv.ErrorMessage)` が**上書き**して〔`PutMessage` は 1 キーに 1 つ〕、`MC-2` は通った。足すには `PutMessages` に配列で渡す（上の表の形）。
 - **戻した後**：`OrdTfDetail.aspx.cs` は HEAD と同じ（`git status` に出ない）。更新時刻を今にして Web を組み直し、`消されていたら` を含むケース 5 件を流した：`MC-2` を含む 4 件が通り、`MC-1` だけが失敗〔3.2 と同じ落ち方〕。`db-counts.ps1` は始めと同じ。
 
+**段 4 の結果（直した後の形に当てた。1 か所ずつ壊し、戻して〔SHA-1 が直した版と同じ〕、更新時刻を今にして組み直した。流したのは、`消されていたら`・`保存_出荷確定の後の保存`・`保存_ERR_CONFLICTの後の再読み込みで` を含む 8 件）**
+
+| 壊した箇所 | 落ちたケースと実際の値 |
+| --- | --- |
+| (a) `OrdTfDetail.aspx.cs` の `ERR-CONFLICT` を移す行（`else if (n.Value == OrdTfBusiness.MsgConflict) errors.Add(n.Value);`）を外した | `MC-1` だけが落ちた：`行の数が違う（期待 2：Error:対象のデータは存在しません。, Error:他の利用者によって更新されています。最新の内容を読み込み直してください。／実際 1：[(text-danger) 対象のデータは存在しません。]）`。`MC-2` と既存の 6 件は通った（8 件中 7 件合格） |
+| (b) `Take()` の `HttpContext.Current.Session.Remove(Key);` をコメントにした | 5 件が落ちた（3 件合格）。`MC-1`：`期待 0／実際 2：[(text-danger) 他の利用者によって更新されています。最新の内容を読み込み直してください。\| (text-danger) 出荷済の受注は編集できません。]`（**o2 の詳細に、運んだ 2 行が残った**）。`MC-2`：`期待 0／実際 1：[(text-danger) 出荷済の受注は編集できません。]`。ほかに、保存の成功の後に消えるケースが `期待 0／実際 1：[(text-info) 受注 ID … を保存しました。]`、`FU-2 出荷済`（`保存_ERR_CONFLICTの後の再読み込みで…`）が `期待 0／実際 2` で落ちた |
+| (c) 移す行の条件を、運んだエラーのすべてにした（`else errors.Add(n.Value);`） | `MC-1`：`行の数が違う（期待 2：Error:対象のデータは存在しません。, Error:他の利用者によって更新されています。最新の内容を読み込み直してください。／実際 3：[(text-danger) 対象のデータは存在しません。 \| (text-danger) 他の利用者によって更新されています。最新の内容を読み込み直してください。 \| (text-danger) 出荷済の受注は編集できません。]）`、`MC-2`：`行の数が違う（期待 1：Error:対象のデータは存在しません。／実際 2：[(text-danger) 対象のデータは存在しません。 \| (text-danger) 出荷済の受注は編集できません。]）` の 2 件だけが落ちた（8 件中 6 件合格） |
+| (d) `OrdTfEdit.aspx.cs` の保存の `ERR-CONFLICT` 分岐の `OrdTfDetailNotice.Put(true, rv.ErrorMessage);`（250 行目）をコメントにした | 3 件が落ちた：`MC-1`（`期待 2：…対象のデータは存在しません。, …他の利用者によって…／実際 1：[(text-danger) 対象のデータは存在しません。]`）、`C-74b`（`保存_出荷確定の後の保存は…`。`期待 2：…／実際 1：[(text-danger) 出荷済の受注は編集できません。]`）、`FU-2 出荷済`（同じ形）。`MC-2` は通った（8 件中 5 件合格） |
+
+- **戻した後**：`OrdTfDetail.aspx.cs` は直した版、`OrdTfEdit.aspx.cs` は HEAD と同じ。更新時刻を今にして組み直し、全件を流した（下）。
+- **直した後の全件（クラスごと。`dotnet test --no-build`、1 回起動。流しの前後に `db-counts.ps1`）**：
+
+| クラス | 件数 | 合格 | 失敗 | 時間 | WU-1 | 時間切れ |
+| --- | --- | --- | --- | --- | --- | --- |
+| `OrdTfEditScreenTests` | 96 | 96 | 0 | 13:42:26〜13:48:55 | 6196 ms | 0 |
+| `OrdTfShipScreenTests` | 65 | 65 | 0 | 13:48:57〜13:53:27 | 5209 ms | 0 |
+| `OrdTfScreenTests` | 85 | 85 | 0 | 13:53:29〜13:58:38 | 4875 ms | 0 |
+| `OrdTfDetailScreenTests` | 35 | 35 | 0 | 13:58:40〜14:00:58 | 4824 ms | 0 |
+
+  - `db-counts.ps1` は、流しの前後とも `Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21`（`MaxOrderID=11077`）で、始めと同じ。残ったテストのデータは無い。
+  - 時間切れ・再起動は無い（Web を組み直した直後の最初のクラスも、WU-1 は 6196 ms）。流しの前に、この repo の iisexpress・testhost・dotnet test が無いことを確かめた。別のセッションの iisexpress は、流しの前の確認では動いていなかった。揺れは無い。
+- **MC-1 が直しの後に通る**：HEAD で `期待 2／実際 1` で落ちたのが通る。MC-2・既存の全件は、直しの前後とも通った。
+
 ## 5. 決定記録の洗い出し（この回に当たるもの・当たらないもの）
 
 `LLD/Decisions/Orders.md`（DEC-ORD-01〜95）・`Common.md`（DEC-CMN-01〜）から、`ERR-NOTFOUND`・`ERR-CONFLICT`・出荷済・保存の完了・運んだ行の残りに触れるものを見た。
