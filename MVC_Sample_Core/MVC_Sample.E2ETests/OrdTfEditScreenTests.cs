@@ -57,7 +57,7 @@ namespace MVC_Sample.E2ETests
             acceptDialog = true;
             routed = 0;
             hookId = 0;
-            hookError = null;
+            hook.Reset();
             context = await AppHost.Browser.NewContextAsync(new BrowserNewContextOptions { BaseURL = AppHost.BaseUrl });
             page = await context.NewPageAsync();
             page.SetDefaultTimeout(5000);
@@ -82,7 +82,7 @@ namespace MVC_Sample.E2ETests
             if (context != null) await context.CloseAsync();   // ブラウザを閉じてからデータを消す
             context = null; page = null;
             if (data != null) { TestData d = data; data = null; d.CleanUp(); }
-            if (hookError != null) Assert.Fail("仕掛け（HookSaveAsync・HookNavigationAsync・HookSaveThenEditAsync）の中で例外が起きた：" + hookError);
+            if (hook.Error != null) Assert.Fail("仕掛け（HookSaveAsync・HookNavigationAsync・HookSaveThenEditAsync）の中で例外が起きた：" + hook.Error);
         }
 
         // ================================================================ 操作の部品
@@ -2184,13 +2184,7 @@ namespace MVC_Sample.E2ETests
                 catch (Exception ex)
                 {
                     // ほかの例外（Location の解釈・DB の削除など）：控えて、route を終わらせる（終わらせないと保存が時間切れになり、落ち方が原因を指さない）。TearDown で失敗にする
-                    hookError = ex;
-                    try
-                    {
-                        if (r != null) await route.FulfillAsync(new RouteFulfillOptions { Response = r });
-                        else await route.ContinueAsync();
-                    }
-                    catch (PlaywrightException) { /* すでに終わった・ページが閉じた */ }
+                    await hook.RecordAsync(ex, route, r);
                 }
             });
         }
@@ -2322,8 +2316,8 @@ namespace MVC_Sample.E2ETests
 
         // ================================================================ 詳細へ運んだエラーの片付け（OrdTfMsgCarry。仕様 docs/spec/test3-testfirst-OrdTfMsgCarry-mvc-core-tests.md の MC-1〜MC-3。DEC-ORD-94・95）
 
-        /// <summary>仕掛けの中で起きた、ページが閉じた以外の例外（あれば TearDown で失敗にして、落ち方が原因を指すようにする）</summary>
-        private volatile Exception hookError;
+        /// <summary>仕掛け（route）の中で起きた例外の控え（あれば TearDown で失敗にして、落ち方が原因を指すようにする）</summary>
+        private readonly HookGuard hook = new HookGuard();
 
         private static string LocationOf(IAPIResponse r)
         {
@@ -2331,17 +2325,6 @@ namespace MVC_Sample.E2ETests
             foreach (var h in r.HeadersArray)
                 if (string.Equals(h.Name, "Location", StringComparison.OrdinalIgnoreCase)) return h.Value;
             return null;
-        }
-
-        /// <summary>route を終わらせる（例外の後始末。終わらせないと操作が時間切れになり、落ち方が原因を指さない）</summary>
-        private static async Task FinishRouteAsync(IRoute route, IAPIResponse r)
-        {
-            try
-            {
-                if (r != null) await route.FulfillAsync(new RouteFulfillOptions { Response = r });
-                else await route.ContinueAsync();
-            }
-            catch (PlaywrightException) { /* すでに終わった・ページが閉じた */ }
         }
 
         /// <summary>
@@ -2373,7 +2356,7 @@ namespace MVC_Sample.E2ETests
                     }
                 }
                 catch (PlaywrightException) { /* 待つ間にページが閉じた・要求が取り消された */ }
-                catch (Exception ex) { hookError = ex; await FinishRouteAsync(route, r); }
+                catch (Exception ex) { await hook.RecordAsync(ex, route, r); }
             });
         }
 
@@ -2414,7 +2397,7 @@ namespace MVC_Sample.E2ETests
                     }
                 }
                 catch (PlaywrightException) { /* 待つ間にページが閉じた・要求が取り消された */ }
-                catch (Exception ex) { hookError = ex; await FinishRouteAsync(route, r1); }
+                catch (Exception ex) { await hook.RecordAsync(ex, route, r1); }
             });
         }
 

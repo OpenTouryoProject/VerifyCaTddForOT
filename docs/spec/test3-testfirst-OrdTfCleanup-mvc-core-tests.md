@@ -258,3 +258,74 @@
 - **揺れ**：無し（失敗は上の 4 実行だけ。`TimeoutException` なし。全体 1 分 21 秒）。
 - **件数**（`scripts\db-counts.ps1`）：流しの前（17:44:31）・後（17:46:46）とも、受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21・最大 ID 11077（始めの値のまま。この帳票のテストは DB を書き換えず、テストが作った行は後片付けで消えた）。
 - **プロセス**：流しの前（17:44:31）：このリポジトリのテストのプロセス（`dotnet run` のアプリ・`testhost`・`dotnet test`・`iisexpress`）は無し。一覧に出たのは利用者の `msedge.exe`（通常のブラウザ）だけで、外の `iisexpress`・`dotnet test` は無かった。流しの後（17:46:46）：このリポジトリのテストのプロセスは無し（`AppHost` が止めた）。**外のプロセスが動いていた**：`C:\MultiPurposeAuthSite\root\programs\Tests\E2ETests\Result\applicationhost*.config` の `iisexpress`（2 つ）と、`C:\MultiPurposeAuthSite` の `dotnet test`（1 つ）。流しの最中は見ていない。結果への影響（時間切れ・失敗）は見えない（失敗は上の 4 実行だけで、理由も期待どおり）。
+
+## 12. 実装（段 3）・壊す確かめ・全件（段 4）の結果（2026-12-08 17:57〜18:20。計画：[docs/plan/test3-testfirst-OrdTfCleanup-mvc-core.md](../plan/test3-testfirst-OrdTfCleanup-mvc-core.md)）
+
+### 12.1 実装
+
+- **B**：`MVC_Sample_Core\MVC_Sample\Views\OrdTf\Report.cshtml`（UTF-8 BOM のまま）。`<div class="mb-3">` の先頭に `<label id="reportTypeLabel" for="reportType">帳票種別＊</label>` を足し、`@media print` の並びに `#reportTypeLabel` を足し（`#reportType` の次）、コメントを「帳票種別（I01。表示名は必須の「＊」付き＝DEC-ORD-97）…」に直し、更新履歴を 1 行足した。**`for` はケース 1・3 と同じ形で付けた（実装の決定。`DEC-ORD-99`。テストは確かめない）**。`ordtf-report.js`・共通のレイアウト・B層・D層・親クラスは変えていない。
+- **C**：`MVC_Sample_Core\MVC_Sample.E2ETests\HookGuard.cs`（新規。UTF-8 BOM・ファイルヘッダ付き。ケース 1 の `HookGuard.cs` との差は `<summary>` の参照先 1 行だけ。`diff` で確かめた）。編集・出荷の両クラスの欄・SetUp・TearDown・仕掛けの `catch (Exception ex)`（編集 3・出荷 1）を `hook` に替え、編集の private `FinishRouteAsync` を削除した。`hookError` の語は 0 件。TearDown の文言は変えていない。`HookSaveThenEditAsync` の `catch` は `r1` のまま。
+- **テストは変えていない**（B の期待は段 2 のコミット ac08650 のまま）。`Assert.`（編集 92・出荷 102）・`Expect(`（428・247）・`Basis(`（84・50）・`[Test`/`[TestCase` の行（98・53）は HEAD と同数。`Assert.`・`Expect(`・`Basis(`・`[Test` を含む変更行は、TearDown の `Assert.Fail` 2 行（`hookError` → `hook.Error`）だけ。制御文字・CR は 0 件。
+- **検出器**：`CheckExpectationChange.ps1 -Proposed -MessageFile <リポジトリの外の一時ファイル>`（`Expectation-Change:`〔`#22 の 24 回目` を含む〕と `Tested-with: e2e`）は、期待値の変更を検出しない（終了コード 0。警告は `Reviewed-with: opentouryo-expectation-reviewer` の不在だけ）。
+
+### 12.2 B が通ること（帳票のクラスの全件。17:57:37 開始）
+
+`OrdTfReportScreenTests` 21/21 合格（段 2 で落ちた 4 実行が通る）。アプリの組み直し（`dotnet run` のビルド・ビューのコンパイル）の直後の最初の流しだが、揺れは無かった。
+
+### 12.3 B の壊す確かめ（2.3。`Report.cshtml` を 1 か所ずつ一時に変え、流してから戻した。17:58:51〜18:00:47）
+
+| # | 壊し方 | 落ちた実行 | 落ち方（実際の値） |
+| --- | --- | --- | --- |
+| 1 | 表示名の文言から「＊」を外す | `帳票_納品書の表示`（17:59:24 開始。7.4 s）・`帳票_請求書の表示`（12.5 s） | 202 行・235 行（追加した 2 行目 `ToHaveTextAsync`）：`Locator expected to have text '帳票種別＊' ／ But was: '帳票種別'`（`13 × locator resolved to <label for="reportType" id="reportTypeLabel">…`） |
+| 2 | `@media print` の並びから `#reportTypeLabel` を外す | `印刷_印刷メディアでは操作用の要素を除く("delivery")`（10.3 s）・`("invoice")`（6.6 s） | 478 行（印刷メディアの（2）の `ToBeHiddenAsync`）：`Locator expected to be hidden`（`14 × locator resolved to <label for="reportType" id="reportTypeLabel">帳票種別＊</label>`）。**（1）の可視は通り、`#reportType` の不可視までは通った** |
+| 3 | 表示名に `style="display:none"` | 4 実行（印刷 2・納品書・請求書。6.4〜9.7 s） | 474 行（印刷の（1））・201 行・234 行（追加した 1 行目 `ToBeVisibleAsync`）：`Locator expected to be visible`（`unexpected value "hidden"`） |
+
+- 戻した後、`git diff` に `display:none` と壊した形は無い（`Report.cshtml` の差分は 12.1 の B だけ）。戻したファイルは更新時刻を今にして組み直した。
+
+### 12.4 C の壊す確かめ（まとめた部品で、仕掛けの中で一時に例外を投げた。18:01:37〜18:03:04。一時の変更：出荷の `DeleteOrder` の前・編集の `HookSaveAsync`・`HookNavigationAsync`の `Match m = …` の次・`HookSaveThenEditAsync` の `if (loc2 …) {` の次に throw、編集の TearDown に URL の目印。アプリは変えていない）
+
+9 実行を 1 回のスクリプトで流した。**実行の順番と結果**（開始時刻順）：
+
+| 開始 | テスト | 結果 | 時間 | 目印（落ちた時点の URL） |
+| --- | --- | --- | --- | --- |
+| 18:01:55 | 持ち越しの候補 `顧客選択_顧客情報と出荷先の既定値` | 合格（壊れたテストの**前**。確かめにならない） | 6.5 s | — |
+| 18:02:01 | 編集 `編集_開いた時点で出荷済で…`（`HookNavigationAsync`） | **失敗** | 17.2 s（初回のビューの読み込みを含む） | `/OrdTf/Detail?id=22660` |
+| 18:02:18 | 編集 `保存_ERR_CONFLICTの後に出荷済で…`（`HookSaveThenEditAsync`） | **失敗** | 7.8 s | `/OrdTf/Detail?id=22662` |
+| 18:02:26 | **持ち越し**：編集 `保存_ERR_CONFLICTの後の編集の読み込みで…("出荷済")`（一時の行を通らない） | **合格**（壊れたテスト 2 件の**後**。TearDown の失敗なし） | 5.0 s | `/OrdTf/Edit?mode=edit&id=22665`（保存の ERR-CONFLICT で編集へ。一時の行を通らない通常の動き） |
+| 18:02:31 | 編集 `保存_成功の後に…("編集")`（`HookSaveAsync`） | **失敗** | 8.0 s | `/OrdTf/Detail?id=22667` |
+| 18:02:39 | 出荷 `確定_取消_…("確定")` | **失敗** | 7.9 s | — |
+| 18:02:47 | 出荷 同 `("取消")` | **失敗** | 7.3 s | — |
+| 18:02:54 | **持ち越し（出荷）**：`表示_未出荷`・`表示_未出荷で配送業者が未設定なら未選択`（仕掛けを使わない。18:02:57） | **合格**（出荷の壊れたテストの**後**） | 2.1 s・2.5 s | — |
+
+- **落ち方（5 実行とも同じ形）**：1 つ目の失敗が `Expect(Loc("#orderList")).ToBeVisibleAsync()` の `PlaywrightException : Locator expected to be visible ／ Error: element(s) not found`（`Expect "ToBeVisibleAsync" Locator("#orderList") with timeout 5000ms`。受注が残ったまま詳細に留まる）。2 つ目が TearDown の失敗（`Multiple failures or warnings in test`）：
+  - `HookNavigationAsync`：`仕掛け（HookSaveAsync・HookNavigationAsync・HookSaveThenEditAsync）の中で例外が起きた：System.InvalidOperationException: 壊す確かめ：HookNavigationAsync`（仕掛け 2348 行・TearDown 86 行）。
+  - `HookSaveThenEditAsync`：`…壊す確かめ：HookSaveThenEditAsync`（2390 行・86 行）。
+  - `HookSaveAsync`：`…壊す確かめ：HookSaveAsync`（2172 行・86 行）。
+  - 出荷：`仕掛け（確定・取消の route）の中で例外が起きた：System.InvalidOperationException: 壊す確かめ：仕掛けの例外`（1291 行・TearDown 86 行）。
+  - **`TimeoutException` は 0**。1 つ目の失敗の行は、編集 2411 行（`ExpectBackToListAsync`）・出荷 1311 行などの `#orderList` の `Expect`。
+- **目印（route が応答で終わったこと）**：`HookSaveAsync` の落ちた時点の URL が `/OrdTf/Detail?id=<o>`（302 の応答が返って詳細へ移った。終わらない壊れ方〔`/OrdTf/Edit…` のまま〕でも、送り直す壊れ方〔ERR-CONFLICT で `/OrdTf/Edit?mode=edit&id=<o>`〕でもない）。`HookSaveThenEditAsync` の URL も Detail（終わらない壊れ方ではない。送り直す壊れ方は URL では見分けられない。**`r1` を渡していることは差分を読んで確かめた**）。`HookNavigationAsync` は `OpenEditAsync`（`GotoAsync`）が時間切れ（60 秒）にならず返り、URL が `/OrdTf/Detail?id=<o>`。出荷は `ExpectDialogClosedAsync` を通って `#orderList` で落ちた。
+- **出荷の `hooked` の印**：一時の throw は `DeleteOrder` の前なので、その後の `hooked` も立たないが、先の `#orderList` の `Expect` で落ちた（落ちる行は見込みどおり。`Assert.That(hooked, …)` には届いていない）。
+- **持ち越し**：同じ fixture の壊れた 2 テスト（18:02:01・18:02:18）の後に、一時の行を通らないテストが合格した（`hook.Reset()` が効いている）。出荷のクラスも同様（壊れた 2 実行の後に `表示_未出荷` 2 件が合格）。
+- 件数：壊す確かめの前後（18:01:30・18:03:04）とも始めの値どおり（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21。最大 ID は 11077）。後片付けは流れ、残った行は無い。
+- 一時の変更は結果を取った後に戻した。`git diff` と `*.cs` の grep に `壊す確かめ` が 0 件。戻した後に更新時刻を今にして組み直した。
+
+### 12.5 全件（クラスごと。1 つのスクリプトを 1 回だけ起動。E2E のプロジェクトは組み直し済み）
+
+| クラス | 時刻 | 結果 |
+| --- | --- | --- |
+| `OrdTfShipScreenTests` | 18:03:37〜18:07:11 | 53/53 合格 |
+| `OrdTfEditScreenTests` | 18:07:11〜18:12:08 | 96/96 合格 |
+| `OrdTfScreenTests` | 18:12:09〜18:17:36 | 106/106 合格 |
+| `OrdTfDetailScreenTests` | 18:17:36〜18:19:01 | 29/29 合格 |
+| `OrdTfReportScreenTests` | 18:19:02〜18:19:55 | 21/21 合格 |
+
+- **合計 305/305 合格。揺れ 0**（失敗・`TimeoutException` なし。アプリの組み直しの直後の最初の流し〔12.2〕でも出なかった）。件数は流しごとの前後とも始めの値どおり（在庫の合計 3119・未出荷 21。最大 ID は 11077 のまま）。
+- **起動の前の確認**：流しの前（18:03:37）に、このリポジトリのテストのプロセス（`AppHost` の `dotnet run --urls http://127.0.0.1:<ポート>`・`testhost`・`dotnet test`）は無かった。
+- **外のプロセス（リポジトリの外の E2E・別のセッション）**：
+  - 12.3 の開始前（17:57:28）：無し。
+  - 12.3 の最中の 17:59:04〜17:59:23 に、`dotnet run --launch-profile iisExpress`・`dotnet run --no-launch-profile --urls http://localhost:5174`・`blazor-devserver`（`C:\MultiPurposeAuthSite` 側）が起動した。
+  - 12.4 の流しの前（18:01:30）・全件の最初の流しの前（18:03:37）にも、`dotnet run … http://localhost:5174`・`blazor-devserver` が動いていた。
+  - 全件の最初の流しの後（18:07:11）：`dotnet run … https://localhost:44335`・`dotnet publish -c Release`（別の作業。`C:/Users/nishi/AppData/Local/Temp/claude/…` へ出力）。
+  - 18:07:11 以降の流しの前後（18:12:08 〜 18:19:55）の一覧は空。
+  - 流しの最中は見ていない。**結果への影響（時間切れ・失敗）は見えない**（12.3 の失敗は期待どおりの落ち方だけ）。
+- 流しの前の 18:03 前後に `iisexpress`（PID 11832）が 1 つあった（`Get-Process` の一覧。起動の前の確認）が、スクリプトの 18:03:37 の一覧には無かった（外のもので、すぐ消えた）。
