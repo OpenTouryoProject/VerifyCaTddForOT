@@ -153,3 +153,38 @@ internal sealed class HookGuard
   3. 編集のクラスの壊す確かめを 3 仕掛けとも流す（対象の仕様は「両クラスで 1 つずつ」）。`catch` を触るのが 3 か所なので、1 つずつ確かめる。時間が延びるだけで 5 実行。
   4. `HookSaveAsync` の壊す確かめは、`編集` の 1 実行だけ。`登録` は `act` を飛ばすと新しい受注が追跡されない。
   5. 編集のクラスにファイルヘッダを足さない判断（3 章 #8）。足すかは範囲外。
+
+## 11. 直しの結果（直し・壊す確かめ・全件。2026-12-08 14:58〜15:16。計画：[docs/plan/test3-testfirst-OrdTfCleanup-mvc.md](../plan/test3-testfirst-OrdTfCleanup-mvc.md)）
+
+- 直し：3 章のとおり。`HookGuard.cs` を新設し（UTF-8 BOM・ファイルヘッダ付き）、編集・出荷の両クラスの欄・SetUp・TearDown・`FinishRouteAsync`・仕掛けの `catch (Exception ex)`（4 か所）を `hook` に替えた。出荷のファイルヘッダの更新履歴に 1 行足した。`hookError` の語は 0 件、制御文字 0 件。
+- **期待を確かめる行の差分**：`git diff` で `Assert.`・`Expect(`・`[Basis]`・`[TestCase]`・`[Test]` を含む変更行は、TearDown の `Assert.Fail` 2 行だけ（`hookError` → `hook.Error`。編集は文言を `仕掛け（HookSaveAsync・HookNavigationAsync・HookSaveThenEditAsync）の中で例外が起きた：` に直した）。`Assert.` の行は前後で同数。`[Basis]`・`[TestCase]`・`[Test]`・テスト名の差分は無い。
+- **検出器**：`CheckExpectationChange.ps1 -Proposed -MessageFile <リポジトリの外の一時ファイル>`（`Tested-with: e2e` だけのメッセージ）は、出力なし・終了コード 0（期待値の変更は検出されない）。
+
+### 11.1 壊す確かめ（直した後に一時の throw 4 か所・URL の目印 1 行を足し、6 実行を 1 回のスクリプトで流した。14:59:23〜15:00:35）
+
+| 開始時刻 | テスト | 落ちた Expect（5 秒） | 時間 | 落ちた時点の URL | TearDown の失敗（スタックの行） |
+| --- | --- | --- | --- | --- | --- |
+| 14:59:44 | `編集_開いた時点で出荷済で…`（`HookNavigationAsync`） | `ExpectBackToListAsync` の `Expect(Loc("#orderList")).ToBeVisibleAsync()`：`PlaywrightException : Locator expected to be visible`（`Error: element(s) not found`） | 18 s（初回のビューのコンパイルを含む） | `/OrdTf/Detail?id=11078` | `…仕掛け（HookSaveAsync・HookNavigationAsync・HookSaveThenEditAsync）の中で例外が起きた：System.InvalidOperationException: 壊す確かめ：HookNavigationAsync`（仕掛け `OrdTfEditScreenTests.cs` 2433 行・TearDown 91 行） |
+| 15:00:02 | `保存_ERR_CONFLICTの後に出荷済で…`（`HookSaveThenEditAsync`） | 同じ | 7 s | `/OrdTf/Detail?id=11080` | `…壊す確かめ：HookSaveThenEditAsync`（2487 行・91 行） |
+| 15:00:10 | **持ち越し**：`保存_ERR_CONFLICTの後の編集の読み込みで…("出荷済")`（一時の行を通らない） | **落ちない（合格）** | 2 s | — | **無い** |
+| 15:00:13 | `保存_成功の後に詳細の表示で…("編集")`（`HookSaveAsync`） | 同じ | 7 s | `/OrdTf/Detail?id=11085` | `…壊す確かめ：HookSaveAsync`（2261 行・91 行） |
+| 15:00:20 | `確定_取消_再読み込みの前に…("確定")`（出荷） | `ExpectDialogClosedAsync` は通り、`#orderList` で同じ失敗 | 7 s | — | `仕掛け（確定・取消の route）の中で例外が起きた：System.InvalidOperationException: 壊す確かめ：仕掛けの例外`（`OrdTfShipScreenTests.cs` TearDown 105 行） |
+| 15:00:27 | 同 `("取消")` | 同じ | 6 s | — | 同じ |
+
+- **目印の読み**：`HookSaveAsync` の URL が Detail（編集のままでも、ERR-CONFLICT で `/OrdTf/Edit?mode=edit&id=` でもない）なので、route は終わって 302 の応答が返った（終わらない壊れ方でも送り直す壊れ方でもない）。`HookSaveThenEditAsync` の URL が Detail なので、終わらない壊れ方ではない（送り直す壊れ方は URL では見分けられない。`send ?? r1` を渡していることは差分を読んで確かめた）。`HookNavigationAsync` は `GotoAsync` が時間切れにならず（60 秒を待たず）、18 秒で `Expect` の失敗になった。出荷は `ExpectDialogClosedAsync` を通った。`TimeoutException` は出ていない。
+- **持ち越し**：同じ fixture の壊れた 2 テスト（14:59:44・15:00:02）の後に、一時の行を通らないテストが合格した（`hook.Reset()` が効いている）。
+- 件数：壊す確かめの前後とも始めの値どおり（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21。最大 ID 11077 のまま）。後片付けは流れ、残った行は無い。
+- 一時の行は結果を取った後、退避した元のファイルに戻した。`git diff` と `*.cs` の grep に `壊す確かめ` が 0 件。戻した後に更新時刻を今にして組み直した。
+
+### 11.2 全件（クラスごと。1 つのスクリプトを 1 回だけ起動。起動の前に iisexpress・testhost・vstest.console・テストの `dotnet test` が残っていないことを確かめた）
+
+| クラス | 時刻 | 結果 |
+| --- | --- | --- |
+| `OrdTfShipScreenTests` | 15:01:32〜15:04:40 | 63/63 合格 |
+| `OrdTfEditScreenTests` | 15:04:40〜15:08:44 | 97/97 合格 |
+| `OrdTfScreenTests` | 15:08:45〜15:13:06 | 85/85 合格 |
+| `OrdTfDetailScreenTests` | 15:13:07〜15:14:54 | 39/39 合格（22 回目は 35 件。その後に足された分） |
+| `OrdTfReportScreenTests` | 15:14:55〜15:16:15 | 27/27 合格 |
+
+- **揺れ 0**（失敗・`TimeoutException` なし）。件数は流しごとの前後とも始めの値どおり（最大 ID は 11077 のまま）。
+- **ほかのテストのプロセス**：各流しの前後の一覧（iisexpress・testhost・vstest.console）は空。リポジトリの外の E2E のプロセスは一覧に出なかった（作業の始めの 14:58 に iisexpress が 1 つあったが、14:59 には無かった。流しの最中は見ていない）。
