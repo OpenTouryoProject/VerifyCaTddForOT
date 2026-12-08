@@ -89,7 +89,7 @@
 
 ### 2.4 守るもの（変えると既存のケースが落ちる）
 
-子画面用のマスタに入れるものは対象の仕様のとおり：`form`（`runat="server"`・`defaultbutton="btnMain1"` を今のまま）、`ContentPlaceHolder_A`、フッタ部のメインボタン 5 つ（`#footer-buttons`・`btnMain1〜5` の id・`Text`・`Enabled` の既定・`CssClass` は今のまま）、`<!--FxCode：add-start-->` の隠し項目、ScriptManager（Web Forms のスクリプト）、`Scripts.Render("~/bundles/touryo")`・`~/bundles/app`、`cphHeaderScripts`・`cphFooterScripts`、`<body onload=… onunload=…>`。**持たないもの**：`.page-header`・`.nav-side-menu`・`<footer>`。既存の 63 件（子画面の確定・取消・二重送信 SH-52/53/60・処理中ダイアログ・閉じる・親の再読み込み SH-04〜）が、隠し項目・スクリプトの落としを見つける。
+子画面用のマスタに入れるものは対象の仕様のとおり：`form`（`runat="server"`・`defaultbutton="btnMain1"` を今のまま）、`ContentPlaceHolder_A`、フッタ部のメインボタン 5 つ（`#footer-buttons`・`btnMain1〜5` の id・`Text`・`Enabled` の既定・`CssClass` は今のまま）、`<!--FxCode：add-start-->` の隠し項目、ScriptManager（Web Forms のスクリプト）、`Scripts.Render("~/bundles/touryo")`・`~/bundles/app`、`cphHeaderScripts`・`cphFooterScripts`、`<body onload=… onunload=…>`。**持たないもの**：`.page-header`・`.nav-side-menu`・`<footer>`。既存の 65 件（子画面の確定・取消・二重送信 SH-52/53/60・処理中ダイアログ・閉じる・親の再読み込み SH-04〜）が、隠し項目・スクリプトの落としを見つける。
 
 ## 3. C：テストの仕掛けの部品を共通にまとめる（ケース 1 の形にそろえる）
 
@@ -152,7 +152,7 @@
 
 ## 5. 全件（直し・壊す確かめを消した後）
 
-- クラスごとに、`WebForms_Sample.E2ETests` の全クラスを流す：`OrdTfShipScreenTests`（63 件に CL-A-1 の 2 実行と CL-A-2 の 1 実行を足した数）・`OrdTfEditScreenTests`・`OrdTfScreenTests`・`OrdTfDetailScreenTests`・`OrdTfReportScreenTests`（件数は、流す前に `--list-tests` で数えて結果に書く）。**Web の組み直しの直後の初回は時間切れになりうる**（温め。20 回目の終わり 5）。そのときは揺れとして書く。
+- クラスごとに、`WebForms_Sample.E2ETests` の全クラスを流す：`OrdTfShipScreenTests`（65 件に CL-A-1 の 2 実行と CL-A-2 の 1 実行を足した 68 件）・`OrdTfEditScreenTests`・`OrdTfScreenTests`・`OrdTfDetailScreenTests`・`OrdTfReportScreenTests`（件数は、流す前に `--list-tests` で数えて結果に書く）。**Web の組み直しの直後の初回は時間切れになりうる**（温め。20 回目の終わり 5）。そのときは揺れとして書く。
 - 1 つのスクリプトを **1 回だけ**起動する。**起動の前に**、同じテストのプロセス（`iisexpress`・`testhost`・`dotnet test`・`vstest.console`）が残っていないことを確かめる。**このリポジトリの外のテスト**のプロセス（例：`C:\MultiPurposeAuthSite`・`C:\OpenTouryo\...\WS_sample` の `iisexpress`・`testhost`）が流しの前後に動いていたかを記録する。
 - 流しの前後に `scripts\db-counts.ps1`：在庫の合計 3119・未出荷 21 が始めと同じ。
 - **揺れ**（`TimeoutException` など期待以外の失敗）は、クラス名・テスト・メッセージを省略せずに書く。
@@ -196,7 +196,7 @@
 ## 11. 段 2（Red）の結果（2026-12-08 15:46〜15:53。出荷のクラス `OrdTfShipScreenTests` の全件を 1 回だけ流した）
 
 - 足したもの：`OrdTfShipScreenTests.cs` の「子画面の枠」の節に CL-A-1（`子画面_ヘッダと左メニューとページのフッタが無い`。`TestCase("一覧")`・`("詳細")`）・CL-A-2（`子画面_コンテンツとフッタ部のメインボタン5つがある`）。**表のとおり**（2.1）。差分は 47 行の追加だけで、削除行は無い。アプリ（`WebForms_Sample` の画面・マスタ）は変えていない。UTF-8 BOM は保たれ、E2E のプロジェクトだけを `MSBuild.exe -restore -nr:false` で組んだ（Web は組み直していない）。
-- 結果：**68 件のうち 66 件合格・2 件失敗**（既存の 63 件はすべて合格。新しい 3 実行のうち CL-A-2 が合格、CL-A-1 が 2 実行とも失敗）。
+- 結果：**68 件のうち 66 件合格・2 件失敗**（既存の 65 件はすべて合格。新しい 3 実行のうち CL-A-2 が合格、CL-A-1 が 2 実行とも失敗）。
 - CL-A-1（`一覧`・`詳細` の 2 実行。15:50:07・15:50:15 開始。8 s・7 s）：**2 実行とも**、`OrdTfShipScreenTests.cs` 539 行の `Expect(dlg.Locator(".page-header")).ToHaveCountAsync(0)` で落ちた。
   ```text
   Microsoft.Playwright.PlaywrightException : Locator expected to have count '0'
@@ -218,3 +218,69 @@
 CL-A-2 の `[Basis]` の文を、表の根拠の列と同じにした（コードの 1 行だけ。期待を確かめる行は変えていない）。
 - 流し直し（15:56:00〜15:56:44。`--filter "Name~子画面_"`。E2E のプロジェクトだけ組み直した）：**3 実行のうち CL-A-2 が合格、CL-A-1 が 2 実行とも失敗**（11 の流しと同じ）。CL-A-1 は 2 実行とも 539 行の `Expect(dlg.Locator(".page-header")).ToHaveCountAsync(0)` で、`Locator expected to have count '0' ／ But was: '1'`（`Expect "ToHaveCountAsync" Locator(".page-header") with timeout 5000ms`・`14 × locator resolved to 1 element`）。落ち方は同じ。
 - 件数：流しの前後（15:56:00・15:56:43）とも始めの値どおり。起動の前に iisexpress・testhost・vstest.console・テストの `dotnet test` は 0 件、流しの後の一覧も空。`TimeoutException` は 0。
+
+## 12. 実装（段 3）・壊す確かめ・全件（段 4）の結果（2026-12-08 15:58〜16:52。計画：[docs/plan/test3-testfirst-OrdTfCleanup-webforms.md](../plan/test3-testfirst-OrdTfCleanup-webforms.md)）
+
+### 12.1 実装
+
+- **A**：`Aspx/Common/Master/dialogScreen.master`・`.cs`・`.designer.cs`（新規。UTF-8 BOM。`.cs` はファイルヘッダ付き）。`footerScreen.master` から、ヘッダ（`.page-header`）・左メニュー（`.nav-side-menu`）・ページのフッタ（`<footer>`）を除いた作り（`form#form1`〔`defaultbutton="btnMain1"`〕・ScriptManager・`ContentPlaceHolder_A`・`#footer-buttons` の `btnMain1`〜`5`・`<!--FxCode：add-start-->` の隠し項目 12 個・`bundles/touryo`・`bundles/app`・`cphHeaderScripts`・`cphFooterScripts`）。`OrdTfShip.aspx` の `MasterPageFile` を替え、`OrdTfShip.aspx.cs` のハンドラ名を `UOC_dialogScreen_btnMain1_Click`・`UOC_dialogScreen_btnMain2_Click` に替えた（更新履歴 1 行）。`WebForms_Sample.csproj` に `Content` 1・`Compile` 2（`DependentUpon`）を足した。`footerScreen.master`・それを使うほかの画面・親クラス 1・2・B層・D層は変えていない（`git status` に出ない）。
+  - **実装の決定（計画に書いた）**：`<body onload>` から `Fx_AdjustStyle()` を外した（左メニューの位置を調整する関数。左メニューが無いと `.nav-side-menu` の offset が未定義になる）。コンテンツは `container-fluid` の `div#dialog-contents` で包んだ（`#contents` の CSS は左メニューの隣に浮かせるためのもの）。**子画面の見た目（余白・幅）は目で見る確認の対象**（テストは確かめない）。
+  - Web を `msbuild WebForms_Sample.csproj /p:Configuration=Debug -nr:false` で組み（エラー 0）、**`aspnet_compiler -v / -p <Web のフォルダ>` を流して終了コード 0**（警告は既存の CS1685 だけ。新しい `.master`・`OrdTfShip.aspx` が通った）。
+- **C**：`WebForms_Sample.E2ETests\HookGuard.cs`（新規。ケース 1 と名前空間・`<summary>` の参照先〔このテスト仕様の 3 章〕だけ違う）。編集・出荷のクラスの欄・SetUp・TearDown・仕掛けの `catch`（編集 2・出荷 1）を `hook` に替えた。TearDown の文言は変えていない（編集は `HookSaveAsync・HookNavigationAsync` を並べたまま）。出荷のファイルヘッダの更新履歴に 1 行足した。`hookError` は 0 件。
+- **差分の確認**（HEAD＝67270fb と作業ツリーの比較）：`Assert.` の行（編集 76→76・出荷 162→162）・`Expect(`（470→470・336→336）・`Basis(`（85→85・65→65）・`[Test]`/`[TestCase`（22→22・11→11）の数は同じ。`Assert.`・`Expect(`・`Basis(`・`[Test` を含む変更行は、TearDown の `Assert.Fail` 2 行（`hookError` → `hook.Error`）だけ。制御文字 0 件。`CheckExpectationChange.ps1 -Proposed`（メッセージに `Expectation-Change:` を付けて検査）は、**期待値の変更を検出しない**（`Expectation-Change:` に付ける `Reviewed-with:` の警告と理由の書き方の警告だけ）。
+
+### 12.2 A が通ること（15:58 の Web の組み直しの後。`Name~子画面_`。16:01:36〜16:01:43。3 実行）
+
+CL-A-1（`一覧`・`詳細`）・CL-A-2 が **3 実行とも合格**（4.0 s・2.6 s・2.3 s）。
+
+### 12.3 A の壊す確かめ（2.3。`dialogScreen.master` を 1 か所ずつ一時に変え、流してから戻した）
+
+| # | 壊し方 | 落ちたケース | 落ち方（実際の値） |
+| --- | --- | --- | --- |
+| 1 | `<body>` の直後に `<div class="page-header row"></div>` | CL-A-1 の 2 実行（`一覧`・`詳細`。**1 回目は、Web の組み直しの直後の初回で、ログイン（`/Aspx/start/login.aspx`。この壊し方に関係の無い画面）が 180 秒で時間切れになった**〔揺れ。壊し方は効いていない〕。**流し直し**：16:08:40・16:08:52 開始、12 s・7 s） | 2 実行とも 540 行の `.page-header` が `Locator expected to have count '0' ／ But was: '1'`（`14 × locator resolved to 1 element`）。**子画面は開いていた**（`#shipOrderId` の待ちを通って 540 行に達した） |
+| 2 | `<div class="nav-side-menu"></div>` | CL-A-1 の 2 実行（16:05:26・16:05:39 開始。13 s・8 s） | 541 行の `.nav-side-menu` が `Expected '0' ／ But was: '1'` |
+| 3 | `<footer class="footer"></footer>` | CL-A-1 の 2 実行（16:06:07・16:06:21。14 s・7 s） | 542 行の `footer` が `Expected '0' ／ But was: '1'` |
+| 4 | `btnMain5` を `form` の中に残して `#footer-buttons` の `div` の外へ出した | CL-A-2（16:06:53。13 s） | 556 行の `form #footer-buttons #btnMain5` が `Locator expected to have count '1' ／ But was: '0'`（`14 × locator resolved to 0 elements`）。**子画面は開いた**（`btnMain1`〜`btnMain4` の確かめを通って 556 行に達した） |
+| 5 | `btnMain3` に `style="display:none"` | CL-A-2（16:07:25。13 s） | 557 行の `form #footer-buttons #btnMain3` が `Locator expected to be visible ／ unexpected value "hidden"`。**子画面は開いた**（`btnMain5` までのループを通って 557 行に達した） |
+
+戻した後、`dialogScreen.master` に `page-header`・`nav-side-menu`・`<footer` の文字列は無い（grep 0 件）。
+
+### 12.4 C の壊す確かめ（まとめた部品で、仕掛けの中で一時に例外を投げた。16:18:34〜16:24。一時の変更：出荷の `DeleteOrder` の直前・編集の `HookSaveAsync`・`HookNavigationAsync` の `Match m = …` の次に throw、編集の TearDown に URL とメッセージ領域の目印。Web は組み直さず、E2E のプロジェクトだけを組み直した）
+
+6 件＋持ち越しの候補 2 件（8 実行）を 1 回のスクリプトで流した。**実行の順番と結果**（開始時刻順）：
+
+| 開始 | テスト | 結果 | 時間 |
+| --- | --- | --- | --- |
+| 16:19:05 | 持ち越しの候補 `顧客選択_顧客情報と出荷先の既定値` | 合格（壊れたテストより**前**。確かめにならない） | 6.7 s |
+| 16:19:12 | 編集 `編集_開いた時点で出荷済で…`（`HookNavigationAsync`） | **失敗** | 1 分 4.6 秒 |
+| 16:20:17 | **持ち越し** `保存_ERR_CONFLICTの後の再読み込みで…("出荷済")`（編集のクラス。仕掛けを使わない） | **合格**（`HookNavigationAsync` が壊れたテストの**後**。TearDown の失敗なし） | 5.0 s |
+| 16:20:22 | 編集 `保存_成功の後に詳細の表示で…("編集")`（`HookSaveAsync`） | **失敗** | 1 分 5.4 秒 |
+| 16:21:27 | 出荷 `確定_取消_…("確定")` | **失敗** | 1 分 12.1 秒 |
+| 16:22:39 | 出荷 `確定_取消_…("取消")` | **失敗** | 1 分 9.8 秒 |
+| 16:23:49 | **持ち越し（出荷）** `表示_未出荷で配送業者が未設定なら未選択`・`表示_未出荷`（仕掛けを使わない。16:23:53） | **合格**（出荷の壊れたテストの**後**。TearDown の失敗なし） | 3.7 s・3.6 s |
+
+- **落ち方（4 実行とも同じ形）**：1 つ目の失敗が `Expect(Loc("#orderList")).ToBeVisibleAsync(Long)` の `Microsoft.Playwright.PlaywrightException : Locator expected to be visible ／ Error: element(s) not found`（`Expect "ToBeVisibleAsync" Locator("#orderList") with timeout 60000ms`。受注が残ったまま詳細に留まる）。2 つ目が TearDown の失敗：
+  - `HookSaveAsync`：`仕掛け（HookSaveAsync・HookNavigationAsync）の中で例外が起きた：System.InvalidOperationException: 壊す確かめ：HookSaveAsync`（仕掛けのスタックの 2307 行〔一時の行〕、TearDown の 70 行）。
+  - `HookNavigationAsync`：`…壊す確かめ：HookNavigationAsync`（2497 行・70 行）。
+  - 出荷：`仕掛け（確定・取消の route）の中で例外が起きた：System.InvalidOperationException: 壊す確かめ：仕掛けの例外`（1807 行・TearDown の 98 行）。
+  - **`TimeoutException` は 0**。時間は `Long`（60 秒）の本体の待ちを含む（22 回目の実測〔約 1 分 5 秒〕と同じ）。
+- **目印（route が応答で終わったこと）**：
+  - `HookSaveAsync`：落ちた時点の URL が `…/Aspx/OrdTf/OrdTfDetail.aspx?id=<o>`、メッセージ領域が `受注 ID <o> を保存しました。`（302 の応答が返って詳細へ移った。終わらない壊れ方〔`OrdTfEdit.aspx` のまま・メッセージ空〕でも、送り直す壊れ方〔`OrdTfEdit.aspx` のまま・「他の利用者によって更新されています。…」〕でもない）。
+  - `HookNavigationAsync`：`OpenEditAsync`（`GotoAsync`）が時間切れにならず返り、URL が `OrdTfDetail.aspx?id=<o>`・メッセージ領域が `出荷済の受注は編集できません。`（応答が返った）。
+  - 出荷：`ExpectDialogClosedAsync` を通って（子画面が閉じて）、`#orderList` の待ちで落ちた。直す前のような「`確定`はクリックの待ちの `TimeoutException`・`取消`は子画面が閉じない」の落ち方ではない。
+- 件数：壊す確かめの前後（16:18:23・16:24:08）とも始めの値どおり。後片付けは流れ、残った行は無い。一時の変更は結果を取った後に戻し、`git diff` に `壊す確かめ` が 0 件。戻した後に更新時刻を今にして組み直した。
+- **外のプロセス**：この流しの最後（16:23:31 と 16:24:03）に、`C:\MultiPurposeAuthSite\root\programs\Tests\E2ETests\Result\applicationhost*.config` の `iisexpress`（`/site:MPAS48`）が 2 つ起動した（このリポジトリの外の E2E。別のポート。この流しの結果に影響は見えない）。
+
+### 12.5 全件（クラスごと。流しの前後に `db-counts.ps1`。1 つのスクリプトを 1 回だけ起動。起動の前に、このリポジトリのテストのプロセス〔iisexpress〔WebForms_Sample のもの〕・testhost・vstest.console・`dotnet test`〕が無いことを確かめた。E2E のプロジェクトは組み直し済み）
+
+| クラス | 時刻 | 結果 |
+| --- | --- | --- |
+| `OrdTfShipScreenTests` | 16:24:50〜16:30:04 | 68/68 合格（**子画面の A のケース 3 実行〔CL-A-1 の 2 実行・CL-A-2〕を含む**） |
+| `OrdTfEditScreenTests` | 16:30:06〜16:38:04 | 96/96 合格 |
+| `OrdTfScreenTests` | 16:38:05〜16:46:16 | 85/85 合格 |
+| `OrdTfDetailScreenTests` | 16:46:17〜16:50:33 | 39/39 合格 |
+| `OrdTfReportScreenTests` | 16:50:33〜16:52:27 | 27/27 合格 |
+
+- **揺れ 0**（失敗・`TimeoutException` なし）。件数は流しの前後とも始めの値どおり（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21。最大 ID 11077 のまま）。
+- **外のプロセス**：`C:\MultiPurposeAuthSite` の E2E の `iisexpress`（2 つずつ。PID は流しごとに替わり、`/site:MPAS48`）が、出荷〜一覧のクラスの流しの前後（16:24:50〜16:46:17 の各スナップショット）に動いていた。**詳細のクラスの流しの前後（16:50:33）以降は無かった**。重なりの影響（時間切れ・失敗）は見えない。流しの最中は見ていない。
+- 壊す確かめの 1 回目（12.3 の #1）の 180 秒のログインの時間切れは、Web の組み直しの直後の初回（温め）。全件の流しは、その後の流しなので、温めの揺れは出なかった。

@@ -13,6 +13,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/06  実装役            新規作成（OrdTfShipCase13 ケース 3。表示・確定・取消・閉じる。EV-ORD-401〜404）
+//*  2026/12/08  実装役            子画面用のマスタ（dialogScreen.master）に替えた（OrdTfCleanup）。UOC のハンドラ名のマスタ接頭辞を替えた
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -128,7 +129,7 @@ namespace WebForms_Sample.Aspx.OrdTf
         /// </summary>
         /// <param name="fxEventArgs">Event Handlerの共通引数</param>
         /// <returns>URL（遷移しないので空）</returns>
-        protected string UOC_footerScreen_btnMain1_Click(FxEventArgs fxEventArgs)
+        protected string UOC_dialogScreen_btnMain1_Click(FxEventArgs fxEventArgs)
         {
             this.ClearErrors();
 
@@ -196,7 +197,7 @@ namespace WebForms_Sample.Aspx.OrdTf
         /// </summary>
         /// <param name="fxEventArgs">Event Handlerの共通引数</param>
         /// <returns>URL（遷移しないので空）</returns>
-        protected string UOC_footerScreen_btnMain2_Click(FxEventArgs fxEventArgs)
+        protected string UOC_dialogScreen_btnMain2_Click(FxEventArgs fxEventArgs)
         {
             string bad = this.Request.Form["dateBad"];
             this.PPendingBad = !string.IsNullOrEmpty(bad) && bad.Contains("shipShippedDate");

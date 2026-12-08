@@ -1,4 +1,4 @@
-﻿<%@ Page Language="C#" MasterPageFile="~/Aspx/Common/Master/footerScreen.master" AutoEventWireup="true" ValidateRequest="false" Inherits="WebForms_Sample.Aspx.OrdTf.OrdTfShip" Codebehind="OrdTfShip.aspx.cs" %>
+﻿<%@ Page Language="C#" MasterPageFile="~/Aspx/Common/Master/dialogScreen.master" AutoEventWireup="true" ValidateRequest="false" Inherits="WebForms_Sample.Aspx.OrdTf.OrdTfShip" Codebehind="OrdTfShip.aspx.cs" %>
 <%@ Register Assembly="OpenTouryo.CustomControl" Namespace="Touryo.Infrastructure.CustomControl" TagPrefix="cc1" %>
 
 <asp:Content ID="cphHeaderScripts" ContentPlaceHolderID="cphHeaderScripts" Runat="Server">

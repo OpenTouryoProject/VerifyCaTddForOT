@@ -314,6 +314,7 @@
     <Content Include="Scripts\app\Site.js" />
     <Content Include="Aspx\Common\Master\sampleScreen.master" />
     <Content Include="Aspx\Common\Master\footerScreen.master" />
+    <Content Include="Aspx\Common\Master\dialogScreen.master" />
     <Content Include="Aspx\Common\Master\testAspNetAjaxExtension_Separate.master" />
     <Content Include="Aspx\Common\Master\testAspNetAjaxExtension_Single.master" />
     <Content Include="Aspx\Common\Master\testBlankScreen.master" />
@@ -417,6 +418,13 @@
     </Compile>
     <Compile Include="Aspx\Common\Master\footerScreen.master.designer.cs">
       <DependentUpon>footerScreen.master</DependentUpon>
+    </Compile>
+    <Compile Include="Aspx\Common\Master\dialogScreen.master.cs">
+      <DependentUpon>dialogScreen.master</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="Aspx\Common\Master\dialogScreen.master.designer.cs">
+      <DependentUpon>dialogScreen.master</DependentUpon>
     </Compile>
     <Compile Include="Aspx\OrdTf\OrdTf.aspx.cs">
       <DependentUpon>OrdTf.aspx</DependentUpon>

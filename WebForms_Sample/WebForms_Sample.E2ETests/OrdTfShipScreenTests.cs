@@ -14,6 +14,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/06  実装役            新規作成
 //*  2026/12/07  実装役            確定・取消の仕掛けの例外の扱い（OrdTfShipHook）
+//*  2026/12/08  実装役            仕掛けの部品を HookGuard にまとめた・子画面の枠のケースを足した（OrdTfCleanup）
 //**********************************************************************************
 
 using System;
@@ -64,8 +65,8 @@ namespace WebForms_Sample.E2ETests
         /// <summary>SH-54 の route：POST を数える印</summary>
         private int routed;
 
-        /// <summary>仕掛けの中で起きた、ページが閉じた以外の例外（あれば TearDown で失敗にして、落ち方が原因を指すようにする）</summary>
-        private volatile Exception hookError;
+        /// <summary>仕掛け（route）の中で起きた例外の控え（あれば TearDown で失敗にして、落ち方が原因を指すようにする）</summary>
+        private readonly HookGuard hook = new HookGuard();
 
         [SetUp]
         public async Task SetUpAsync()
@@ -73,7 +74,7 @@ namespace WebForms_Sample.E2ETests
             data = new TestData();
             dialogs.Clear();
             routed = 0;
-            hookError = null;
+            hook.Reset();
             context = await AppHost.Browser.NewContextAsync(new BrowserNewContextOptions { BaseURL = AppHost.BaseUrl });
             page = await context.NewPageAsync();
             page.SetDefaultTimeout(5000);
@@ -94,7 +95,7 @@ namespace WebForms_Sample.E2ETests
             if (context != null) await context.CloseAsync();   // ブラウザを閉じてからデータを消す
             context = null; page = null;
             if (data != null) { TestData d = data; data = null; d.CleanUp(); }
-            if (hookError != null) Assert.Fail("仕掛け（確定・取消の route）の中で例外が起きた：" + hookError);
+            if (hook.Error != null) Assert.Fail("仕掛け（確定・取消の route）の中で例外が起きた：" + hook.Error);
         }
 
         // ================================================================ 操作の部品（親）
@@ -1815,13 +1816,7 @@ namespace WebForms_Sample.E2ETests
                 catch (Exception ex)
                 {
                     // ほかの例外（DB の削除など）：控えて、route を終わらせる（終わらせないと確定・取消が時間切れになり、落ち方が原因を指さない）。TearDown で失敗にする
-                    hookError = ex;
-                    try
-                    {
-                        if (r != null) await route.FulfillAsync(new RouteFulfillOptions { Response = r });
-                        else await route.ContinueAsync();
-                    }
-                    catch (PlaywrightException) { /* すでに終わった・ページが閉じた */ }
+                    await hook.RecordAsync(ex, route, r);
                 }
             });
             if (confirm)
