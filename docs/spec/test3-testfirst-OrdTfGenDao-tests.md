@@ -100,6 +100,24 @@ B 層のテスト名は `OrdTfBusinessTests` のケース名。E2E は 3 ケー�
 | `OrdTfUpdateOrder.sql` の SET の `Freight = @Freight,` を `Freight = CASE WHEN @Freight = 0 THEN Freight ELSE @Freight END,` に変える（0 のときだけ更新しない） | ケース 5（送料が 5.00 のまま）。既存の「編集で受注の項目が更新される」（9.25）は通る |
 | `OrdTfUpdateOrder.sql` の SET から `CustomerID = @CustomerID,` を消す | ケース 6 だけが落ちる（顧客が K のまま）。既存のケースは通る |
 
+
+**実測（段 2。2026-12-09 00:04〜00:08。net10 で `OrdTfSave_編集` の 40 件を流した。1 か所を壊し、流し、`cp` で戻して更新時刻を今にし、`git diff` が 0 行であることを確かめた）**：
+
+足した 6 件は、今の作りで net48・net10 の両方で Green（net10 00:04:01〜00:04:50、net48 00:05:13〜00:05:27。各 6 件合格）。
+
+| 壊した箇所 | 落ちたケース（40 件中） | 落ち方の例 |
+| --- | --- | --- |
+| `OrdTfUpdateDetail.sql` の WHERE に `AND RowVersion = 1` | ケース 1 だけ（1 件） | `Expected: 5` ／ `But was: 2`（M の数量が更新されない） |
+| `OrdTfUpdateDetail.sql` の SET から `Discount = @Discount,` を消す | ケース 2・5 と既存の 2 件（`OrdTfSave_編集で明細を行ごとに適用する`・`..._商品マスタに無い明細の単価と割引率と数量を変えて保存できる`）の計 4 件 | ケース 2：`Expected: 0.125m` ／ `But was: 0.15m`。ケース 5：`Expected: 0m` ／ `But was: 0.15m`。既存の `..._明細を行ごとに適用する`：`Expected: 0.5m` ／ `But was: 0.25m`。既存の `..._商品マスタに無い明細の単価と割引率と数量を変えて保存できる`：`Expected: 0.25m` ／ `But was: 0m` |
+| `OrdTfDetailProducts.sql` の `WHERE OrderID = @OrderID` を消す（`WHERE 1 = 1` に） | ケース 3 と既存の `..._読み込み時の行だと名乗ってもDBに無ければ商品マスタに無い商品はVAL_EXISTS`（計 2 件。仕様の 5 章の予想どおり） | どちらも `Expected: True` ／ `But was: False`（`ErrorFlag` が false のまま。止まらない） |
+| `OrdTfUpdateOrder.sql` の SET に `ShippedDate = NULL,` を足す | ケース 4 だけ（1 件） | `Expected: 2199-03-06 00:00:00` ／ `But was: null` |
+| `OrdTfUpdateOrder.sql` の SET の `Freight = @Freight,` を `CASE WHEN @Freight = 0 THEN Freight ELSE @Freight END` に変える | ケース 5 だけ（1 件。既存の 9.25 のケースは通る） | `Expected: 0m` ／ `But was: 5m` |
+| `OrdTfUpdateOrder.sql` の SET から `CustomerID = @CustomerID,` を消す | ケース 6 だけ（1 件） | `Expected: "<K2>"` ／ `But was: "<K>"`（顧客 ID は実行ごとに変わる乱数の 5 文字） |
+
+- 6 通りの壊し方はすべて、狙ったケースが期待どおりの理由（上の落ち方の値）で落ちた。落ちなかったケースは無い。
+- 件数（`scripts/db-counts.ps1`）：流す前（00:04:01）・壊す確かめの後（00:07:52）とも、受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21（始めの値と同じ）。
+- 全件（壊す確かめを戻した状態）：レビュー役が流した結果を写す。net10 は 2026-12-09 00:09:46〜00:10:47 に `dotnet test MVC_Sample_Core/MVC_Sample.Tests/MVC_Sample.Tests.csproj` で合格 361・失敗 0。net48 は 00:11:11〜00:12:08 に MSBuild で組んだ後 `dotnet test MVC_Sample/MVC_Sample.Tests/MVC_Sample.Tests.csproj --no-build` で合格 361・失敗 0。前後の件数は始めの値どおり。私（実装役）は全件を流していない（足した 6 件と `OrdTfSave_編集` の 40 件だけ）。
+
 3. 壊す確かめで落ちなかったケースがあれば、ケースの期待が弱いので、ここへ書き戻す（承認を受ける）。
 
 ## 6. 決まった仕様：DEC-ORD-100（出荷済の受注の編集の保存）

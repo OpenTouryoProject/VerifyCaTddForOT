@@ -5073,5 +5073,130 @@ namespace WSServer_sample.Tests
             Assert.That(ds.Single(d => d.ProductID == a.P).RowVersion, Is.EqualTo(1), "A は変えない");
             Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(2));
         }
+
+        // ================================================================ 受注管理の D 層を自動生成の Dao に置き換える回の守り（OrdTfGenDao）
+        // 仕様：docs/spec/test3-testfirst-OrdTfGenDao-tests.md（NorthwindDbSampleSpec@77d462b）の 3 章。置き換える前の今の作りで通る（振る舞いを変えない回）。
+
+        [Test, Basis("EV-ORD-308"), Basis("OD-T6")]
+        public void OrdTfSave_編集で明細の行バージョンが進んでいても明細を更新できる()
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12), m = L(c.P2, 50.00m, 0.25f, 2);
+            int o = NewEditOrder(c, a, m);
+            TestData.BumpDetail(o, m.P);   // M の明細の行バージョン 2（受注は 1 のまま。他の利用者が明細だけを更新した状態）
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a, m }, pv => pv.SaveLines[1].QuantityText = "5");
+
+            Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage);
+            Assert.That(rv.RowVersion, Is.EqualTo(2));
+            List<TestData.DetailRow> ds = TestData.GetDetails(o);
+            TestData.DetailRow dm = ds.Single(d => d.ProductID == m.P);
+            Assert.That(dm.Quantity, Is.EqualTo(5));
+            Assert.That(dm.RowVersion, Is.EqualTo(3), "2 + 1");
+            TestData.DetailRow da = ds.Single(d => d.ProductID == a.P);
+            Assert.That(da.Quantity, Is.EqualTo(12));
+            Assert.That(da.RowVersion, Is.EqualTo(1), "変えていない行に触れない");
+            Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(2));
+        }
+
+        [Test, Basis("EV-ORD-308"), Basis("共通仕様 3 節"), Basis("OD-T6")]
+        public void OrdTfSave_編集で明細の割引率だけ変えた行も更新される()
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12);
+            int o = NewEditOrder(c, a);
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a }, pv => pv.SaveLines[0].DiscountText = "0.125");
+
+            Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage);
+            TestData.DetailRow d = TestData.GetDetails(o).Single(x => x.ProductID == a.P);
+            Assert.That(d.Discount, Is.EqualTo(0.125m));
+            Assert.That(d.UnitPrice, Is.EqualTo(100.00m));
+            Assert.That(d.Quantity, Is.EqualTo(12));
+            Assert.That(d.RowVersion, Is.EqualTo(2));
+        }
+
+        [Test, Basis("OD-T3"), Basis("EV-ORD-308"), Basis("DEC-ORD-49"), Basis("ERR-BIZ")]
+        public void OrdTfSave_編集で別の受注にしか無い廃番商品を読み込み時の行だと名乗っても足せない()
+        {
+            Ctx c = NewCtx();
+            int q = data.NewProduct(mark: 'Q', discontinued: true, unitPrice: 5.00m);
+            Ln a = L(c.P1, 100.00m, 0.15f, 12);
+            Ln lq = L(q, 5.00m, 0f, 1);
+            int o = NewEditOrder(c, a);       // o に Q の明細は無い
+            int o2 = NewEditOrder(c, lq);     // 別の受注 o2 にだけ Q の明細がある
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a }, pv =>
+            {
+                OrdTfSaveLine l = NewLine(q, "5.00", "0", "1");
+                l.OriginalProductID = q;      // 細工した入力：読み込み時の行だと名乗る（DB に (o, Q) の明細は無い）
+                l.OriginalUnitPrice = 5.00m;
+                l.OriginalDiscount = 0m;
+                l.OriginalQuantity = 1;
+                pv.SaveLines.Add(l);
+            });
+
+            Assert.That(rv.ErrorFlag, Is.True);
+            Assert.That(rv.ErrorMessages, Does.Contain(MsgDiscontinued));
+            Assert.That(TestData.GetOrder(o).RowVersion, Is.EqualTo(1));
+            Assert.That(TestData.GetDetails(o).Select(d => d.ProductID).ToList(), Is.EqualTo(new List<int> { a.P }), "Q の行は入らない");
+            Assert.That(TestData.GetDetails(o2).Select(d => d.ProductID).ToList(), Is.EqualTo(new List<int> { q }), "o2 は変わらない");
+        }
+
+        [Test, Basis("EV-ORD-308")]
+        public void OrdTfSave_編集で出荷済の受注に保存を求めても出荷日は変わらない()
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12);
+            int o = data.NewOrder(customerId: c.K, employeeId: c.E, orderDate: D(2199, 3, 5), requiredDate: D(2199, 4, 1), shippedDate: D(2199, 3, 6),
+                shipVia: c.S, freight: 5.00m,
+                shipName: "ShipTo Co", shipAddress: "4-5-6 Ginza", shipCity: "Chuo", shipRegion: "Tokyo", shipPostalCode: "104-0061", shipCountry: "Japan");
+            data.NewDetail(o, a.P, a.Price, a.Qty, a.Disc);
+
+            SaveEdit(c, o, 1, new[] { a }, pv => pv.FreightText = "9.25");   // ErrorFlag は見ない（DEC-ORD-100 は止めると決めたが、作りは後の回で合わせる）
+
+            Assert.That(TestData.GetOrder(o).ShippedDate, Is.EqualTo(D(2199, 3, 6)));
+        }
+
+        [Test, Basis("VAL-NUMERIC"), Basis("EV-ORD-308")]
+        public void OrdTfSave_編集で送料_単価_割引率を0にして保存できる()
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12);
+            int o = NewEditOrder(c, a);
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a }, pv =>
+            {
+                pv.FreightText = "0";
+                pv.SaveLines[0].UnitPriceText = "0";
+                pv.SaveLines[0].DiscountText = "0";
+            });
+
+            Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage);
+            TestData.OrderRow row = TestData.GetOrder(o);
+            Assert.That(row.Freight, Is.EqualTo(0m));
+            Assert.That(row.RowVersion, Is.EqualTo(2));
+            TestData.DetailRow d = TestData.GetDetails(o).Single(x => x.ProductID == a.P);
+            Assert.That(d.UnitPrice, Is.EqualTo(0m));
+            Assert.That(d.Discount, Is.EqualTo(0m));
+            Assert.That(d.Quantity, Is.EqualTo(12));
+            Assert.That(d.RowVersion, Is.EqualTo(2));
+        }
+
+        [Test, Basis("EV-ORD-308")]
+        public void OrdTfSave_編集で顧客を変えると受注の顧客が更新される()
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12);
+            int o = NewEditOrder(c, a);
+            string k2 = data.NewCustomer('L');
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a }, pv => pv.CustomerID = k2);
+
+            Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage);
+            TestData.OrderRow row = TestData.GetOrder(o);
+            Assert.That(row.CustomerID, Is.EqualTo(k2));
+            Assert.That(row.RowVersion, Is.EqualTo(2));
+        }
     }
 }
