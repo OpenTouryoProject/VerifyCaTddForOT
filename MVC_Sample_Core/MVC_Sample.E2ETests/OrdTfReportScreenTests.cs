@@ -191,13 +191,15 @@ namespace MVC_Sample.E2ETests
         [Test, Basis("EV-ORD-501"), Basis("SC-ORD-05-I01"), Basis("SC-ORD-05-I02"), Basis("SC-ORD-05-I03"), Basis("SC-ORD-05-I04"),
             Basis("SC-ORD-05-I05"), Basis("SC-ORD-05-I06"), Basis("SC-ORD-05-I07"), Basis("SC-ORD-05-I08"), Basis("SC-ORD-05-I09"),
             Basis("SC-ORD-05-I10"), Basis("SC-ORD-05-I11"), Basis("SC-ORD-05-I12"), Basis("SC-ORD-05-I13"), Basis("EMP-T1"),
-            Basis("DEC-ORD-68"), Basis("共通仕様 3 節（金額の算出式）"), Basis("共通仕様 4 節（日付・空値の表示）")]
+            Basis("DEC-ORD-68"), Basis("DEC-ORD-97"), Basis("共通仕様 3 節（金額の算出式）"), Basis("共通仕様 4 節（日付・空値の表示）")]
         public async Task 帳票_納品書の表示()
         {
             DataR r = NewDataR();
 
             await OpenReportAsync(r.OrderId, "delivery");
 
+            await Expect(Loc("#reportTypeLabel")).ToBeVisibleAsync();
+            await Expect(Loc("#reportTypeLabel")).ToHaveTextAsync("帳票種別＊");
             await Expect(Loc("#reportTitle")).ToHaveTextAsync("納品書");
             await Expect(Loc("#reportType")).ToHaveValueAsync("delivery");
             await Expect(Loc("#reportType option:checked")).ToHaveTextAsync("納品書");
@@ -222,13 +224,15 @@ namespace MVC_Sample.E2ETests
         }
 
         [Test, Basis("EV-ORD-501"), Basis("SC-ORD-05-I01"), Basis("SC-ORD-05-I02"), Basis("SC-ORD-05-I03"), Basis("SC-ORD-05-I14"),
-            Basis("DEC-ORD-68")]
+            Basis("DEC-ORD-68"), Basis("DEC-ORD-97")]
         public async Task 帳票_請求書の表示()
         {
             DataR r = NewDataR();
 
             await OpenReportAsync(r.OrderId, "invoice");
 
+            await Expect(Loc("#reportTypeLabel")).ToBeVisibleAsync();
+            await Expect(Loc("#reportTypeLabel")).ToHaveTextAsync("帳票種別＊");
             await Expect(Loc("#reportTitle")).ToHaveTextAsync("請求書");
             await Expect(Loc("#reportType")).ToHaveValueAsync("invoice");
             await Expect(Loc("#reportType option:checked")).ToHaveTextAsync("請求書");
@@ -457,13 +461,13 @@ namespace MVC_Sample.E2ETests
 
         [TestCase("delivery")]
         [TestCase("invoice")]
-        [Basis("EV-ORD-503"), Basis("SC-ORD-05-I01"), Basis("SC-ORD-05-B01"), Basis("SC-ORD-05-B02")]
+        [Basis("EV-ORD-503"), Basis("SC-ORD-05-I01"), Basis("SC-ORD-05-B01"), Basis("SC-ORD-05-B02"), Basis("DEC-ORD-97")]
         public async Task 印刷_印刷メディアでは操作用の要素を除く(string type)
         {
             DataR r = NewDataR();
             await OpenReportAsync(r.OrderId, type);
             await Expect(Loc("#reportTitle")).ToBeVisibleAsync();
-            string[] operations = { "#reportType", "#btnPrint", "#btnBack", ".page-header", ".nav-side-menu" };
+            string[] operations = { "#reportType", "#reportTypeLabel", "#btnPrint", "#btnBack", ".page-header", ".nav-side-menu" };
             string[] body = { "#reportTitle", "#orderId", "#reportLines", "#total" };
 
             // （1）画面のメディア：すべて見える

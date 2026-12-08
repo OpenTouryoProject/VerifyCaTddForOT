@@ -1,6 +1,6 @@
 # テスト仕様：受注管理の 3 ケースの片付け（OrdTfCleanup）・ケース 2（MVC_Sample_Core ＝ net10.0 ASP.NET Core MVC）
 
-起こした仕様の版：NorthwindDbSampleSpec@1749953（ブランチ proxy/ord-management。`git log -1` で確かめた）。B の新しい期待は決定記録 `LLD/Decisions/Orders.md` の `DEC-ORD-97`（帳票種別の表示名と必須の印）と、画面定義書 `SC-ORD-05-I01`（必須 ○）・規約（共通仕様 4 節。必須項目は表示名の末尾に「＊」。[cmn-framework.md](./cmn-framework.md) 135 行）に由来する。C は作り方の整理で、期待を変えない。
+起こした仕様の版：NorthwindDbSampleSpec@7b2e906（ブランチ proxy/ord-management。`git log -1` で確かめた。**段 1 の承認の後に決定記録 `DEC-ORD-99` が加わり、1749953 から 7b2e906 に更新した。差分は `LLD/Decisions/Orders.md` の `DEC-ORD-99` と `LLD/Decisions.md` の件数だけで、B・C の期待は変わらない**）。B の新しい期待は決定記録 `LLD/Decisions/Orders.md` の `DEC-ORD-97`（帳票種別の表示名と必須の印）と、画面定義書 `SC-ORD-05-I01`（必須 ○）・規約（共通仕様 4 節。必須項目は表示名の末尾に「＊」。[cmn-framework.md](./cmn-framework.md) 135 行）に由来する。C は作り方の整理で、期待を変えない。
 規約：[cmn-framework.md](./cmn-framework.md)・[cmn-testfirst.md](./cmn-testfirst.md)。
 対象の仕様：[OrdTfCleanup](./test3-testfirst-OrdTfCleanup.md)（ケース 2 は **B と C**。A はケース 3）。決定の記録：[決定のレポート](./test3-testfirst-OrdTfCleanup-decisions.md)（3 ケースで 1 つ。司令役が書く）。
 承認された形：[ケース 1 のテスト仕様](./test3-testfirst-OrdTfCleanup-mvc-tests.md)（C。`HookGuard.cs`・壊す確かめの目印・持ち越しの確かめ。7e38488）、[ケース 3 のテスト仕様](./test3-testfirst-OrdTfCleanup-webforms-tests.md)（C のうち、private の `FinishRouteAsync` が無い出荷のクラス・部品を呼ばない 5 行の `catch` を持つ編集のクラス。d02b56a）、B の期待の写し元は[ケース 1 の帳票のテスト仕様](./test3-testfirst-OrdTfReportCase13-mvc-tests.md)の RC-1・RC-2・RC-15（23 回目。`DEC-ORD-97` を決めた回）。
@@ -73,7 +73,7 @@
 | RC-15：`operations` に `#reportTypeLabel`・`[Basis]` の `DEC-ORD-97` | 無い | **足す**（B-3） |
 | RC-15：`[Basis]` の `共通のヘッダ・メニュー` | 無い | 足さない（B ではない。今のケース 2 の根拠の書き方のまま） |
 | RC-17（印刷の切替後の表示）：`#reportTypeLabel` が不可視 | テストが無い | **足さない**（テストが無い。この回の範囲は RC-1・RC-2・RC-15 の 3 つ。7 章） |
-| 表示名と `#reportType` が「並んで」可視（ケース 1 のテスト仕様 56 行の UI の契約）、表示名が `#reportType` の表示名として関連づくこと（`for="reportType"`） | — | **決めない。仕様の決定として上げる（8 章 D-1）**。ケース 1 のテスト（252〜253・285〜286 行）も可視と文言だけで、`DEC-ORD-97` は表示と印刷だけを決めている。**決まるまで B-1・B-2 の形は変えない**（実装の markup は `for="reportType"` つきでケース 1 と同じ形にするが、テストは確かめない） |
+| 表示名と `#reportType` が「並んで」可視（ケース 1 のテスト仕様 56 行の UI の契約）、表示名が `#reportType` の表示名として関連づくこと（`for="reportType"`） | — | **期待にしない（`DEC-ORD-99`。8 章 D-1 で決まった）**。関連づけは仕様にしない（`DEC-ORD-97` が決めたのは、表示名を出すことと、印刷で除くことだけ）。ケース 1 のテスト（252〜253・285〜286 行）も可視と文言だけ。B-1・B-2 の形は変えない（関連づけは仕様にしないので、実装が `for="reportType"` を付けるかは実装の決定で、ケース 1・3 と同じ形にそろえる。テストは確かめない。代行の答えの補足：決定のレポートの決定 1 の「判断」の欄） |
 
 ### 2.2 段 2 の Red の見込み（今の `Report.cshtml` に表示名が無いために落ちる）
 
@@ -191,13 +191,13 @@
   - ビューの更新履歴に 1 行足す（`2026/12/08  実装役  帳票種別の表示名「帳票種別＊」を足し、印刷で隠す並びに足した（OrdTfCleanup。DEC-ORD-97）`）。UTF-8 BOM のまま。
   - `@media print` の並びに `#reportTypeLabel` を足す（`#reportType` の次。ケース 1 と同じ並び）。
 - 見つけたが直さないもの（決定のレポートの候補。B・C のほかに直したい所）：
-  1. **`OrdTfReportScreenTests` のクラスの `<summary>` が指す仕様の版が `@b60c760`（4 回目）のまま**（今回の版は 1749953）。B の期待の根拠は `[Basis]` と、このテスト仕様の先頭の版にある。クラスの `<summary>` の版は、仕様の更新のたびに直す約束ではないので、触らない。
+  1. **`OrdTfReportScreenTests` のクラスの `<summary>` が指す仕様の版が `@b60c760`（4 回目）のまま**（今回の版は 7b2e906）。B の期待の根拠は `[Basis]` と、このテスト仕様の先頭の版にある。クラスの `<summary>` の版は、仕様の更新のたびに直す約束ではないので、触らない。
   2. `HookGuard.Error` は最後の例外だけを残す（ケース 1・3 と同じ）。
 - **ほかのクラス（一覧・詳細・帳票）に仕掛けは無い**ので、`HookGuard` は編集・出荷の 2 クラスだけが使う。
 
 ## 8. 仕様の決定
 
-**1 件（D-1）**。B の期待のうち、表示と印刷で除くことは `DEC-ORD-97` で決まっている。**表示名がドロップダウンに関連づくか（`for`・アクセシブルな名前）は、仕様（本文・決定記録）が決めていない**ので、推測で外さず上げる。**決まるまで B-1・B-2 の形は変えない**（2.1 の表のまま）。作り方の選択は 2 章・3 章・7 章の実装の決定。
+**1 件（D-1）。決まった（`DEC-ORD-99`。代行が選択肢 2「期待にしない。関連づけは仕様にしない」を選んだ。NorthwindDbSampleSpec@7b2e906 の `LLD/Decisions/Orders.md`）**。B の期待のうち、表示と印刷で除くことは `DEC-ORD-97` で決まっている。**表示名がドロップダウンに関連づくか（`for`・アクセシブルな名前）は、段 1 の時点では仕様（本文・決定記録）が決めていなかった**ので、推測で外さず上げた。**B-1・B-2 の形は変わらない**（2.1 の表のまま。関連づけの期待は足さない）。関連づけは仕様にしないので、実装が `for` を付けるかは実装の決定（テストは確かめない）。代行の答えの補足：決定のレポート `docs/spec/test3-testfirst-OrdTfCleanup-decisions.md` の決定 1 の「判断」の欄。作り方の選択は 2 章・3 章・7 章の実装の決定。以下は上げたときの選択肢と推奨（記録として残す）。
 
 | 項目 | 内容 |
 | --- | --- |
@@ -219,9 +219,9 @@
 
 - 足す期待（B）：既存の 3 テスト（`帳票_納品書の表示`・`帳票_請求書の表示`・`印刷_印刷メディアでは操作用の要素を除く`）に、`#reportTypeLabel` の可視と文言「帳票種別＊」（2 行 ×2）と、印刷で除く並びへの追加（1 要素）と、`[Basis("DEC-ORD-97")]` の追加（3 行）。**新しいテストのメソッドは足さない**。C は期待を変えない。
 - **期待値の変更の候補**（検出器の見込み：`Basis(` の行は書き直し〔削除 1・追加 1 が 3 組〕でファイルごとの差し引き 0、`Expect(` は 4 行の追加、`Assert.` は変わらない。実際の出力は段 4 で `CheckExpectationChange.ps1 -Proposed -MessageFile <リポジトリの外の一時ファイル>` で確かめる）。コミットのトレーラーの文面の候補（コミットは司令役）：
-  - `Expectation-Change: 帳票種別の表示名「帳票種別＊」の可視・文言と、印刷で表示名も除く期待を、帳票の既存の 3 テストに足す（DEC-ORD-97。SC-ORD-05-I01・EV-ORD-503 手順 1。NorthwindDbSampleSpec@1749953）。既存の期待は変えない`
+  - `Expectation-Change: 帳票種別の表示名「帳票種別＊」の可視・文言と、印刷で表示名も除く期待を、帳票の既存の 3 テストに足す（#22 の 24 回目。DEC-ORD-97・SC-ORD-05-I01・EV-ORD-503 手順 1。NorthwindDbSampleSpec@7b2e906）。既存の期待は変えない。表示名の関連づけは期待にしない（DEC-ORD-99）`
 - 実装の決定：`HookGuard`（ケース 1・3 の形。`<summary>` の参照先だけ違う）。編集の TearDown の文言は変えない（既に 3 つ並べている）。`HookSaveThenEditAsync` の `catch` は今の引数 `r1` のまま。表示名の markup・位置はケース 1 と同じ。
-- **仕様の決定：D-1（8 章）の 1 件**。決まるまで B-1・B-2 の形は変えない。
+- **仕様の決定：D-1（8 章）の 1 件。決まった（`DEC-ORD-99`。2 を選んだ。関連づけは期待にしない）**。B-1・B-2 の形は変わらない。
 - 段 2：B-1・B-2・B-3 が Red（`#reportTypeLabel` が無い。4 実行）。C は期待を変えないので Red は無い。
 - 壊す確かめ：B は 3 つの壊し方（2.3）。C は出荷 2 実行・編集 3 実行（`HookSaveAsync`・`HookNavigationAsync`・`HookSaveThenEditAsync`）と持ち越し（4.1）。
 
@@ -236,5 +236,25 @@
   5. **B の根拠の `DEC-ORD-97`・共通仕様 4 節の読み**：`DEC-ORD-97` の「決定」と「問い」の文言（表示名「帳票種別＊」・印刷でも除く）を `LLD/Decisions/Orders.md` で読んだ。**画面定義書 `SC-ORD-05-I01` の行（必須 ○・「固定値」・「納品書」「請求書」）**も確かめた。決定記録の ID は新しい期待の根拠で、ID の節番号は原典の見出しと合わせた。
   6. 帳票のクラスの件数 21 は `--list-tests` の数え方（`TestCase` ごとに 1）。印刷の 2 実行を含む。**落ちる 4 実行と通る 17 件**の内訳（B-1 の 1・B-2 の 1・B-3 の 2）は、コードを読んだ見込みで、実際の値は段 2 で確かめる。
   7. 手元のプロセス：作業の始め（17:31）に `dotnet` のプロセスが 1 つ動いていた（ビルドサーバと見ている。テストのプロセスではない）。その後の確認（tasklist）では `dotnet`・`iisexpress`・`testhost` は無かった。流しの前に、あらためて確かめる。
-  8. D-1（表示名の関連づけ）：選択肢 5 の「ほかのケースへの影響」は、`OrdTfReport.aspx` 23〜24 行（素の HTML）を読んで書き直した。推奨を 2 にしたのは、決定記録の理由に関連づけが無いことだけが根拠で、アクセシビリティを仕様に入れるかは人の判断。
+  8. D-1（表示名の関連づけ）：選択肢 5 の「ほかのケースへの影響」は、`OrdTfReport.aspx` 23〜24 行（素の HTML）を読んで書き直した。推奨を 2 にした（結果は `DEC-ORD-99` で 2 に決まった）。
   9. 行番号は HEAD d02b56a を grep で確かめた（出荷：`DeleteOrder` 1291・`hooked` 1292・`catch (Exception ex)` 1301〜1311、編集：`HookSaveAsync` の `catch` 2184〜2194）。
+
+## 11. 段 2（Red）の結果（2026-12-08 17:44〜17:46。`OrdTfReportScreenTests` の全件 21 件を 1 回だけ流した。アプリ・C は触っていない）
+
+- **変えたもの**（`MVC_Sample_Core\MVC_Sample.E2ETests\OrdTfReportScreenTests.cs` だけ。2.1 のとおり）：`帳票_納品書の表示`・`帳票_請求書の表示` に、`OpenReportAsync` の次、`#reportTitle` の確かめの前へ `Expect(Loc("#reportTypeLabel")).ToBeVisibleAsync()` と `ToHaveTextAsync("帳票種別＊")` の 2 行ずつ（計 4 行）。`印刷_印刷メディアでは操作用の要素を除く` の `operations` に `"#reportTypeLabel"`（`"#reportType"` の次）。3 テストの `[Basis]` に `Basis("DEC-ORD-97")`（納品書は `DEC-ORD-68` の次、請求書は `DEC-ORD-68` の次、印刷は `SC-ORD-05-B02` の次）。UTF-8 BOM のまま・制御文字 0 件。
+- **差分の確認**（`git diff`）：`Expect(` の増加は 4 行だけ。`Basis(` を含む行は 3 行が書き直し（削除 1＋追加 1 が 3 組）。`Assert.` の行は変わらない。`operations` の行（`Expect(`・`Assert.` を含まない）が 1 行書き直し。ほかの行は変えていない。
+- **検出器**：`CheckExpectationChange.ps1 -Proposed -MessageFile <リポジトリの外の一時ファイル>`（`Expectation-Change:` と `Tested-with: e2e`）は、検出した期待値の変更は無し（終了コード 0）。`Expectation-Change:` の理由に `#22` を書くと「Issue 番号・仕様の節が無い」の警告が消える（`DEC-ORD-97` だけだと出る）。コミットの文面は 9 章の候補に `#22 の 24 回目` を足した形にする。
+- **結果：21 件のうち 4 実行が失敗・17 件が合格**（見込み 2.2 のとおり）。
+
+| 開始 | テスト | 結果 | 落ちた行 | メッセージ | 時間 |
+| --- | --- | --- | --- | --- | --- |
+| 17:45:29 | `印刷_印刷メディアでは操作用の要素を除く("delivery")` | **失敗** | 474 行（画面のメディアの（1）の `foreach (string s in operations) await Expect(Loc(s)).ToBeVisibleAsync();`。`#reportTypeLabel`） | `PlaywrightException : Locator expected to be visible ／ Error: element(s) not found`（`Expect "ToBeVisibleAsync" Locator("#reportTypeLabel") with timeout 5000ms`／`waiting for Locator("#reportTypeLabel")`） | 14.1 s（アプリの初回のビューの読み込みを含む） |
+| 17:45:43 | 同 `("invoice")` | **失敗** | 474 行（同上） | 同上 | 7.2 s |
+| 17:46:08 | `帳票_請求書の表示` | **失敗** | 234 行（追加した 1 行目 `ToBeVisibleAsync`。`#reportTypeLabel`） | 同上（`element(s) not found`） | 6.7 s |
+| 17:46:20 | `帳票_納品書の表示` | **失敗** | 201 行（追加した 1 行目 `ToBeVisibleAsync`。`#reportTypeLabel`） | 同上 | 6.7 s |
+
+- **期待どおりの理由**：4 実行とも、`#reportTypeLabel` が**無い**（`element(s) not found`。`hidden` ではない）ことが理由。失敗メッセージの Aria snapshot は、今の `Report.cshtml` のとおり（表示名の `label` が無い）。追加した 2 行目（`ToHaveTextAsync`）と、印刷メディアの（2）（不可視の確かめ）には到達していない（2.2 の見込みどおり。印刷で除くことは実装の後の壊す確かめ #2 で確かめる）。
+- **合格の 17 件**（B と無関係。落ちていない）：`帳票_NULLは空欄で金額は0`・`帳票_メインボタン`・`帳票_割引率と価格の表示`・`帳票_種別を切り替えるとDBを読み直さずに表示が変わる`・`帳票_商品マスタに無い明細は商品IDだけを出し注記も警告も出さない`・`帳票_存在しない受注で保持された一覧状態で一覧へ戻る`・`帳票_存在しない受注は一覧へ戻りエラーを表示する`・`帳票_廃番商品の商品名`・`詳細_帳票ボタンで帳票へ遷移する`（2 実行）・`詳細_帳票ボタンは常時活性`（2 実行）・`印刷_フッタのボタンも除く`・`印刷_ボタンはブラウザの印刷機能を呼ぶ`・`戻る_受注詳細へ復帰する`（2 実行）・`戻る_帳票から戻った詳細から一覧へ戻ると一覧状態が復元される`。内訳は 4 + 17 = 21 で、流す前の件数（21）と同じ。
+- **揺れ**：無し（失敗は上の 4 実行だけ。`TimeoutException` なし。全体 1 分 21 秒）。
+- **件数**（`scripts\db-counts.ps1`）：流しの前（17:44:31）・後（17:46:46）とも、受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21・最大 ID 11077（始めの値のまま。この帳票のテストは DB を書き換えず、テストが作った行は後片付けで消えた）。
+- **プロセス**：流しの前（17:44:31）：このリポジトリのテストのプロセス（`dotnet run` のアプリ・`testhost`・`dotnet test`・`iisexpress`）は無し。一覧に出たのは利用者の `msedge.exe`（通常のブラウザ）だけで、外の `iisexpress`・`dotnet test` は無かった。流しの後（17:46:46）：このリポジトリのテストのプロセスは無し（`AppHost` が止めた）。**外のプロセスが動いていた**：`C:\MultiPurposeAuthSite\root\programs\Tests\E2ETests\Result\applicationhost*.config` の `iisexpress`（2 つ）と、`C:\MultiPurposeAuthSite` の `dotnet test`（1 つ）。流しの最中は見ていない。結果への影響（時間切れ・失敗）は見えない（失敗は上の 4 実行だけで、理由も期待どおり）。
