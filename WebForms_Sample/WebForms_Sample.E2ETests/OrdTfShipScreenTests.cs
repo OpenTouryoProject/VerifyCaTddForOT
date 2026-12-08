@@ -519,6 +519,53 @@ namespace WebForms_Sample.E2ETests
             await Expect(Loc("#footer-buttons #btnShipClose")).ToHaveCountAsync(0);
         }
 
+        // ================================================================ 子画面の枠（OrdTfCleanup の A。docs/spec/test3-testfirst-OrdTfCleanup-webforms-tests.md の 2 章）
+
+        [TestCase("一覧")]
+        [TestCase("詳細")]
+        [Basis("規約：画面共通（ダイアログはヘッダ・左メニュー・ページのフッタを持たず、コンテンツとフッタ部のメインボタン 5 つだけ）")]
+        [Basis("規約：WebForms（子画面は子画面用の Master Page。サンプルの testBlankScreen.master は使わない）")]
+        public async Task 子画面_ヘッダと左メニューとページのフッタが無い(string opener)
+        {
+            Es e = NewEs();
+
+            IPage dlg = opener == "一覧" ? await OpenFromListAsync(e.K, e.O) : await OpenFromDetailAsync(e.O);
+
+            // 対照：親（子画面が開いている間も DOM に残る）にはある（セレクタが合っていること。dlg の確かめより先に置く）
+            await Expect(Loc(".page-header")).ToHaveCountAsync(1);
+            await Expect(Loc(".nav-side-menu")).ToHaveCountAsync(1);
+            await Expect(Loc("footer")).ToHaveCountAsync(1);
+            // 子画面（#shipOrderId の表示を待った後）にはヘッダ・左メニュー・ページのフッタが無い
+            await Expect(dlg.Locator(".page-header")).ToHaveCountAsync(0);
+            await Expect(dlg.Locator(".nav-side-menu")).ToHaveCountAsync(0);
+            await Expect(dlg.Locator("footer")).ToHaveCountAsync(0);
+        }
+
+        [Test]
+        [Basis("規約：画面共通（ダイアログのフッタ部のメインボタン 5 つ）")]
+        [Basis("規約：WebForms（子画面用の Master Page はコンテンツとフッタ部のメインボタン 5 つを持つ）")]
+        public async Task 子画面_コンテンツとフッタ部のメインボタン5つがある()
+        {
+            Es e = NewEs();
+
+            IPage dlg = await OpenFromListAsync(e.K, e.O);
+
+            for (int i = 1; i <= 5; i++)
+            {
+                await Expect(dlg.Locator("form #footer-buttons #btnMain" + i)).ToHaveCountAsync(1);
+                await Expect(dlg.Locator("form #footer-buttons #btnMain" + i)).ToBeVisibleAsync();
+            }
+            await Expect(dlg.Locator("h5")).ToHaveTextAsync("出荷ステータス更新");
+            await Expect(dlg.Locator("#messageArea")).ToHaveCountAsync(1);
+            await Expect(dlg.Locator("#shipOrderId")).ToBeVisibleAsync();
+            await Expect(dlg.Locator("#shipStockList")).ToBeVisibleAsync();
+            await Expect(dlg.Locator("#shipShippedDate")).ToBeVisibleAsync();
+            await Expect(dlg.Locator("#shipShipVia")).ToBeVisibleAsync();
+            await Expect(dlg.Locator("#shipFreight")).ToBeVisibleAsync();
+            await Expect(dlg.Locator("#btnShipClose")).ToHaveCountAsync(1);
+            await Expect(dlg.Locator("#footer-buttons #btnShipClose")).ToHaveCountAsync(0);
+        }
+
         // ================================================================ 4.2 表示（EV-ORD-401）
 
         [Test, Basis("EV-ORD-401"), Basis("SC-ORD-04-I01"), Basis("SC-ORD-04-I08"), Basis("SC-ORD-04-B01"), Basis("規約：画面共通")]
