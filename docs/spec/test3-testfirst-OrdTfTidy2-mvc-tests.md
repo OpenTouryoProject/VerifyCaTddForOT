@@ -44,7 +44,7 @@
 - **壊す確かめ**（実装の該当箇所を 1 か所ずつ一時的に壊して落ちることを確かめ、戻す。**戻したファイルは更新時刻を今にしてから流す**。壊し方と、落ちたケース・落ち方の例〔`But was:` など実際の値〕を、結果の節に書く）：
   1. **仕掛けを外す**（テストの `HookSaveAsync` を呼ばない形にして一時に流す。テストのファイルを壊すので、壊す確かめの後に必ず戻し、`git diff` で戻ったことを確かめる）：受注が消えず、詳細が出て `#orderList` が見えるで落ちる。落ち方の例を書く。
   2. **出荷済のエラーの行を一覧へ移す**（`Detail` の `ERR-NOTFOUND` の分岐で、`ClassError` の行を `MsgConflict` に限らず `errors` に足す）：`#messageArea` が 2 行（`MsgNotFound`・`MsgShipped`）になり、`ExpectRowsAsync` で落ちる。
-  3. **運んだ行を捨てずに次の画面へ残す**（`Detail` の `ERR-NOTFOUND` の分岐で、`PopRows(TempDetailMessage)` を `TempData.Peek` で読む形に替え、`TempData.Remove(TempDetailMessage)`〔258 行付近〕を外す。読んだ行を消さずに残す）：o2 の詳細に出荷済の行が出て、`ExpectNoStaleMessagesAsync` で落ちる（落ち方の例で、o2 の詳細に出荷済の行が出たことを確かめる）。
+  3. **運んだ行を捨てずに次の画面へ残す**（`Detail` の `ERR-NOTFOUND` の分岐で、`PopRows(TempDetailMessage)` を読む形のまま、`TempData.Remove(TempDetailMessage)`〔258 行付近〕を `TempData.Keep(TempDetailMessage)` に替える。読んだ行を消さずに次の要求へ残す）：o2 の詳細に出荷済の行が出て、`ExpectNoStaleMessagesAsync` で落ちる（落ち方の例で、o2 の詳細に出荷済の行が出たことを確かめる）。
   4. **`ERR-NOTFOUND` の行を出さない**（`errors` から `rv.ErrorMessage` を外す）：行が無くて `ExpectRowsAsync` で落ちる。
   - 各壊し方で、**どのケースが落ちたか**（この回は `TD-1` だけ）と、落ち方が意図した理由（上の (a)〜(d)）であることを見る（別の理由〔`TimeoutException`・仕掛けの例外〕で落ちていないこと）。
 - 全件（`OrdTfEditScreenTests` のクラス）は段 4（Green。作りを変えない見込みなので、段 2 の後に同じ結果になる）。
@@ -97,7 +97,7 @@
 
 - `TD-1` を `OrdTfEditScreenTests.cs` の `MC-3` の直後に足した（表のとおり。表に無い条件・期待は足していない。`[Basis]` は 2 章の根拠の列と一致）。
 - **HEAD の実装（作りは変えていない）で、最初から通った**（合格 1・失敗 0。23:40:56〜23:41:42）。
-- **壊す確かめ**（各回、壊して組み直し、`TD-1` だけを流した。壊し方はテストの外から入れ、戻したことは `git diff` でテストの追加の 26 行だけが残り `OrdTfController.cs` に差分が無いことで確かめた。戻したファイルは更新時刻を今にして組み直した）：
+- **壊す確かめ**（壊し方 1 の後、E2E を組み直さずに流した 1 回は、仕掛けを外した古い DLL で `#orderList` の待ちで落ちた。組み直して流し直し、その回は記録から外した。壊し方 2 以降は、壊すたびに Web と E2E を組み直した。各回、壊して組み直し、`TD-1` だけを流した。壊し方はテストの外から入れ、戻したことは `git diff` でテストの追加の 26 行だけが残り `OrdTfController.cs` に差分が無いことで確かめた。戻したファイルは更新時刻を今にして組み直した）：
   1. **仕掛けを外す**（テストの `HookSaveAsync` の行をコメント アウト。23:41:53〜）：落ちた。`Locator expected to be visible ... Locator("#orderList") ... element(s) not found`（`ToBeVisibleAsync` の待ち）。受注詳細が表示された（aria snapshot に「出荷済の受注は編集できません。」と受注詳細のボタンが出た）。`hookId` の `Assert` までは届かない。
   2. **出荷済のエラーの行を一覧へ移す**（`Detail` の `ERR-NOTFOUND` の分岐の `r.Text == OrdTfBusiness.MsgConflict` の条件を外し、エラーの行をすべて移す。23:44:12〜）：落ちた。`行の数が違う（期待 1：Error:対象のデータは存在しません。／実際 2：[(text-danger) 対象のデータは存在しません。 | (text-danger) 出荷済の受注は編集できません。]）`。
   3. **運んだ行を次の画面へ残す**（`TempData.Remove(TempDetailMessage)` を `TempData.Keep(TempDetailMessage)` に替える。MVC の `TempData` は読むと消える印が付くので、`Keep` で残すのが「`Peek` で読み、`Remove` を外す」と同じ効果。23:44:55〜）：落ちた。`行の数が違う（期待 0：／実際 1：[(text-danger) 出荷済の受注は編集できません。]）`（次の画面〔o2 の詳細〕に出荷済の行が出た）。
