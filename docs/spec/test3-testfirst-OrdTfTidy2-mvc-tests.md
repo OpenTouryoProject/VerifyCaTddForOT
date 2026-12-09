@@ -1,6 +1,6 @@
 # テスト仕様：受注管理の後の回の候補を片付ける 2・ケース 1 OrdTfTidy2（MVC_Sample ＝ net48 ASP.NET MVC 5。A だけ）
 
-起こした仕様の版：NorthwindDbSampleSpec@afa8439（ブランチ proxy/ord-management。読み取りだけ。初版は 80fc706 から起こし、afa8439 に追随した。80fc706..afa8439 の差分は `LLD/Decisions.md` の件数と `LLD/Decisions/Orders.md` の `DEC-ORD-102` の追加だけで、本文は変わっていない。`DEC-ORD-102` は 4 章の D-1 に答えたもの。期待は変わらない）。本文 `HLD/Common.md` 7 節（`ERR-BIZ`・`ERR-NOTFOUND`）・`LLD/EventSpec/Orders.md`（`EV-ORD-308`・`EV-ORD-201` 手順 1）と、決定記録 `LLD/Decisions/Orders.md`（`DEC-ORD-28`・`94`・`95`・`100`・`101`）を合わせて読んだ。食い違いは見つけていない。`LLD/ImplementationNotes` は読んでいない・根拠にしていない。
+起こした仕様の版：NorthwindDbSampleSpec@afa8439（ブランチ proxy/ord-management。読み取りだけ。初版は 80fc706 から起こし、afa8439 に追随した。80fc706..afa8439 の差分は `LLD/Decisions.md` の件数と `LLD/Decisions/Orders.md` の `DEC-ORD-102` の追加だけで、本文は変わっていない。`DEC-ORD-102` は 4 章の D-1 に答えたもの。期待は変わらない）。本文 `HLD/Common.md` 7 節（`ERR-BIZ`・`ERR-NOTFOUND`）・`LLD/EventSpec/Orders.md`（`EV-ORD-308`・`EV-ORD-201` 手順 1）と、決定記録 `LLD/Decisions/Orders.md`（`DEC-ORD-28`・`94`・`95`・`100`・`101`・`102`）を合わせて読んだ。食い違いは見つけていない。`LLD/ImplementationNotes` は読んでいない・根拠にしていない。
 規約：[cmn-framework.md](./cmn-framework.md)「画面共通」（同時に当たるメッセージをすべて出す）・「MVC」、[cmn-testfirst.md](./cmn-testfirst.md)。
 対象の仕様：[OrdTfTidy2](./test3-testfirst-OrdTfTidy2.md)（A。B はケース 3 だけで、このケースには無い）。決定のレポート：`test3-testfirst-OrdTfTidy2-decisions.md`（司令役が書く）。
 写し元（**期待は仕様から起こし、写したものは 1 章の表で 1 件ずつ突き合わせた**）：[OrdTfMsgCarry ケース 1](./test3-testfirst-OrdTfMsgCarry-mvc-tests.md) の `MC-1`〜`MC-3`（詳細の表示の前に受注を消す仕掛けと、一覧の期待）・[OrdTfTidy ケース 1](./test3-testfirst-OrdTfTidy-mvc-tests.md) の `A-2`（出荷日だけを入れて保存し、`DEC-ORD-101` で詳細へ戻す）。**そのケースの期待は変えない**（足すだけ）。
@@ -40,7 +40,7 @@
 
 ## 3. 段 2 の確かめ方（HEAD の実装で流して確かめる。見込みで書かない。段 2 の結果をここに書く）
 
-- **`TD-1`：最初から通る見込み**（`Detail` の `ERR-NOTFOUND` の分岐は、運んだ行のうち `ERR-CONFLICT` だけを足し、出荷済のエラーは出さない〔`OrdTfController.cs` 253〜258 行付近のコードを読んだ〕。D-1 の推奨と今の作りは一致する）。**流して確かめるのは段 2**（最初から通ったケースとして報告する）。決定が今の作りと違えば、期待どおりの理由で落ちることを確かめる。
+- **`TD-1`：最初から通る見込み**（`Detail` の `ERR-NOTFOUND` の分岐は、運んだ行のうち `ERR-CONFLICT` だけを足し、出荷済のエラーは出さない〔`OrdTfController.cs` 253〜258 行付近のコードを読んだ〕。`DEC-ORD-102` と今の作りは一致する）。**流して確かめるのは段 2**（最初から通ったケースとして報告する）。
 - **壊す確かめ**（実装の該当箇所を 1 か所ずつ一時的に壊して落ちることを確かめ、戻す。**戻したファイルは更新時刻を今にしてから流す**。壊し方と、落ちたケース・落ち方の例〔`But was:` など実際の値〕を、結果の節に書く）：
   1. **仕掛けを外す**（テストの `HookSaveAsync` を呼ばない形にして一時に流す。テストのファイルを壊すので、壊す確かめの後に必ず戻し、`git diff` で戻ったことを確かめる）：受注が消えず、詳細が出て `#orderList` が見えるで落ちる。落ち方の例を書く。
   2. **出荷済のエラーの行を一覧へ移す**（`Detail` の `ERR-NOTFOUND` の分岐で、`ClassError` の行を `MsgConflict` に限らず `errors` に足す）：`#messageArea` が 2 行（`MsgNotFound`・`MsgShipped`）になり、`ExpectRowsAsync` で落ちる。
@@ -92,3 +92,16 @@
 - 仕様の決定：4 章に 1 件（D-1。**決まった：`DEC-ORD-102`＝案 1**。メッセージの行の期待は仮から確定に変わった。期待は変えていない）。
 - 段 2 の見込み：`TD-1` は最初から通る（壊す確かめを 4 つ行う。3 章）。
 - テスト・DB は流していない（段 1）。
+
+## 9. 段 2 の結果（実測。2026-12-09 23:40〜23:47。MVC_Sample.E2ETests・net48。MSBuild で E2E を組み、`dotnet test --no-build --filter "Name~出荷済のエラーで受注詳細へ戻した"`）
+
+- `TD-1` を `OrdTfEditScreenTests.cs` の `MC-3` の直後に足した（表のとおり。表に無い条件・期待は足していない。`[Basis]` は 2 章の根拠の列と一致）。
+- **HEAD の実装（作りは変えていない）で、最初から通った**（合格 1・失敗 0。23:40:56〜23:41:42）。
+- **壊す確かめ**（各回、壊して組み直し、`TD-1` だけを流した。壊し方はテストの外から入れ、戻したことは `git diff` でテストの追加の 26 行だけが残り `OrdTfController.cs` に差分が無いことで確かめた。戻したファイルは更新時刻を今にして組み直した）：
+  1. **仕掛けを外す**（テストの `HookSaveAsync` の行をコメント アウト。23:41:53〜）：落ちた。`Locator expected to be visible ... Locator("#orderList") ... element(s) not found`（`ToBeVisibleAsync` の待ち）。受注詳細が表示された（aria snapshot に「出荷済の受注は編集できません。」と受注詳細のボタンが出た）。`hookId` の `Assert` までは届かない。
+  2. **出荷済のエラーの行を一覧へ移す**（`Detail` の `ERR-NOTFOUND` の分岐の `r.Text == OrdTfBusiness.MsgConflict` の条件を外し、エラーの行をすべて移す。23:44:12〜）：落ちた。`行の数が違う（期待 1：Error:対象のデータは存在しません。／実際 2：[(text-danger) 対象のデータは存在しません。 | (text-danger) 出荷済の受注は編集できません。]）`。
+  3. **運んだ行を次の画面へ残す**（`TempData.Remove(TempDetailMessage)` を `TempData.Keep(TempDetailMessage)` に替える。MVC の `TempData` は読むと消える印が付くので、`Keep` で残すのが「`Peek` で読み、`Remove` を外す」と同じ効果。23:44:55〜）：落ちた。`行の数が違う（期待 0：／実際 1：[(text-danger) 出荷済の受注は編集できません。]）`（次の画面〔o2 の詳細〕に出荷済の行が出た）。
+  4. **`ERR-NOTFOUND` の行を出さない**（`Detail` の `errors` の初期値から `rv.ErrorMessage` を外す。23:45:45〜）：落ちた。`行の数が違う（期待 1：Error:対象のデータは存在しません。／実際 0：[]）`。
+  - どれも意図した理由（3 章の (a)〜(d)）で落ちた（`TimeoutException`・仕掛けの例外ではない）。ただし壊し方 1 の落ち方は、`#orderList` の待ちの失敗（`PlaywrightException`）。
+- 戻した後：`TD-1` が通る（合格 1・失敗 0。23:46:31〜23:47:12）。
+- 件数（`scripts/db-counts.ps1`。流す前後）：`Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21 MaxOrderID=11077`（始めの値どおり。後片付けで残った行は無い）。
