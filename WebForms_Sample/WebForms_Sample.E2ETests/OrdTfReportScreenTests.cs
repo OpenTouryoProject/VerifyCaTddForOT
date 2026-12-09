@@ -13,6 +13,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/07  実装役            新規作成（OrdTfReportCase13 ケース 3。RC-1〜RC-11・14〜25）
+//*  2026/12/09  実装役            コメントの仕様の版を消した（OrdTfTidy。TESTING.md 37 行）
 //**********************************************************************************
 
 using System;
@@ -29,7 +30,7 @@ namespace WebForms_Sample.E2ETests
 {
     /// <summary>
     /// 受注帳票プレビュー（SC-ORD-05）と、帳票を挟んだ詳細・一覧との行き来の画面のテスト（WebForms_Sample ＝ net48 ASP.NET Web Forms）。
-    /// 仕様：docs/spec/test3-testfirst-OrdTfReportCase13-webforms-tests.md（NorthwindDbSampleSpec@1ef3ca8）の 3 章。
+    /// 仕様：docs/spec/test3-testfirst-OrdTfReportCase13-webforms-tests.md の 3 章。
     /// 詳細からの遷移（RC-12・RC-13）は OrdTfDetailScreenTests に置く。
     /// B層で確かめること（金額の丸め・支払期限の月末・読むだけで更新しないこと）は繰り返さない。
     /// </summary>

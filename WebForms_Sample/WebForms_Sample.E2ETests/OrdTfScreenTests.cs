@@ -11,7 +11,7 @@ namespace WebForms_Sample.E2ETests
 {
     /// <summary>
     /// 受注一覧（SC-ORD-01）の画面のテスト（WebForms_Sample ＝ net48 ASP.NET Web Forms）。
-    /// 仕様：docs/spec/test3-testfirst-OrdTf-webforms-tests.md（NorthwindDbSampleSpec@0b7e58a）の 4 章。
+    /// 仕様：docs/spec/test3-testfirst-OrdTf-webforms-tests.md の 4 章。
     /// B層で確かめること（抽出条件・並び・金額の計算・状況の判定）は繰り返さない。
     /// </summary>
     public class OrdTfScreenTests
@@ -692,7 +692,7 @@ namespace WebForms_Sample.E2ETests
         }
 
         // ================================================================ 受注一覧の最新の仕様への追随（OrdTfListCase13）
-        // 仕様：docs/spec/test3-testfirst-OrdTfListCase13-webforms-tests.md（NorthwindDbSampleSpec@e88277a）の 3.2〜3.5。
+        // 仕様：docs/spec/test3-testfirst-OrdTfListCase13-webforms-tests.md の 3.2〜3.5。
 
         /// <summary>並べ替えの見出しの操作（#sort + 列のキー）を押す。要素が無いときは Expect で落ちる。押した後にポストバックの完了まで待つ（今の ClickAsync）</summary>
         private async Task SortAsync(string key)
@@ -1508,7 +1508,7 @@ namespace WebForms_Sample.E2ETests
         }
 
         // ================================================================ 受注詳細・新規登録への遷移（EV-ORD-106・107。OrdTfDetailCase13）
-        // 仕様：docs/spec/test3-testfirst-OrdTfDetailCase13-webforms-tests.md（NorthwindDbSampleSpec@de77dfc）の 4.2。
+        // 仕様：docs/spec/test3-testfirst-OrdTfDetailCase13-webforms-tests.md の 4.2。
 
         private static readonly Regex DetailUrl = new Regex(@"/Aspx/OrdTf/OrdTfDetail\.aspx\?", RegexOptions.IgnoreCase);
         private static readonly Regex EditUrl = new Regex(@"/Aspx/OrdTf/OrdTfEdit\.aspx\?", RegexOptions.IgnoreCase);
