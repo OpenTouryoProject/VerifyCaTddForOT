@@ -6,6 +6,7 @@
 | --- | --- | --- | --- | --- |
 | リポジトリ外ディレクトリ | `C:\otr\` | 基盤ビルド用の短い作業ルート（ZIP 展開・ビルド。`OpenTouryo-develop.zip` と `OpenTouryo-develop\`）。`scripts\setup-build.ps1` が使う | 2026-11-13（ケース1 で再取得・再展開。ディレクトリ自体は以前から存在） | `Remove-Item C:\otr -Recurse -Force`（再セットアップ時に再作成される） |
 | 環境変数（User） | `OT_RESOURCE_ROOT` | `D:\git\local\OpenTouryoProject\VerifyCaTddForOT\resource`（ケース1 の開始時点で既に登録済み。今回は変更していない） | 2026-11-13 確認 | `[Environment]::SetEnvironmentVariable('OT_RESOURCE_ROOT', [NullString]::Value, 'User')` |
+| Docker のコンテナの設定 | `localservicesondocker-sqlserver-1`（SQL Server。Northwind2） | 再起動の方針を `no` → `unless-stopped`（Docker の側の出来事で止まっても戻るように。`docs/plan/cmn-testfirst.md` の手順。#22 の 26 回目の着手で司令役が実施） | 2026-12-09 | `docker update --restart no localservicesondocker-sqlserver-1` |
 
 ### 2 台目のマシン（クローン `C:\Users\20228749\OTR\VerifyCaTddForOT`。2026-11-24。OpenTouryoProject/OpenTouryoCodingAgentAssets#22 の準備）
 
