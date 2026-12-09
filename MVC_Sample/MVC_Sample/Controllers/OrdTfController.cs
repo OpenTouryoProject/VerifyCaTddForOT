@@ -23,6 +23,7 @@
 //*  2026/12/07  実装役            詳細へ運んだ ERR-CONFLICT のエラーも、詳細の表示で受注が消えていたときは一覧へ移す。出荷済のエラーは移さない（DEC-ORD-94・95。OrdTfMsgCarry）
 //*  2026/12/07  実装役            受注帳票プレビュー（SC-ORD-05）の最小の土台（ビルドが通り画面を開けるだけ。要素・ERR-NOTFOUND の分岐は段 4。OrdTfReportCase13）
 //*  2026/12/07  実装役            Report を実装（段 4。EV-ORD-501。受注 ID で B層が読み直す。ERR-NOTFOUND は保持された一覧状態で一覧へ。OrdTfReportCase13）
+//*  2026/12/09  実装役            検索条件のクリア（EV-ORD-103。Clear）を足した。一覧状態（hidden・Session）も条件なし・既定の並び・1 ページ目にする（OrdTfComplete）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -193,6 +194,28 @@ namespace MVC_Sample.Controllers
                 model.PSortColumn, model.PSortDescending);
             this.ShowList(model, rv);   // 0 件なら 0 件の知らせを出し続ける（DEC-ORD-17）
             this.RetainPage(model, rv);
+            this.SaveState(model);
+
+            return this.Display(model);
+        }
+
+        /// <summary>
+        /// 検索条件のクリア（EV-ORD-103。SC-ORD-01-B02）
+        /// POST: /OrdTf/Clear
+        /// 条件を未指定・出荷状況を「すべて」・並べ替えを既定・ページを 1 に戻し、条件なしで検索し直す（検証は無い）。
+        /// 要求ごとにモデルを作り直すので、前の検索のエラーは出ない（DEC-CMN-16）。保持する条件（hidden）と Session の一覧状態も、その状態にする（EV-ORD-102 手順 5）
+        /// </summary>
+        /// <returns>再描画（ViewResult）</returns>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public ActionResult Clear()
+        {
+            OrdTfViewModel model = new OrdTfViewModel();
+            model.ShippedStatus = StatusValues[0];
+            this.BuildChoices(model);
+
+            this.Retain(model, model.CustomerID, model.EmployeeID, model.OrderDateFrom, model.OrderDateTo, model.ShippedStatus);
+            this.ExecuteSearch(model, 1);
             this.SaveState(model);
 
             return this.Display(model);

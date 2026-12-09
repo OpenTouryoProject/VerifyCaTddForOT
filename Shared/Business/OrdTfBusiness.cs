@@ -25,6 +25,7 @@
 //*  2026/11/26  実装役            EV-ORD-501（OrdTfReport）の空の UOC（テスト先行の Red 用）
 //*  2026/11/26  実装役            実装（Green）：EV-ORD-501 の帳票の読み込み。明細の読み込みを FillLines に切り出して受注詳細と共用（振る舞いは変えない）
 //*  2026/11/26  実装役            受注管理の直し（OrdTfRevise）：商品マスタに無い明細（DEC-ORD-24・66・73〜77）、出荷済の受注は削除できない（DEC-ORD-78）、状況は日付の単位（DEC-ORD-27）
+//*  2026/12/09  実装役            出荷済の受注の編集の保存を ERR-BIZ で止める（DEC-ORD-100。更新で版が一致した後に、ShippedDate を更新ロック付きで読む。OrdTfComplete）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -849,6 +850,19 @@ namespace WSServer_sample.Business
                     throw new BusinessApplicationException(MsgIdConflict, MsgConflict, "");
                 }
                 throw new BusinessApplicationException(MsgIdNotFound, MsgNotFound, "");
+            }
+
+            // 出荷済の受注の編集の保存は止める（DEC-ORD-100。ORD-T4）：版が一致して更新できた（＝受注があり、版が古くない）ときだけ、同じトランザクションの中で
+            // DB の ShippedDate を更新ロック付きで読み（削除の DEC-ORD-78 と同じ SQL）、NULL でなければ ERR-BIZ にする（業務例外でフレームワークがロールバックし、受注・明細は何も更新されない）。
+            // 版の確かめ（ERR-CONFLICT・ERR-NOTFOUND）を先にするので、版が古く出荷済のときは ERR-CONFLICT のまま（DEC-ORD-87）。画面の活性・画面が送る値は根拠にしない（DEC-ORD-60）。登録は対象外
+            CmnDao chkShipped = new CmnDao(this.GetDam());
+            chkShipped.SQLFileName = "OrdTfLockOrderShipped.sql";
+            chkShipped.SetParameter("OrderID", pv.OrderID);
+            DataTable dtShipped = new DataTable();
+            chkShipped.ExecSelectFill_DT(dtShipped);
+            if (dtShipped.Rows.Count > 0 && dtShipped.Rows[0]["ShippedDate"] != DBNull.Value)
+            {
+                throw new BusinessApplicationException(MsgIdShipped, MsgShipped, "");
             }
 
             // 手順 4-3：明細を行ごとに適用する（全削除・再登録にしない。OD-T6）。削除 → 更新 → 挿入の順
