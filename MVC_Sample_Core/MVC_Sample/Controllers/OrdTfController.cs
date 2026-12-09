@@ -27,6 +27,7 @@
 //*  2026/12/05  実装役            Edit：ERR-CONFLICT の行を先に取り出し、出荷済なら詳細へ 2 行（DEC-ORD-87）。ReadEditForm：選択中の商品の文言（DEC-ORD-89）（OrdTfEditFollowup）
 //*  2026/12/07  実装役            Detail の ERR-NOTFOUND：完了の情報を一覧へ移し TempData から消す（DEC-ORD-91・92）。Edit の ERR-NOTFOUND：ERR-CONFLICT の行を一覧へ移し消す（DEC-ORD-93）（OrdTfShipFollowup）
 //*  2026/12/07  実装役            Detail の ERR-NOTFOUND：運ばれた ERR-CONFLICT も一覧へ移す（出荷済のエラーは移さない）（OrdTfMsgCarry ケース 2。DEC-ORD-94）
+//*  2026/12/09  実装役            検索条件のクリア（EV-ORD-103。Clear）を足した。一覧状態（hidden・Session）も条件なし・既定の並び・1 ページ目にする（OrdTfComplete）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -207,6 +208,29 @@ namespace MVC_Sample.Controllers
                 model.PSortColumn, model.PSortDescending);
             this.ShowList(model, rv);
             this.RetainPage(model, rv);
+            this.SaveState(model);
+
+            return this.Display(model);
+        }
+
+        /// <summary>
+        /// 検索条件のクリア（EV-ORD-103。SC-ORD-01-B02）
+        /// POST: /OrdTf/Clear
+        /// 条件を未指定・出荷状況を「すべて」・並べ替えを既定・ページを 1 に戻し、条件なしで検索し直す（検証は無い）。
+        /// POST の入力値（モデル）は使わず、要求ごとにモデルを作り直す（前の検索のエラーは出ない＝DEC-CMN-16。TempData の知らせにも触れない＝DEC-CMN-17）。
+        /// 保持する条件（hidden）と Session の一覧状態も、その状態にする（EV-ORD-102 手順 5）
+        /// </summary>
+        /// <returns>再描画（IActionResult）</returns>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Clear()
+        {
+            OrdTfViewModel model = new OrdTfViewModel();
+            model.ShippedStatus = StatusValues[0];
+            await this.BuildChoices(model);
+
+            this.Retain(model, model.CustomerID, model.EmployeeID, model.OrderDateFrom, model.OrderDateTo, model.ShippedStatus);
+            await this.ExecuteSearch(model, 1);
             this.SaveState(model);
 
             return this.Display(model);

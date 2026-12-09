@@ -22,6 +22,7 @@
     //*  2026/12/01  実装役            送信の戻り値を使う（Fx_OnSubmit が false なら preventDefault して 2 回目の送信を止める。二重送信の防止。OrdTfDoubleSubmit）
     //*  2026/12/02  実装役            検索以外の送信は、jQuery Validation に止めさせない（submit を捕捉の段階で受け、stopImmediatePropagation。5 桁の年が残っていても移動・並べ替えが動く。OrdTfListCase2Catchup）
     //*  2026/12/03  実装役            上の止めさせない作りを、送信元のボタンの formnovalidate に差し替えた（捕捉の段階の受け口と stopImmediatePropagation をやめた。OrdTfListCmn15）
+    //*  2026/12/09  実装役            条件クリア（#btnClear。EV-ORD-103）と検索条件の領域（#searchArea）を足した。クリアは formnovalidate で検索以外の送信として script の送信の枝を通す（OrdTfComplete）
     //**********************************************************************************
 *@
 
@@ -99,7 +100,8 @@
     @* 共通メッセージ領域（1 件 1 行。エラーは text-danger、警告は text-warning、情報は text-info。領域自身は class を持たない） *@
     @await Html.PartialAsync("_OrdTfMessages", Model.Messages, new ViewDataDictionary(ViewData) { { "AreaId", "messageArea" } })
 
-    @* 検索条件（SC-ORD-01-I01〜I05） *@
+    @* 検索条件の領域（SC-ORD-01-B02 の配置「検索条件領域」。条件の入力 5 つと条件クリアを含み、検索結果は含まない） *@
+    <div id="searchArea">
     <div class="row">
         <div class="form-group col-6">
             <label for="CustomerID">顧客</label>
@@ -125,6 +127,10 @@
             <label for="ShippedStatus">出荷状況</label>
             @Html.DropDownListFor(m => m.ShippedStatus, Model.StatusItems, new { @class = "form-control" })
         </div>
+    </div>
+    @* 条件クリア（SC-ORD-01-B02。入力支援のボタンなのでメインボタンに含めない。見えない検索ボタンより後ろに置く＝入力欄の Enter は検索のまま。
+       formnovalidate：日付の入力途中の値・5 桁の年が残っていても止められない。script の送信の枝は「検索以外」＝Fx_OnSubmit を呼ぶ） *@
+    <button type="submit" id="btnClear" class="btn btn-outline-secondary" form="OrdTfForm" formnovalidate formaction="@Url.Action("Clear")">条件クリア</button>
     </div>
 
     @* 検索結果（SC-ORD-01-I06〜I08） *@
