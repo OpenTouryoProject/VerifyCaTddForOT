@@ -2675,5 +2675,34 @@ namespace WebForms_Sample.E2ETests
 
             await ExpectBackToListAsync(c, o, o2, ErrorRow(MsgNotFound));
         }
+
+        // ================================================================ 出荷済で保存が止まり受注詳細へ戻した後に受注が消えていたとき（OrdTfTidy2 の A。仕様 docs/spec/test3-testfirst-OrdTfTidy2-webforms-tests.md の TD-1。DEC-ORD-102）
+
+        [Test]
+        [Basis("EV-ORD-308"), Basis("EV-ORD-201"), Basis("共通仕様 7 節（ERR-NOTFOUND・ERR-BIZ）"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28"), Basis("DEC-ORD-100"), Basis("DEC-ORD-101"), Basis("DEC-ORD-102"), Basis("規約：画面共通（同時に当たるメッセージをすべて出す）")]
+        public async Task 保存_出荷済のエラーで受注詳細へ戻した受注が詳細の表示で消されていたら一覧にERR_NOTFOUNDだけが出て出荷済は出ず次の画面に残らない()
+        {
+            routed = 0; hookId = 0;
+            Ctx c = NewCtx();
+            int o, o2;
+            NewMsgCarryOrders(c, out o, out o2);
+            await ListSearchAsync(c.K);
+            await Expect(RowOf(o2)).ToBeVisibleAsync();
+            await RowOf(o).Locator("td:first-child a").ClickAsync();
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString(), LongText);
+            await ClickNoPostAsync("#btnEdit");
+            await Expect(Loc("#CustomerID")).ToBeVisibleAsync(Long);
+            await SetAsync("#ShipCity", "Osaka");
+            TestData.SetShippedDate(o, DateTime.Today);   // アプリの外で出荷日だけが入った状態を模す（RowVersion は 1 のまま。DEC-ORD-100 の経路）
+            // 状況を作れたことの確かめ（保存の前）
+            TestData.OrderRow before = TestData.GetOrder(o);
+            Assert.That(before.ShippedDate, Is.EqualTo(DateTime.Today));
+            Assert.That(before.RowVersion, Is.EqualTo(1));
+            // 保存の POST が 302（詳細へ）を返した後、詳細の GET の前に、受注を消す
+            await HookSaveAsync(new Regex(@"OrdTfDetail\.aspx\?id=(\d+)", RegexOptions.IgnoreCase), id => id == o, id => TestData.DeleteOrder(o));
+            await ClickAsync("#btnMain1");
+
+            await ExpectBackToListAsync(c, o, o2, ErrorRow(MsgNotFound));
+        }
     }
 }

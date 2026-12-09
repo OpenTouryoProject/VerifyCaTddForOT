@@ -80,24 +80,71 @@ namespace WebForms_Sample.E2ETests
 
             playwright = await Playwright.CreateAsync();
             // Edge のチャネル（Windows に標準。Playwright の chromium の版に縛られない）
-            Browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true, Channel = "msedge" });
+            Browser = await LaunchBrowserAsync();
 
-            // 流しの始めの温め（docs/spec/test3-testfirst-OrdTfEditFollowup-webforms-tests.md の 2 章 WU-1）。
-            // Web Forms は初回のアクセスで .aspx・マスタ ページを動的にコンパイルするので、各テストのクラスが最初に開く画面を前に寄せて開く
-            Stopwatch sw = Stopwatch.StartNew();
-            await WarmUpAsync();
-            TestContext.Progress.WriteLine("温め（WU-1）：" + sw.ElapsedMilliseconds + " ms");
+            // 流しの始めの温め（docs/spec/test3-testfirst-OrdTfEditFollowup-webforms-tests.md の 2 章 WU-1。やり直しは docs/spec/test3-testfirst-OrdTfTidy2-webforms-tests.md の 3 章）。
+            // Web Forms は初回のアクセスで .aspx・マスタ ページを動的にコンパイルするので、各テストのクラスが最初に開く画面を前に寄せて開く。
+            // 落ちたら（時間切れを含む）、使い捨てのコンテキストを閉じ、ブラウザを起こし直して、温めを最初からもう 1 回だけやり直す
+            Stopwatch all = Stopwatch.StartNew();
+            try
+            {
+                await WarmUpAsync(1);
+                TestContext.Progress.WriteLine("温め（WU-1）：" + all.ElapsedMilliseconds + " ms");
+            }
+            catch (WarmUpFailure first)
+            {
+                TestContext.Progress.WriteLine("温め（WU-1）：1 回目が落ちた（画面「" + first.Step + "」（" + first.Url + "）。その画面で " + first.StepMs + " ms、温めの始めから " + first.TotalMs + " ms）：" + first.Message + "。やり直す");
+                long second0 = all.ElapsedMilliseconds;
+                try
+                {
+                    // ブラウザを起こし直す（ブラウザの起動の直後の不調に当たっていたときのため。IIS Express・Playwright はそのまま）
+                    try { if (Browser != null) await Browser.DisposeAsync(); } catch (Exception) { }
+                    Browser = await LaunchBrowserAsync();
+                    await WarmUpAsync(2);
+                    TestContext.Progress.WriteLine("温め（WU-1）：やり直しで通った（2 回目 " + (all.ElapsedMilliseconds - second0) + " ms。1 回目を含めて " + all.ElapsedMilliseconds + " ms）");
+                }
+                catch (WarmUpFailure second)
+                {
+                    TestContext.Progress.WriteLine("温め（WU-1）：2 回目も落ちた（画面「" + second.Step + "」（" + second.Url + "）。その画面で " + second.StepMs + " ms、温めの始めから " + second.TotalMs + " ms）：" + second.Message);
+                    await DisposeAllAsync();
+                    throw new InvalidOperationException("準備（温め）が落ちた：画面「" + second.Step + "」（" + second.Url + "）：" + second.Message, second.InnerException);
+                }
+            }
+        }
+
+        /// <summary>Edge のチャネル（Windows に標準。Playwright の chromium の版に縛られない）でブラウザを起動する</summary>
+        private static async Task<IBrowser> LaunchBrowserAsync()
+        {
+            return await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true, Channel = "msedge" });
+        }
+
+        /// <summary>温めが落ちたこと。どの画面で、その画面と温めの始めからで何 ms かかったかを持つ（呼ぶ側がやり直す・片付けを決める）</summary>
+        private sealed class WarmUpFailure : Exception
+        {
+            public string Step { get; private set; }
+            public string Url { get; private set; }
+            public long StepMs { get; private set; }
+            public long TotalMs { get; private set; }
+
+            public WarmUpFailure(string step, string url, long stepMs, long totalMs, Exception inner)
+                : base(inner.Message, inner)
+            {
+                Step = step; Url = url; StepMs = stepMs; TotalMs = totalMs;
+            }
         }
 
         /// <summary>
         /// 使い捨てのブラウザ コンテキストで、ログイン → 受注一覧 → 受注詳細（存在しない ID。一覧へ戻る）→ 登録 → 編集（存在しない ID。一覧へ戻る）→ 帳票（存在しない ID。一覧へ戻る）を 1 回ずつ開く。
-        /// データは書き換えない。落ちたときは、どの画面かが分かる例外にし、起動したものを片付けてから投げる（[OneTimeTearDown] で二重に片付けない）
+        /// データは書き換えない。落ちたときは、使い捨てのコンテキストを閉じ、どの画面かと時間を持つ WarmUpFailure を投げる（片付けは呼ぶ側）
         /// </summary>
-        private static async Task WarmUpAsync()
+        /// <param name="attempt">何回目の温めか（1・2）</param>
+        private static async Task WarmUpAsync(int attempt)
         {
             string step = "ログイン";
             string url = "/Aspx/start/login.aspx";
             IBrowserContext ctx = null;
+            Stopwatch total = Stopwatch.StartNew();
+            Stopwatch stepSw = Stopwatch.StartNew();
             try
             {
                 ctx = await Browser.NewContextAsync(new BrowserNewContextOptions { BaseURL = BaseUrl });
@@ -124,6 +171,7 @@ namespace WebForms_Sample.E2ETests
                 {
                     step = sc[0];
                     url = sc[1];
+                    stepSw.Restart();
                     await page.GotoAsync(url);
                     if (sc[2] != null) await page.Locator(sc[2]).WaitForAsync();
                 }
@@ -132,8 +180,7 @@ namespace WebForms_Sample.E2ETests
             catch (Exception ex)
             {
                 try { if (ctx != null) await ctx.CloseAsync(); } catch (Exception) { }
-                await DisposeAllAsync();
-                throw new InvalidOperationException("準備（温め）が落ちた：画面「" + step + "」（" + url + "）：" + ex.Message, ex);
+                throw new WarmUpFailure(step, url, stepSw.ElapsedMilliseconds, total.ElapsedMilliseconds, ex);
             }
         }
 
