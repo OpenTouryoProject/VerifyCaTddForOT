@@ -12,7 +12,7 @@ namespace MVC_Sample.E2ETests
 {
     /// <summary>
     /// 受注帳票プレビュー（SC-ORD-05）と、受注詳細からの遷移（SC-ORD-02 の B04・B05）の画面のテスト（MVC_Sample_Core ＝ net10.0 ASP.NET Core MVC）。
-    /// 仕様：docs/spec/test3-testfirst-OrdTfReport-mvc-core-tests.md（NorthwindDbSampleSpec@b60c760）の 4 章。
+    /// 仕様：docs/spec/test3-testfirst-OrdTfReport-mvc-core-tests.md の 4 章。
     /// B層で確かめること（金額の丸め・支払期限の月末・読むだけで更新しないこと）は繰り返さない。
     /// </summary>
     public class OrdTfReportScreenTests
@@ -573,7 +573,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注管理の直し（OrdTfRevise）
-        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md（NorthwindDbSampleSpec@9be21c0）の 3.2。
+        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md の 3.2。
 
         [Test, Basis("EV-ORD-501"), Basis("DEC-ORD-66"), Basis("DEC-ORD-74"), Basis("DEC-ORD-75")]
         public async Task 帳票_商品マスタに無い明細は商品IDだけを出し注記も警告も出さない()

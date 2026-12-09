@@ -11,7 +11,7 @@ namespace MVC_Sample.E2ETests
 {
     /// <summary>
     /// 受注詳細（SC-ORD-02）と、受注一覧からの遷移・一覧状態の復元の画面のテスト（MVC_Sample_Core ＝ net10.0 ASP.NET Core MVC）。
-    /// 仕様：docs/spec/test3-testfirst-OrdTfDetail-mvc-core-tests.md（NorthwindDbSampleSpec@ec66d6e）の 4 章。
+    /// 仕様：docs/spec/test3-testfirst-OrdTfDetail-mvc-core-tests.md の 4 章。
     /// B層で確かめること（状況の判定・金額の丸め・削除の範囲とロールバック）は繰り返さない。
     /// </summary>
     public class OrdTfDetailScreenTests
@@ -635,7 +635,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注管理の直し（OrdTfRevise）
-        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md（NorthwindDbSampleSpec@9be21c0）の 3.2。
+        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md の 3.2。
 
         private static readonly Regex Warning = new Regex(@"\btext-warning\b");
 
@@ -693,7 +693,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注管理のメッセージの重なり（OrdTfMessages）
-        // 仕様：docs/spec/test3-testfirst-OrdTfMessages-mvc-core-tests.md（NorthwindDbSampleSpec@3c81084）の 3.1・3.2。
+        // 仕様：docs/spec/test3-testfirst-OrdTfMessages-mvc-core-tests.md の 3.1・3.2。
 
         private const string MsgNone = "該当するデータがありません。";
         private const string MsgMissing = "商品マスタに無い商品の明細があります。";
@@ -782,7 +782,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注管理の二重送信の防止（OrdTfDoubleSubmit）
-        // 仕様：docs/spec/test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md（NorthwindDbSampleSpec@90a6525）の 4.3。
+        // 仕様：docs/spec/test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md の 4.3。
 
         /// <summary>顧客 K の受注 2 件のうち、一覧の 1 行目（新しい方）の詳細を開く。削除する受注 t と残る受注 r を返す</summary>
         private async Task<int[]> OpenFirstOfTwoAsync()
@@ -976,6 +976,110 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
             await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
             Assert.That(TestData.CountOrders(t), Is.EqualTo(0));
+        }
+
+        // ================================================================ 戻ったときの知らせは、一覧での次の操作の後に消す（OrdTfTidy の B。DEC-CMN-17）
+        // 仕様：docs/spec/test3-testfirst-OrdTfTidy-mvc-core-tests.md の 3 章。
+
+        /// <summary>並べ替えの見出しのボタン（#sort + 列のキー）を押す</summary>
+        private async Task SortAsync(string key)
+        {
+            await Expect(Loc("#sort" + key)).ToBeEnabledAsync();
+            await page.ClickAsync("#sort" + key);
+        }
+
+        /// <summary>#pageNo に値を入れて Enter を押す</summary>
+        private async Task GoPageAsync(string text)
+        {
+            await Expect(Loc("#pageNo")).ToBeVisibleAsync();
+            await page.FillAsync("#pageNo", text);
+            await page.PressAsync("#pageNo", "Enter");
+        }
+
+        /// <summary>
+        /// 顧客 K の受注 n 件のうち、一覧の 1 行目（最も新しい）を詳細から削除して一覧へ戻り、削除の完了の知らせが出ていることを確かめる。
+        /// 受注 ID（作った順）を返す。削除したのは ids[n - 1]。
+        /// </summary>
+        private async Task<List<int>> DeleteFirstAndBackAsync(int n, Action<string> onCustomer = null)
+        {
+            string k = data.NewCustomer('K');
+            if (onCustomer != null) onCustomer(k);
+            List<int> ids = data.NewOrdersSequence(k, n, Start2198);
+            int t = ids[n - 1];
+            await OpenAndSearchAsync(k);
+            if (n > 20) await ExpectPageAsync("1 / 2 ページ", "全 " + n + " 件");   // 検索した結果の画面であること
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(t.ToString());
+            await ClickAsync("#btnMain1");
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + t + " を削除しました。"));
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 " + (n - 1) + " 件");
+            if (n > 20) await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 2 ページ");
+            return ids;
+        }
+
+        [Test, Basis("DEC-CMN-17"), Basis("DEC-ORD-22"), Basis("EV-ORD-203"), Basis("EV-ORD-206"), Basis("EV-ORD-102")]
+        public async Task 次の操作_削除して戻った一覧で検索すると削除の完了の知らせは出ない()
+        {
+            string k = null;
+            await DeleteFirstAndBackAsync(22, c => k = c);
+
+            await MarkOldPageAsync();
+            await SearchAsync();
+            await ExpectNewPageAsync();   // 応答の画面に替わるまで待つ（表示が操作の前と同じになる操作なので）
+
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 21 件");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 2 ページ");
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+        }
+
+        [Test, Basis("DEC-CMN-17"), Basis("DEC-ORD-22"), Basis("EV-ORD-203"), Basis("EV-ORD-206"), Basis("EV-ORD-104")]
+        public async Task 次の操作_削除して戻った一覧でページ移動すると削除の完了の知らせは出ない()
+        {
+            string k = null;
+            List<int> ids = await DeleteFirstAndBackAsync(22, c => k = c);
+
+            await ClickAsync("#btnPageNext");
+
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 2 ページ");
+            await ExpectListAsync(new List<int> { ids[0] });
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 21 件");
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+        }
+
+        [Test, Basis("DEC-CMN-17"), Basis("DEC-ORD-22"), Basis("EV-ORD-203"), Basis("EV-ORD-206"), Basis("EV-ORD-104"), Basis("DEC-CMN-08")]
+        public async Task 次の操作_削除して戻った一覧でページ番号を入力すると削除の完了の知らせは出ない()
+        {
+            string k = null;
+            List<int> ids = await DeleteFirstAndBackAsync(22, c => k = c);
+
+            await GoPageAsync("2");
+
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 2 ページ");
+            await ExpectListAsync(new List<int> { ids[0] });
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 21 件");
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+        }
+
+        [Test, Basis("DEC-CMN-17"), Basis("DEC-ORD-22"), Basis("EV-ORD-203"), Basis("EV-ORD-206"), Basis("EV-ORD-105")]
+        public async Task 次の操作_削除して戻った一覧で並べ替えると削除の完了の知らせは出ない()
+        {
+            string k = null;
+            List<int> ids = await DeleteFirstAndBackAsync(22, c => k = c);
+
+            await SortAsync("OrderID");
+
+            await Expect(Cell(0, 0)).ToHaveTextAsync(ids[0].ToString());   // 受注 ID の昇順の先頭（操作の前は ids[20]）
+            await Expect(Rows).ToHaveCountAsync(20);
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 2 ページ");
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 21 件");
+            await ExpectNoRowsAsync(Loc("#messageArea"));
         }
     }
 }

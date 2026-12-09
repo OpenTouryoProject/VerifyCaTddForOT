@@ -12,7 +12,7 @@ namespace MVC_Sample.E2ETests
 {
     /// <summary>
     /// 受注一覧（SC-ORD-01）の画面のテスト（MVC_Sample_Core ＝ net10.0 ASP.NET Core MVC）。
-    /// 仕様：docs/spec/test3-testfirst-OrdTf-mvc-core-tests.md（NorthwindDbSampleSpec@72e156e）の 4 章。
+    /// 仕様：docs/spec/test3-testfirst-OrdTf-mvc-core-tests.md の 4 章。
     /// B層で確かめること（抽出条件・並び・金額の計算・状況の判定）は繰り返さない。
     /// </summary>
     public class OrdTfScreenTests
@@ -332,7 +332,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注管理のメッセージの重なり（OrdTfMessages）
-        // 仕様：docs/spec/test3-testfirst-OrdTfMessages-mvc-core-tests.md（NorthwindDbSampleSpec@3c81084）の 3.4。
+        // 仕様：docs/spec/test3-testfirst-OrdTfMessages-mvc-core-tests.md の 3.4。
 
         [Test, Basis("規約：同時に当たるメッセージ"), Basis("DEC-CMN-10"), Basis("DEC-CMN-04"), Basis("EV-ORD-101"), Basis("DEC-ORD-03"), Basis("DEC-ORD-17")]
         public async Task 検索_検証エラーと0件の知らせが両方出る()
@@ -904,7 +904,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注管理の直し（OrdTfRevise）
-        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md（NorthwindDbSampleSpec@9be21c0）の 3.2。
+        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md の 3.2。
 
         [Test, Basis("規約：日付の入力（cmn-framework.md「画面共通」）")]
         public async Task 一覧_日付の入力欄はdate型()
@@ -1205,7 +1205,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注管理の二重送信の防止（OrdTfDoubleSubmit）
-        // 仕様：docs/spec/test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md（NorthwindDbSampleSpec@90a6525）の 4.1・4.2。
+        // 仕様：docs/spec/test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md の 4.1・4.2。
 
         [TestCase("検索ボタン")]
         [TestCase("検索のEnter")]
@@ -1310,7 +1310,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注一覧の 10 回目の決定への追随（OrdTfListCase2Catchup）
-        // 仕様：docs/spec/test3-testfirst-OrdTfListCase2Catchup-mvc-core-tests.md（NorthwindDbSampleSpec@40d235c）の 3 章。
+        // 仕様：docs/spec/test3-testfirst-OrdTfListCase2Catchup-mvc-core-tests.md の 3 章。
 
         /// <summary>要求納期データ：i 番目の要求納期 = 2198/03/01 + ((7 × i + 3) mod 45) 日（0〜44 の並べ替えなので 45 件とも別の日）</summary>
         private static DateTime ReqDate(int i) { return new DateTime(2198, 3, 1).AddDays((7 * i + 3) % 45); }

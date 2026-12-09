@@ -13,7 +13,7 @@ namespace MVC_Sample.E2ETests
 {
     /// <summary>
     /// 出荷ステータス更新ダイアログ（SC-ORD-04。一覧の B04・詳細の B03 から開く）の画面のテスト（MVC_Sample_Core ＝ net10.0 ASP.NET Core MVC）。
-    /// 仕様：docs/spec/test3-testfirst-OrdTfShip-mvc-core-tests.md（NorthwindDbSampleSpec@2962688）の 4 章。
+    /// 仕様：docs/spec/test3-testfirst-OrdTfShip-mvc-core-tests.md の 4 章。
     /// B層で確かめること（検証の全項目・在庫の加減算の値の細部・複数の不足の列挙・版数）は繰り返さない。
     /// </summary>
     public class OrdTfShipScreenTests
@@ -1067,7 +1067,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注管理の直し（OrdTfRevise）
-        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md（NorthwindDbSampleSpec@9be21c0）の 3.2。
+        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md の 3.2。
 
         [Test, Basis("規約：日付の入力（cmn-framework.md「画面共通」）")]
         public async Task 表示_出荷日の入力欄はdate型()
@@ -1176,7 +1176,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注管理のメッセージの重なり（OrdTfMessages）
-        // 仕様：docs/spec/test3-testfirst-OrdTfMessages-mvc-core-tests.md（NorthwindDbSampleSpec@3c81084）の 3.1・3.2。
+        // 仕様：docs/spec/test3-testfirst-OrdTfMessages-mvc-core-tests.md の 3.1・3.2。
 
         [Test, Basis("規約：同時に当たるメッセージ"), Basis("DEC-ORD-55"), Basis("DEC-ORD-51"), Basis("EV-ORD-402"), Basis("EV-ORD-101"), Basis("DEC-ORD-17")]
         public async Task 確定_一覧から確定すると完了と0件の知らせが両方出る()
@@ -1217,7 +1217,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注管理の二重送信の防止（OrdTfDoubleSubmit）
-        // 仕様：docs/spec/test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md（NorthwindDbSampleSpec@90a6525）の 4.5。
+        // 仕様：docs/spec/test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md の 4.5。
         // 期待は DEC-ORD-85 の範囲だけ（送信が 1 件・在庫と出荷日が 1 回分だけ変わる・1 回目の結果だけが見える）。作り方（無効化・印・処理中の表示）は見ない。
 
         [Test, Basis("DEC-ORD-85"), Basis("EV-ORD-402"), Basis("OD-T5")]
