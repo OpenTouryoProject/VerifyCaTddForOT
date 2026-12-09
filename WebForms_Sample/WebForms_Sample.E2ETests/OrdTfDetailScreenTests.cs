@@ -1139,7 +1139,7 @@ namespace WebForms_Sample.E2ETests
         }
 
         // ================================================================ 検索条件のクリア（EV-ORD-103。OrdTfComplete。DEC-CMN-17）
-        // 仕様：docs/spec/test3-testfirst-OrdTfComplete-webforms-tests.md（NorthwindDbSampleSpec@529ce4d）の CL-8。
+        // 仕様：docs/spec/test3-testfirst-OrdTfComplete-webforms-tests.md の CL-8。
 
         [Test, Basis("DEC-CMN-17"), Basis("DEC-ORD-22"), Basis("EV-ORD-203"), Basis("EV-ORD-206"), Basis("EV-ORD-103")]
         public async Task クリア_削除して戻った一覧でクリアすると削除の完了の知らせは出ない()

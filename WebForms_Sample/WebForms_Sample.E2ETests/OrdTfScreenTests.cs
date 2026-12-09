@@ -1631,7 +1631,7 @@ namespace WebForms_Sample.E2ETests
         }
 
         // ================================================================ 検索条件のクリア（EV-ORD-103。OrdTfComplete）
-        // 仕様：docs/spec/test3-testfirst-OrdTfComplete-webforms-tests.md（NorthwindDbSampleSpec@529ce4d）の 2 章。
+        // 仕様：docs/spec/test3-testfirst-OrdTfComplete-webforms-tests.md の 2 章。
 
         /// <summary>条件なしの初期表示（基準 b）：20 行の受注 ID・総件数の文字・ページ情報の文字</summary>
         private sealed class ListBase
@@ -1691,7 +1691,7 @@ namespace WebForms_Sample.E2ETests
             await Expect(Loc("#btnClear")).ToBeEnabledAsync();
         }
 
-        [Test, Basis("SC-ORD-01-B02"), Basis("EV-ORD-103"), Basis("規約：画面共通")]
+        [Test, Basis("SC-ORD-01-B02"), Basis("EV-ORD-103"), Basis("規約：画面共通"), Basis("DEC-CMN-10"), Basis("EV-ORD-101")]
         public async Task クリア_ボタンの配置と表示名と活性()
         {
             string k = data.NewCustomer('K');   // 受注 0 件
@@ -1717,7 +1717,7 @@ namespace WebForms_Sample.E2ETests
             await FillAsync("#OrderDateFrom", "2198/03/11");
             await FillAsync("#OrderDateTo", "2198/03/10");
             await SearchAsync();
-            await MessageRows.ExpectRowsAsync(Loc("#messageArea"), MessageRows.ErrorRow(MsgRelation));
+            await MessageRows.ExpectRowsAsync(Loc("#messageArea"), MessageRows.ErrorRow(MsgRelation), MessageRows.InfoRow(MsgNone));   // 直前の一覧が 0 件なので、エラー → 0 件の知らせの順で両方出る（DEC-CMN-10）
             await ExpectClearButtonAsync();
         }
 
