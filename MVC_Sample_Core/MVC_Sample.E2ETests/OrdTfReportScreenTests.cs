@@ -599,5 +599,46 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#total")).ToHaveTextAsync("185.00");
             await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);   // 警告を出さない
         }
+
+        // ================================================================ 受注管理の残り：印刷（OrdTfComplete）
+        // 仕様：docs/spec/test3-testfirst-OrdTfComplete-mvc-core-tests.md の 3 章。
+
+        /// <summary>印刷メディアに切り替えて、種別による表示（と操作用の要素が除かれること）を確かめ、画面のメディアに戻す</summary>
+        private async Task ExpectPrintAsync(bool invoice)
+        {
+            await page.EmulateMediaAsync(new PageEmulateMediaOptions { Media = Media.Print });
+            await Expect(Loc("#reportTitle")).ToHaveTextAsync(invoice ? "請求書" : "納品書");
+            if (invoice)
+            {
+                await Expect(Loc("#rowDueDate")).ToBeVisibleAsync();
+                await Expect(Loc("#dueDate")).ToHaveTextAsync(DueText());
+                await Expect(Loc("#rowShippedDate")).ToBeHiddenAsync();
+                await Expect(Loc("#rowShipper")).ToBeHiddenAsync();
+            }
+            else
+            {
+                await Expect(Loc("#rowShippedDate")).ToBeVisibleAsync();
+                await Expect(Loc("#rowShipper")).ToBeVisibleAsync();
+                await Expect(Loc("#rowDueDate")).ToBeHiddenAsync();
+            }
+            await Expect(Loc("#reportType")).ToBeHiddenAsync();
+            await Expect(Loc("#reportTypeLabel")).ToBeHiddenAsync();
+            await page.EmulateMediaAsync(new PageEmulateMediaOptions { Media = Media.Screen });
+        }
+
+        [Test, Basis("EV-ORD-503"), Basis("EV-ORD-501"), Basis("EV-ORD-502"), Basis("SC-ORD-05-I07"), Basis("SC-ORD-05-I08"), Basis("SC-ORD-05-I14"),
+            Basis("DEC-ORD-97")]
+        public async Task 印刷_切り替えた後の表示内容で印刷される()
+        {
+            DataR r = NewDataR();
+            await OpenReportAsync(r.OrderId, "delivery");
+            await Expect(Loc("#reportTitle")).ToHaveTextAsync("納品書");
+
+            await ExpectPrintAsync(false);   // （A）
+            await SelectAsync("#reportType", "invoice");
+            await ExpectPrintAsync(true);    // （B）
+            await SelectAsync("#reportType", "delivery");
+            await ExpectPrintAsync(false);   // （C）
+        }
     }
 }

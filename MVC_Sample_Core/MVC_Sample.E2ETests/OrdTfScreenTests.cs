@@ -1804,5 +1804,272 @@ namespace MVC_Sample.E2ETests
             await Expect(Rows).ToHaveCountAsync(0);
             await SubmitGuard.ExpectNoProgressDialogAsync(page);
         }
+
+        // ================================================================ 受注管理の残り：検索条件のクリア（OrdTfComplete）
+        // 仕様：docs/spec/test3-testfirst-OrdTfComplete-mvc-core-tests.md の 2 章。
+
+        /// <summary>基準 b：条件なしの初期表示の 20 行の受注 ID の並び・総件数・ページ情報の文字</summary>
+        private sealed class Baseline
+        {
+            public List<string> Ids = new List<string>();
+            public string Total;
+            public string PageInfo;
+        }
+
+        private async Task<Baseline> BaselineAsync()
+        {
+            await Expect(Rows).ToHaveCountAsync(20);
+            Baseline b = new Baseline();
+            for (int i = 0; i < 20; i++) b.Ids.Add((await Cell(i, 0).InnerTextAsync()).Trim());
+            b.Total = (await Loc("#totalCount").InnerTextAsync()).Trim();
+            b.PageInfo = (await Loc("#pageInfo").InnerTextAsync()).Trim();
+            return b;
+        }
+
+        /// <summary>一覧が基準 b と同じ（総件数・ページ情報・20 行の並び・ページ番号の入力欄が 1）</summary>
+        private async Task ExpectBaselineAsync(Baseline b, int timeoutMs = 5000)
+        {
+            await Expect(Loc("#totalCount")).ToHaveTextAsync(b.Total, new LocatorAssertionsToHaveTextOptions { Timeout = timeoutMs });
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync(b.PageInfo, new LocatorAssertionsToHaveTextOptions { Timeout = timeoutMs });
+            await Expect(Rows).ToHaveCountAsync(20, new LocatorAssertionsToHaveCountOptions { Timeout = timeoutMs });
+            for (int i = 0; i < 20; i++)
+                await Expect(Cell(i, 0)).ToHaveTextAsync(b.Ids[i]);
+            await Expect(Loc("#pageNo")).ToHaveValueAsync("1");
+        }
+
+        /// <summary>5 つの入力が初期（顧客・担当者・日付が空、出荷状況「すべて」）</summary>
+        private async Task ExpectInitialInputsAsync()
+        {
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync("");
+            await Expect(Loc("#EmployeeID")).ToHaveValueAsync("");
+            await Expect(Loc("#OrderDateFrom")).ToHaveValueAsync("");
+            await Expect(Loc("#OrderDateTo")).ToHaveValueAsync("");
+            await Expect(Loc("#ShippedStatus option:checked")).ToHaveTextAsync("すべて");
+        }
+
+        /// <summary>古い画面に印を付ける（押した後に、印の無い画面＝応答の画面を待つため）</summary>
+        private async Task MarkOldPageAsync()
+        {
+            await page.EvaluateAsync("() => document.documentElement.dataset.beforeClear = '1'");
+        }
+
+        /// <summary>印の無い画面（押した後の応答の画面）に替わるのを待つ</summary>
+        private async Task ExpectNewPageAsync(int timeoutMs = 5000)
+        {
+            await Expect(Loc("html[data-before-clear]")).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = timeoutMs });
+        }
+
+        /// <summary>条件クリアを押し、応答の画面に替わるまで待つ</summary>
+        private async Task ClearAsync()
+        {
+            await Expect(Loc("#btnClear")).ToBeEnabledAsync();
+            await MarkOldPageAsync();
+            await page.ClickAsync("#btnClear");
+            await ExpectNewPageAsync();
+        }
+
+        /// <summary>条件クリアのボタンの確かめ（1 つ・アクセシブル名・見える・活性。layout なら領域の配置とメインボタンに含まれないことも）</summary>
+        private async Task ExpectClearButtonAsync(bool layout)
+        {
+            await Expect(Loc("#btnClear")).ToHaveCountAsync(1);
+            await Expect(Loc("#btnClear")).ToHaveAccessibleNameAsync("条件クリア");
+            await Expect(Loc("#btnClear")).ToBeVisibleAsync();
+            await Expect(Loc("#btnClear")).ToBeEnabledAsync();
+            if (!layout) return;
+            await Expect(Loc("#searchArea #btnClear")).ToHaveCountAsync(1);
+            foreach (string id in new[] { "#CustomerID", "#EmployeeID", "#OrderDateFrom", "#OrderDateTo", "#ShippedStatus" })
+                await Expect(Loc("#searchArea " + id)).ToHaveCountAsync(1);
+            await Expect(Loc("#searchArea #orderList")).ToHaveCountAsync(0);
+            await Expect(Loc("#searchArea #pageInfo")).ToHaveCountAsync(0);
+            await Expect(Loc("#footer-buttons #btnClear")).ToHaveCountAsync(0);
+            await Expect(Loc("#footer-buttons [id^='btnMain']")).ToHaveCountAsync(5);
+        }
+
+        [Test, Basis("SC-ORD-01-B02"), Basis("EV-ORD-103"), Basis("規約：画面共通（入力支援のボタンはメインボタンに含まれず、画面定義書の配置に従う）"),
+            Basis("DEC-CMN-10"), Basis("EV-ORD-101")]
+        public async Task クリア_ボタンの配置と表示名と活性()
+        {
+            string k = data.NewCustomer('K');   // 受注の無い顧客（読むだけ）
+
+            await OpenAsync();
+            await ExpectClearButtonAsync(true);
+
+            await SelectAsync("#CustomerID", k);
+            await SearchAsync();
+            await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
+            await ExpectClearButtonAsync(false);
+
+            await FillAsync("#OrderDateFrom", "2198-03-11");
+            await FillAsync("#OrderDateTo", "2198-03-10");
+            await SearchAsync();
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgRelation), InfoRow(MsgNone));
+            await ExpectClearButtonAsync(false);
+        }
+
+        [Test, Basis("EV-ORD-103"), Basis("SC-ORD-01-I01"), Basis("SC-ORD-01-I02"), Basis("SC-ORD-01-I03"), Basis("SC-ORD-01-I04"), Basis("SC-ORD-01-I05"),
+            Basis("EV-ORD-102"), Basis("SC-ORD-01-I06"), Basis("SC-ORD-01-I07"), Basis("SC-ORD-01-I08"), Basis("EV-ORD-104"), Basis("DEC-ORD-04")]
+        public async Task クリア_入力欄が初期の状態に戻り一覧は条件なしの検索と同じになる()
+        {
+            string k = data.NewCustomer('K');
+            int e = data.NewEmployee(TestData.NewLastName('L'), TestData.NewFirstName('F'));
+            data.NewOrdersSequence(k, 45, Start2198, employeeId: e);
+
+            await OpenAsync();
+            Baseline b = await BaselineAsync();
+            await SelectAsync("#CustomerID", k);
+            await SelectAsync("#EmployeeID", e.ToString());
+            await FillAsync("#OrderDateFrom", "2198-01-02");
+            await FillAsync("#OrderDateTo", "2198-02-05");
+            await SelectAsync("#ShippedStatus", "未出荷");
+            await SearchAsync();
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 35 件");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 2 ページ");
+
+            await ClearAsync();
+
+            await ExpectInitialInputsAsync();
+            await ExpectBaselineAsync(b);
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
+
+            await ClickAsync("#btnPageNext");
+
+            string m = Regex.Match(b.PageInfo, @"^1 / (\d+) ページ$").Groups[1].Value;
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / " + m + " ページ");
+            await Expect(Loc("#totalCount")).ToHaveTextAsync(b.Total);
+        }
+
+        [Test, Basis("EV-ORD-103"), Basis("EV-ORD-102"), Basis("SC-ORD-01-I06")]
+        public async Task クリア_並べ替えとページが既定に戻りその後の検索も既定の並び()
+        {
+            string k = data.NewCustomer('K');
+            data.NewOrdersSequence(k, 21, Start2198);
+
+            await OpenAsync();
+            Baseline b = await BaselineAsync();
+            await SortAsync("OrderID");
+            await Expect(Cell(0, 0)).Not.ToHaveTextAsync(b.Ids[0]);
+            await ClickAsync("#btnPageNext");
+            string m = Regex.Match(b.PageInfo, @"^1 / (\d+) ページ$").Groups[1].Value;
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / " + m + " ページ");
+
+            await ClearAsync();
+            await ExpectBaselineAsync(b);
+
+            // 検索（条件は無いまま）。応答の画面に替わるまで待つ（クリアの後の画面が既に b と同じなので、古い画面で通らないように）
+            await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+            await MarkOldPageAsync();
+            await page.ClickAsync("#btnMain1");
+            await ExpectNewPageAsync();
+            await ExpectBaselineAsync(b);
+        }
+
+        [TestCase("0件")]
+        [TestCase("関連チェック")]
+        [TestCase("項目の違反")]
+        [TestCase("5桁の年")]
+        [Basis("EV-ORD-103"), Basis("SC-ORD-01-B02"), Basis("EV-ORD-101"), Basis("DEC-CMN-12"), Basis("DEC-CMN-16"), Basis("DEC-CMN-04"), Basis("DEC-CMN-05"),
+            Basis("DEC-ORD-03"), Basis("DEC-ORD-09"), Basis("VAL-DATE"), Basis("規約：画面共通（日付の入力項目：入力を捨てる送信は止めない）")]
+        public async Task クリア_0件の知らせや前の検索のエラーの後でも条件なしの一覧に戻る(string kind)
+        {
+            string k = data.NewCustomer('K');   // 受注の無い顧客
+            string l = data.NewCustomer('L');
+            data.NewOrdersSequence(l, 1, Start2198);
+
+            await OpenAsync();
+            Baseline b = await BaselineAsync();
+
+            if (kind == "0件")
+            {
+                await SelectAsync("#CustomerID", k);
+                await SearchAsync();
+                await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
+                await Expect(Loc("#totalCount")).ToHaveTextAsync("全 0 件");
+            }
+            else if (kind == "関連チェック")
+            {
+                await FillAsync("#OrderDateFrom", "2198-03-11");
+                await FillAsync("#OrderDateTo", "2198-03-10");
+                await SearchAsync();
+                await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgRelation));
+            }
+            else
+            {
+                if (kind == "項目の違反") await DateInput.TypePartialAsync(page, "#OrderDateFrom");
+                else await FillFiveDigitYearAsync();
+                await SearchAsync();
+                await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(MsgFormat);
+            }
+
+            await ClearAsync();
+
+            if (kind == "0件")
+            {
+                await ExpectBaselineAsync(b);
+                await ExpectInitialInputsAsync();
+            }
+            else if (kind == "関連チェック")
+            {
+                await ExpectInitialInputsAsync();
+                await ExpectBaselineAsync(b);
+            }
+            else
+            {
+                await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
+                await ExpectInitialInputsAsync();
+                await ExpectBaselineAsync(b);
+                if (kind == "項目の違反")
+                    Assert.That(await DateInput.IsBadInputAsync(page, "#OrderDateFrom"), Is.False, "クリアの応答の画面で入力途中のままになっている");
+            }
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+            await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
+            await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
+        }
+
+        [Test, Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"), Basis("EV-ORD-103")]
+        public async Task 送信_条件クリアの送信中の2回目の送信は止める()
+        {
+            string k = data.NewCustomer('K');
+            data.NewOrdersSequence(k, 2, Start2198);
+
+            await OpenAsync();
+            Baseline b = await BaselineAsync();
+            await SelectAsync("#CustomerID", k);
+            await SearchAsync();
+            await Expect(Rows).ToHaveCountAsync(2);
+            SubmitGuard.PostCounter posts = await SubmitGuard.HoldAndCountPostsAsync(page, SubmitGuard.HoldMs);
+
+            await Expect(Loc("#btnClear")).ToBeEnabledAsync();
+            await MarkOldPageAsync();
+            await SubmitGuard.ClickTwiceWhileSendingAsync(page, "#btnClear", posts);
+
+            await ExpectNewPageAsync(10000);
+            await ExpectBaselineAsync(b, 10000);
+            Assert.That(posts.Count, Is.EqualTo(1), "2 回目の送信が止められていない（POST の件数）");
+        }
+
+        [Test, Basis("スキル opentouryo-layer-p-mvc：多重クリックの抑止"), Basis("EV-ORD-103")]
+        public async Task 送信_条件クリアの送信で処理中ダイアログが出る()
+        {
+            string k = data.NewCustomer('K');
+            data.NewOrdersSequence(k, 2, Start2198);
+
+            await OpenAsync();
+            Baseline b = await BaselineAsync();
+            await SelectAsync("#CustomerID", k);
+            await SearchAsync();
+            await Expect(Rows).ToHaveCountAsync(2);
+            await SubmitGuard.HoldPostsAsync(page, SubmitGuard.HoldMs);
+            Task<bool> dialog = await SubmitGuard.WatchProgressDialogAsync(page);
+
+            await Expect(Loc("#btnClear")).ToBeEnabledAsync();
+            await MarkOldPageAsync();
+            await page.ClickAsync("#btnClear", new PageClickOptions { NoWaitAfter = true });
+
+            await SubmitGuard.ExpectProgressDialogAsync(dialog);
+            await ExpectNewPageAsync(10000);
+            await ExpectBaselineAsync(b, 10000);
+        }
     }
 }
