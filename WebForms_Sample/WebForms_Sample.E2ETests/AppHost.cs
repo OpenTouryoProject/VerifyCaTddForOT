@@ -99,7 +99,9 @@ namespace WebForms_Sample.E2ETests
                 {
                     // ブラウザを起こし直す（ブラウザの起動の直後の不調に当たっていたときのため。IIS Express・Playwright はそのまま）
                     try { if (Browser != null) await Browser.DisposeAsync(); } catch (Exception) { }
-                    Browser = await LaunchBrowserAsync();
+                    Browser = null;
+                    try { Browser = await LaunchBrowserAsync(); }
+                    catch (Exception ex) { throw new WarmUpFailure("ブラウザの起動", "", 0, all.ElapsedMilliseconds - second0, ex); }   // 起動の失敗も同じ形で落とす（片付けを通す）
                     await WarmUpAsync(2);
                     TestContext.Progress.WriteLine("温め（WU-1）：やり直しで通った（2 回目 " + (all.ElapsedMilliseconds - second0) + " ms。1 回目を含めて " + all.ElapsedMilliseconds + " ms）");
                 }
