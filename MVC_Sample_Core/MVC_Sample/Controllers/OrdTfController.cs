@@ -28,6 +28,7 @@
 //*  2026/12/07  実装役            Detail の ERR-NOTFOUND：完了の情報を一覧へ移し TempData から消す（DEC-ORD-91・92）。Edit の ERR-NOTFOUND：ERR-CONFLICT の行を一覧へ移し消す（DEC-ORD-93）（OrdTfShipFollowup）
 //*  2026/12/07  実装役            Detail の ERR-NOTFOUND：運ばれた ERR-CONFLICT も一覧へ移す（出荷済のエラーは移さない）（OrdTfMsgCarry ケース 2。DEC-ORD-94）
 //*  2026/12/09  実装役            検索条件のクリア（EV-ORD-103。Clear）を足した。一覧状態（hidden・Session）も条件なし・既定の並び・1 ページ目にする（OrdTfComplete）
+//*  2026/12/09  実装役            編集の保存が出荷済の ERR-BIZ（DEC-ORD-100）で止まったとき、受注詳細へ戻してエラーを出す（DEC-ORD-101。OrdTfTidy）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -652,6 +653,12 @@ namespace MVC_Sample.Controllers
             if (rv.ErrorMessageID == OrdTfBusiness.MsgIdNotFound)
             {
                 return this.BackWithMessage(rv.ErrorMessage, true);   // ERR-NOTFOUND：保持された一覧状態の一覧へ（DEC-ORD-28）
+            }
+            if (rv.ErrorMessageID == OrdTfBusiness.MsgIdShipped)
+            {
+                // ERR-BIZ（DB の受注が出荷済。DEC-ORD-100）：入力を捨て、受注詳細（照会）へ戻してエラーを 1 行出す（DEC-ORD-101）。詳細が DB の今の受注を出す
+                PushMessage(TempDetailMessage, OrdTfMessageRow.Error(rv.ErrorMessage));
+                return this.RedirectToDetail(model.OrderID);
             }
 
             // ERR-VALIDATION：更新せず、入力値を保持して画面に留まる。項目単位は項目の直下、関連チェック・個別は共通メッセージ領域（DEC-CMN-04・05）
