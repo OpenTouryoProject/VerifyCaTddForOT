@@ -70,6 +70,28 @@
 - 段 2 の見込み：`TD-1` は最初から通る（壊す確かめを 4 つ行う。2.1）。
 - テスト・DB は流していない（段 1）。
 
-## 9. 段 2 の結果（段 2 で書く）
+## 9. 段 2 の結果（実測。2026-12-10 02:30〜03:04。MVC_Sample_Core.E2ETests・net10.0。`dotnet build` で Web と E2E を組み、`dotnet test MVC_Sample_Core/MVC_Sample.E2ETests/MVC_Sample.E2ETests.csproj --no-build --filter "Name~出荷済のエラーで受注詳細へ戻した" --logger "console;verbosity=detailed"`。出力は `C:\Users\nishi\AppData\Local\Temp\res\t2c_*.log` に残した）
 
-（段 2 で、流した時刻・件数・落ち方・壊す確かめの結果・戻したことの確かめ・DB の件数・揺れを書く）
+- 足したもの：`TD-1` を `OrdTfEditScreenTests.cs` の `MC-3` の直後に足した（2 章の表のとおり。表に無い条件・期待は足していない。`[Basis]` は根拠の列と一致。差分は 26 行の追加）。作り（`MVC_Sample/`）は変えていない。
+- 事前の確かめ：テストのプロセス無し（MSBuild の常駐 `dotnet.exe` だけ）。DB は始めの値。
+
+### 9.1 A（`TD-1`）
+
+- **HEAD の実装（作りは変えていない）で、最初から通った**（02:30:26〜02:31:12。合格 1・失敗 0。ログ `t2c_td1.log`）。
+- **壊す確かめ**（各回、壊して Web と E2E を組み直し〔壊し方 1 は E2E だけが変わる〕、`TD-1` だけを流した。ログ `t2c_brk1.log`〜`t2c_brk4.log`）：
+  1. **仕掛けを外す**（テストの `HookSaveAsync` の行をコメント アウト。02:31:26〜02:31:55）：落ちた。`Microsoft.Playwright.PlaywrightException : Locator expected to be visible / Error: element(s) not found / Expect "ToBeVisibleAsync" Locator("#orderList") with timeout 5000ms / waiting for Locator("#orderList")`。
+  2. **出荷済のエラーの行を一覧へ移す**（`OrdTfController.Detail` の ERR-NOTFOUND の分岐で、`else if (r.Css == OrdTfMessageRow.ClassError && r.Text == OrdTfBusiness.MsgConflict) PushMessage(TempMessage, r);` の `&& r.Text == OrdTfBusiness.MsgConflict` を除く。02:48:49〜02:49:16）：落ちた。`行の数が違う（期待 1：Error:対象のデータは存在しません。／実際 2：[(text-danger) 出荷済の受注は編集できません。 | (text-danger) 対象のデータは存在しません。]）領域の文字：出荷済の受注は編集できません。対象のデータは存在しません。`。
+  3. **運んだ行を次の画面へ残す**（同じ分岐の `TempData.Remove(TempDetailMessage);` の行を消す。02:49:40〜02:50:10）：落ちた。`行の数が違う（期待 0：／実際 1：[(text-danger) 出荷済の受注は編集できません。]）領域の文字：出荷済の受注は編集できません。`（o2 の画面に出荷済の行が出た。`ExpectNoStaleMessagesAsync`）。
+  4. **`ERR-NOTFOUND` の行を出さない**（同じ分岐の `return this.BackWithMessage(rv.ErrorMessage, true);` を `return RedirectToAction("Back");` に。03:02:14〜03:02:45）：落ちた。`行の数が違う（期待 1：Error:対象のデータは存在しません。／実際 0：[]）領域の文字：`。
+  - どれも意図した理由（2.1 の壊し方 1〜4）で落ちた。
+  - 壊し方 2 の 1 回目の準備（02:32 ごろ）は、起動前の確かめで外の E2E が見えたので流さずに戻した（流した回に数えない）。壊し方 4 も 02:50 前に一度、同じ理由で流さずに戻した。
+- **戻したことの確かめ**：戻したファイルは更新時刻を今にして Web と E2E を組み直した（0 エラー）。`git diff -- MVC_Sample_Core/MVC_Sample` の差分は 0 行。`TEMP-BREAK` は 0 件。`git status` の変更は、`OrdTfEditScreenTests.cs`（`TD-1` の追加 26 行）と、司令役の decisions だけ。
+
+### 9.2 戻した後の流し（`TD-1` だけ）
+
+- 03:03:12〜03:04:03：合格 1・失敗 0（`テストの実行に成功しました。 テストの合計数: 1 成功: 1`。`TD-1` 14 s。ログ `t2c_final.log`）。
+
+### 9.3 DB の件数・揺れ
+
+- 件数（`scripts/db-counts.ps1`。事前・壊し方の間・最後とも）：`Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21 MaxOrderID=11077`（始めの値どおり。残ったテストのデータは無い）。
+- 揺れ：テストの揺れは無し。外の E2E（`C:\OpenTouryo` の SpRp の BrowserE2E）が繰り返し動いたので、動いているときは流さず、止まった後に流した。
