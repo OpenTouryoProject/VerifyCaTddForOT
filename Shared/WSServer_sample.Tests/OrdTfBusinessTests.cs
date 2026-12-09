@@ -5143,7 +5143,7 @@ namespace WSServer_sample.Tests
             Assert.That(TestData.GetDetails(o2).Select(d => d.ProductID).ToList(), Is.EqualTo(new List<int> { q }), "o2 は変わらない");
         }
 
-        [Test, Basis("EV-ORD-308")]
+        [Test, Basis("EV-ORD-308"), Basis("DEC-ORD-100")]
         public void OrdTfSave_編集で出荷済の受注に保存を求めても出荷日は変わらない()
         {
             Ctx c = NewCtx();
@@ -5153,9 +5153,171 @@ namespace WSServer_sample.Tests
                 shipName: "ShipTo Co", shipAddress: "4-5-6 Ginza", shipCity: "Chuo", shipRegion: "Tokyo", shipPostalCode: "104-0061", shipCountry: "Japan");
             data.NewDetail(o, a.P, a.Price, a.Qty, a.Disc);
 
-            SaveEdit(c, o, 1, new[] { a }, pv => pv.FreightText = "9.25");   // ErrorFlag は見ない（DEC-ORD-100 は止めると決めたが、作りは後の回で合わせる）
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a }, pv => pv.FreightText = "9.25");
 
+            Assert.That(rv.ErrorFlag, Is.True, "DEC-ORD-100：ERR-BIZ で止める");
+            Assert.That(rv.ErrorMessage, Is.EqualTo(MsgShipped));
             Assert.That(TestData.GetOrder(o).ShippedDate, Is.EqualTo(D(2199, 3, 6)));
+        }
+
+        // ---------------------------------------------------------------- OrdTfComplete：出荷済の受注の編集の保存（DEC-ORD-100）
+
+        /// <summary>出荷日 shipped（Day の書き方）の受注を入れる（顧客 K・担当者 E・配送業者 S・送料 5.00・出荷先に値）</summary>
+        private int NewShippedOrder(Ctx c, string shipped)
+        {
+            return data.NewOrder(customerId: c.K, employeeId: c.E, orderDate: D(2199, 3, 5), requiredDate: D(2199, 4, 1), shippedDate: Day(shipped),
+                shipVia: c.S, freight: 5.00m,
+                shipName: "ShipTo Co", shipAddress: "4-5-6 Ginza", shipCity: "Chuo", shipRegion: "Tokyo", shipPostalCode: "104-0061", shipCountry: "Japan");
+        }
+
+        /// <summary>受注の全列が同じ</summary>
+        private static void AssertSameOrder(TestData.OrderRow e, TestData.OrderRow a, string what)
+        {
+            Assert.That(a, Is.Not.Null, what);
+            Assert.That(a.CustomerID, Is.EqualTo(e.CustomerID), what + " CustomerID");
+            Assert.That(a.EmployeeID, Is.EqualTo(e.EmployeeID), what + " EmployeeID");
+            Assert.That(a.OrderDate, Is.EqualTo(e.OrderDate), what + " OrderDate");
+            Assert.That(a.RequiredDate, Is.EqualTo(e.RequiredDate), what + " RequiredDate");
+            Assert.That(a.ShippedDate, Is.EqualTo(e.ShippedDate), what + " ShippedDate");
+            Assert.That(a.ShipVia, Is.EqualTo(e.ShipVia), what + " ShipVia");
+            Assert.That(a.Freight, Is.EqualTo(e.Freight), what + " Freight");
+            Assert.That(a.ShipName, Is.EqualTo(e.ShipName), what + " ShipName");
+            Assert.That(a.ShipAddress, Is.EqualTo(e.ShipAddress), what + " ShipAddress");
+            Assert.That(a.ShipCity, Is.EqualTo(e.ShipCity), what + " ShipCity");
+            Assert.That(a.ShipRegion, Is.EqualTo(e.ShipRegion), what + " ShipRegion");
+            Assert.That(a.ShipPostalCode, Is.EqualTo(e.ShipPostalCode), what + " ShipPostalCode");
+            Assert.That(a.ShipCountry, Is.EqualTo(e.ShipCountry), what + " ShipCountry");
+            Assert.That(a.RowVersion, Is.EqualTo(e.RowVersion), what + " RowVersion");
+        }
+
+        /// <summary>明細が同じ（行の集合と、各行の単価・数量・割引率・RowVersion）</summary>
+        private static void AssertSameDetails(List<TestData.DetailRow> e, List<TestData.DetailRow> a, string what)
+        {
+            Assert.That(a.Select(d => d.ProductID).OrderBy(i => i).ToList(), Is.EqualTo(e.Select(d => d.ProductID).OrderBy(i => i).ToList()), what + " 明細の商品");
+            foreach (TestData.DetailRow x in e)
+            {
+                TestData.DetailRow y = a.Single(d => d.ProductID == x.ProductID);
+                Assert.That(y.UnitPrice, Is.EqualTo(x.UnitPrice), what + " 単価 " + x.ProductID);
+                Assert.That(y.Quantity, Is.EqualTo(x.Quantity), what + " 数量 " + x.ProductID);
+                Assert.That(y.Discount, Is.EqualTo(x.Discount), what + " 割引率 " + x.ProductID);
+                Assert.That(y.RowVersion, Is.EqualTo(x.RowVersion), what + " 明細の RowVersion " + x.ProductID);
+            }
+        }
+
+        [TestCase("2199/03/06")]
+        [TestCase("T")]
+        [Basis("DEC-ORD-100"), Basis("EV-ORD-308"), Basis("ORD-T4"), Basis("ERR-BIZ")]
+        public void OrdTfSave_編集で出荷済の受注はERR_BIZで止まり受注と明細は何も更新されない(string shipped)
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12), m = L(c.P2, 50.00m, 0.25f, 2);
+            int px = data.NewProduct(mark: 'X', unitPrice: 20.00m);
+            string k2 = data.NewCustomer('K');
+            int o = NewShippedOrder(c, shipped);
+            data.NewDetail(o, a.P, a.Price, a.Qty, a.Disc);
+            data.NewDetail(o, m.P, m.Price, m.Qty, m.Disc);
+            TestData.OrderRow row0 = TestData.GetOrder(o);
+            List<TestData.DetailRow> ds0 = TestData.GetDetails(o);
+            Assert.That(row0.RowVersion, Is.EqualTo(1), "前提");
+            Assert.That(row0.ShippedDate, Is.Not.Null, "前提：出荷済");
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a, m }, pv =>
+            {
+                pv.CustomerID = k2;
+                pv.FreightText = "9.25";
+                pv.ShipName = "Changed Co";
+                pv.SaveLines = new List<OrdTfSaveLine> { WithQty(m, "9"), NewLine(px, "20.00", "0", "1") };
+                pv.DeletedProductIDs = new List<int> { a.P };
+            });
+
+            Assert.That(rv.ErrorFlag, Is.True);
+            Assert.That(rv.ErrorMessage, Is.EqualTo(MsgShipped));
+            AssertSameOrder(row0, TestData.GetOrder(o), "受注");
+            AssertSameDetails(ds0, TestData.GetDetails(o), "明細");
+        }
+
+        [Test, Basis("DEC-ORD-87"), Basis("DEC-ORD-100"), Basis("ERR-CONFLICT"), Basis("EV-ORD-308"), Basis("ORD-T4")]
+        public void OrdTfSave_編集で出荷済で行バージョンも古ければERR_CONFLICT()
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12);
+            int o = NewEditOrder(c, a);
+            TestData.ShipOrder(o);   // 他の利用者の出荷確定（出荷日＝今日・RowVersion 2）
+            TestData.OrderRow row0 = TestData.GetOrder(o);
+            List<TestData.DetailRow> ds0 = TestData.GetDetails(o);
+            Assert.That(row0.RowVersion, Is.EqualTo(2), "前提");
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a }, pv => pv.FreightText = "9.25");
+
+            Assert.That(rv.ErrorFlag, Is.True);
+            Assert.That(rv.ErrorMessage, Is.EqualTo(MsgConflict), "出荷済の文言ではない");
+            TestData.OrderRow row = TestData.GetOrder(o);
+            Assert.That(row.Freight, Is.EqualTo(5.00m));
+            Assert.That(row.RowVersion, Is.EqualTo(2));
+            Assert.That(row.ShippedDate, Is.EqualTo(DateTime.Today));
+            AssertSameOrder(row0, row, "受注");
+            AssertSameDetails(ds0, TestData.GetDetails(o), "明細");
+        }
+
+        [Test, Basis("DEC-ORD-100"), Basis("ORD-T4")]
+        public void OrdTfSave_編集で同じ顧客の別の受注が出荷済でも未出荷の受注は保存できる()
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12);
+            int o = NewEditOrder(c, a);
+            int o2 = NewShippedOrder(c, "2199/03/06");   // 同じ顧客・担当者・配送業者の出荷済の受注
+            data.NewDetail(o2, a.P, a.Price, a.Qty, a.Disc);
+            TestData.OrderRow row2 = TestData.GetOrder(o2);
+            List<TestData.DetailRow> ds2 = TestData.GetDetails(o2);
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a }, pv => pv.FreightText = "9.25");
+
+            Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage);
+            TestData.OrderRow row = TestData.GetOrder(o);
+            Assert.That(row.Freight, Is.EqualTo(9.25m));
+            Assert.That(row.RowVersion, Is.EqualTo(2));
+            AssertSameOrder(row2, TestData.GetOrder(o2), "o2");
+            AssertSameDetails(ds2, TestData.GetDetails(o2), "o2 の明細");
+        }
+
+        [Test, Basis("EV-ORD-308"), Basis("DEC-ORD-100"), Basis("ERR-VALIDATION")]
+        public void OrdTfSave_編集で出荷済の受注でも検証の違反が先に返る()
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12);
+            int o = NewShippedOrder(c, "2199/03/06");
+            data.NewDetail(o, a.P, a.Price, a.Qty, a.Disc);
+            TestData.OrderRow row0 = TestData.GetOrder(o);
+            List<TestData.DetailRow> ds0 = TestData.GetDetails(o);
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a }, pv => pv.FreightText = "-1");
+
+            Assert.That(rv.ErrorFlag, Is.True);
+            Assert.That(rv.ErrorFields, Is.EquivalentTo(new[] { "Freight" }), "検証の違反が先（手順 1）");
+            Assert.That(rv.ErrorMessage, Is.Not.EqualTo(MsgShipped), "出荷済の文言ではない");
+            AssertSameOrder(row0, TestData.GetOrder(o), "受注");
+            AssertSameDetails(ds0, TestData.GetDetails(o), "明細");
+        }
+
+        [Test, Basis("DEC-ORD-100"), Basis("EV-ORD-308")]
+        public void OrdTfSave_登録は出荷済の受注のIDが付いていても新しい受注が入る()
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12);
+            int o2 = NewShippedOrder(c, "2199/03/06");
+            data.NewDetail(o2, a.P, a.Price, a.Qty, a.Disc);
+            TestData.OrderRow row2 = TestData.GetOrder(o2);
+            List<TestData.DetailRow> ds2 = TestData.GetDetails(o2);
+
+            OrdTfReturnValue rv = SaveV(c, pv => pv.OrderID = o2);   // 登録（Mode = "new"）に受注 ID を付ける
+
+            TestData.OrderRow row = AssertSaved(rv);
+            Assert.That(rv.OrderID, Is.Not.EqualTo(o2), "新しい受注");
+            Assert.That(row.ShippedDate, Is.Null);
+            Assert.That(row.RowVersion, Is.EqualTo(1));
+            Assert.That(TestData.GetDetails(rv.OrderID).Count, Is.EqualTo(1));
+            AssertSameOrder(row2, TestData.GetOrder(o2), "o2");
+            AssertSameDetails(ds2, TestData.GetDetails(o2), "o2 の明細");
         }
 
         [Test, Basis("VAL-NUMERIC"), Basis("EV-ORD-308")]
