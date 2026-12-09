@@ -1,6 +1,6 @@
 # テスト仕様：受注管理の残りを作り終える・ケース 3 OrdTfComplete（ケース3：WebForms_Sample ＝ net48 ASP.NET Web Forms）
 
-起こした仕様の版：NorthwindDbSampleSpec@d535620（ブランチ proxy/ord-management。`DEC-CMN-16` を含む）。起こしたのは `LLD/EventSpec/Orders.md` の `EV-ORD-103`・`EV-ORD-206`・`EV-ORD-101`・`EV-ORD-102`、`LLD/UI_ElementsAndEventList/Orders.md` の `SC-ORD-01-B02`、`LLD/Decisions/Orders.md` の `DEC-ORD-03`・`DEC-ORD-19`・`DEC-ORD-22`、`LLD/Decisions/Common.md` の `DEC-CMN-04`・`DEC-CMN-05`・`DEC-CMN-12`・`DEC-CMN-16`。本文と決定記録を合わせて読んだ。食い違いは見つけていない。
+起こした仕様の版：NorthwindDbSampleSpec@529ce4d（ブランチ proxy/ord-management。**初版は d535620 から起こし、529ce4d に追随した。d535620..529ce4d の差分は `LLD/Decisions.md` の件数と `LLD/Decisions/Common.md` の `DEC-CMN-17` の追加だけで、本文は変わっていない。`DEC-CMN-17` は、このテスト仕様の 4 章の D-1 に答えたもの（影響は CL-8 と 4 章だけ）。** `DEC-CMN-16` を含む）。以下は初版の起こし方：起こしたのは `LLD/EventSpec/Orders.md` の `EV-ORD-103`・`EV-ORD-206`・`EV-ORD-101`・`EV-ORD-102`、`LLD/UI_ElementsAndEventList/Orders.md` の `SC-ORD-01-B02`、`LLD/Decisions/Orders.md` の `DEC-ORD-03`・`DEC-ORD-19`・`DEC-ORD-22`、`LLD/Decisions/Common.md` の `DEC-CMN-04`・`DEC-CMN-05`・`DEC-CMN-12`・`DEC-CMN-16`・`DEC-CMN-17`。本文と決定記録を合わせて読んだ。食い違いは見つけていない。
 規約：[cmn-framework.md](./cmn-framework.md)「画面共通」「WebForms」（VerifyCaTddForOT@e2e3050）・[cmn-testfirst.md](./cmn-testfirst.md)。
 対象の仕様：[OrdTfComplete](./test3-testfirst-OrdTfComplete.md)（**このケースは A だけ**。B はケース 1 の回で 3 ケース共通の B 層に作った〔3bdfc2d。テストは `Shared/WSServer_sample.Tests/OrdTfBusinessTests.cs`〕ので、このケースでは作らない・テストしない。C はケース 2 だけ）。決定のレポート：[test3-testfirst-OrdTfComplete-decisions.md](./test3-testfirst-OrdTfComplete-decisions.md)（司令役が書く）。
 前の回のテスト仕様：[受注一覧（ケース3）](./test3-testfirst-OrdTf-webforms-tests.md)・[メッセージの重なり（ケース3）](./test3-testfirst-OrdTfMessagesCase13-webforms-tests.md)・[一覧の最新の仕様への追随（ケース3）](./test3-testfirst-OrdTfListCase13-webforms-tests.md)。同じ内容のケース 1 の回：[OrdTfComplete（ケース1）](./test3-testfirst-OrdTfComplete-mvc-tests.md)（承認・実装済み〔3bdfc2d〕。**期待の形の参考**。**この文書はその差分**で、書いていないケースは変えない）。**期待は仕様から起こし、ケース 1 から写したところは、このケースの作り（2 章・1.2 章）と 1 件ずつ突き合わせた**（突き合わせて変えた点は 2 章の表の下にまとめた）。
@@ -8,7 +8,7 @@
 対象：`SC-ORD-01-B02`（条件クリア）と `EV-ORD-103`（受注一覧。E2E）。
 範囲外：ケース 1・2、B（ケース 1 で済み）、C、一覧の条件検索の SQL（`OrdTfSearch.xml`・`OrdTfCount.xml`）、`footerScreen.master`・共通の JS・CSS、画面からの `DEC-ORD-100` の E2E、Windows Forms。
 
-> **この回の根拠の ID**：`EV-ORD-103`（手順 1〜3）、`SC-ORD-01-B02`（表示名「条件クリア」・配置「検索条件領域」・活性「常時」）、`SC-ORD-01-I01`〜`I08`、`EV-ORD-102`（手順 2 以降・手順 3 の並べ替えの維持・手順 5 の条件の保持）、`EV-ORD-101`（手順 7 の 0 件の知らせ）、`EV-ORD-104`（保持された条件でのページ移動）、`EV-ORD-106`・`EV-ORD-206`（詳細へ行って戻る）、`DEC-ORD-04`・`DEC-ORD-19`・`DEC-ORD-03`、`DEC-CMN-12` の理由（0 件の知らせは操作ごとに当たり直す）、`DEC-CMN-16`（前の検索のエラーを、条件クリアの後に残さない）、`DEC-CMN-04`・`DEC-CMN-05`（違反の表示先）、`DEC-ORD-09`（`MsgFormat`）、規約「画面共通」（入力支援のボタンはメインボタンに含まれず、画面定義書の配置に従う）、規約「WebForms」（二重送信の防止：`FxDoubleTransmissionCheck` を on にする）。
+> **この回の根拠の ID**：`EV-ORD-103`（手順 1〜3）、`SC-ORD-01-B02`（表示名「条件クリア」・配置「検索条件領域」・活性「常時」）、`SC-ORD-01-I01`〜`I08`、`EV-ORD-102`（手順 2 以降・手順 3 の並べ替えの維持・手順 5 の条件の保持）、`EV-ORD-101`（手順 7 の 0 件の知らせ）、`EV-ORD-104`（保持された条件でのページ移動）、`EV-ORD-106`・`EV-ORD-206`（詳細へ行って戻る）、`DEC-ORD-04`・`DEC-ORD-19`・`DEC-ORD-03`、`DEC-CMN-12` の理由（0 件の知らせは操作ごとに当たり直す）、`DEC-CMN-16`（前の検索のエラーを、条件クリアの後に残さない）、`DEC-CMN-17`（一覧へ戻ったときに出ている操作の結果の知らせを、一覧での次の操作の後に残さない）、`DEC-ORD-22`、`EV-ORD-203`（手順 6）、`DEC-CMN-04`・`DEC-CMN-05`（違反の表示先）、`DEC-ORD-09`（`MsgFormat`）、規約「画面共通」（入力支援のボタンはメインボタンに含まれず、画面定義書の配置に従う）、規約「WebForms」（二重送信の防止：`FxDoubleTransmissionCheck` を on にする）。
 > **決まっていること（テストの前提。ケース 1 と同じ）**：
 > - `EV-ORD-103`：`I01`〜`I04` を未指定に、`I05` を「すべて」に戻す。並べ替えを既定（受注日の降順、同日は受注 ID の降順）に、ページを 1 に戻す。`EV-ORD-102` の手順 2 以降を条件なしで実行する（検証は無い）。
 > - `SC-ORD-01-B02`：表示名「条件クリア」、配置「検索条件領域」、活性「常時」。規約により、メインボタン（フッタの 5 つ）に含めない。
@@ -18,7 +18,7 @@
 
 ## 0. 進め方の前提
 
-- 作るのは、**E2E（A）の追加だけ**（`WebForms_Sample\WebForms_Sample.E2ETests\OrdTfScreenTests.cs` に足す）。P層の直し（`Aspx\OrdTf\OrdTf.aspx`・`OrdTf.aspx.cs`・`OrdTf.aspx.designer.cs`）は段 4。B層・SQL・`Shared\`・マスタページは変えない。**この段（段 1）ではテストのコードも実装も書かない。**
+- 作るのは、**E2E（A）の追加だけ**（`WebForms_Sample\WebForms_Sample.E2ETests\OrdTfScreenTests.cs` に足す。**CL-8 だけは、削除の操作の部品〔`AskDeleteAsync`・`AnswerAsync`・`ExpectConfirmMessageAsync`〕がある `OrdTfDetailScreenTests.cs` に足す**）。P層の直し（`Aspx\OrdTf\OrdTf.aspx`・`OrdTf.aspx.cs`・`OrdTf.aspx.designer.cs`）は段 4。B層・SQL・`Shared\`・マスタページは変えない。**この段（段 1）ではテストのコードも実装も書かない。**
 - 既存の補助（`Loc`・`Rows`・`Cell`・`SelectAsync`・`FillAsync`・`ClickAsync`〔押した後に POST の応答と読み込みの完了を待つ〕・`OpenAsync`・`SearchAsync`・`SortAsync`・`GoPageAsync`・`ExpectListAsync`・`Range`・`OpenBackAsync`・`ClickOrderIdAsync`・`MessageRows`・`SubmitGuard`・`TestData`・`Start2198`）を使う。テストのプロジェクト・アプリの起動（IIS Express）・ログイン・ブラウザ・日付の範囲（E2E は 2198 年）・逐次実行・待ち時間（`Expect` は 5 秒、ナビゲーションは 60 秒）は前の回のとおり。
 - **テストのデータは、テストが自分で作って消す**（`TestData` と `CleanUp`）。既存の行は書き換えない。件数は流す前後に `scripts/db-counts.ps1` で確かめる（始めの値は受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21。受注 ID の最大は進むので比べない）。**在庫の合計と未出荷が始めと同じか**を必ず見る。
 - **この段の確かめ**（2026-12-09 に、読むだけで行った）：`scripts/db-counts.ps1` の値は 受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21（最大 ID 11077）で始めの値どおり。テストは流していない。
@@ -52,9 +52,9 @@ Web Forms は、MVC と違い、**要求をまたいで状態が自動で持ち�
 | M：メッセージ（ViewState） | `#messageArea`（`runat="server"` の `div`）の `InnerHtml` と、`#OrderDateFromError`・`#OrderDateToError`（`Label.Text`）。`ClearMessages` が消すまで次のポストバックにも出る | ハンドラが `ClearMessages` を呼ばないと、**前の検索のエラーも 0 件の知らせも、クリアの応答に残る**（`DEC-CMN-16`・`EV-ORD-101` 手順 7） | CL-4（3 ケース） |
 | S：Session の一覧状態 | `OrdTfListState`。`RetainPage` が実行した検索のたびに保存する。詳細から戻る（`?back=1`）と復元される | クリアが `RetainPage` を通らないと、Session は前の条件のまま。詳細から戻ると前の条件・並べ替え・ページが復元される | CL-5 |
 | H：見えない hidden（`sortKey`・`openId`） | `HiddenField`。ポストバックで値が戻る | `sortKey` はクリアの後も前の列キーが残る。ただし読むのは `UOC_btnSortGo_Click` だけで、**押すたびに画面の script が値を入れてから送る**ので、前の値は使われない。`openId` も同じ（`UOC_btnOpenGo_Click`） | **経路にならない**（読んで確かめた。ケースにしない。8 章） |
-| B：戻ったときのメッセージ（Session） | `OrdTfBackError`・`OrdTfBackInfo`。`?back=1` の初期表示が取り出して消し、`AddMessage` で `#messageArea` に出す（以後は ViewState で持ち越される） | 削除の完了・ERR-NOTFOUND などの知らせが出ている一覧でクリアすると、**知らせがクリアの応答に残るか**は、`ClearMessages` を呼ぶかで決まる | **仕様が決めていない**（D-1。4 章） |
+| B：戻ったときのメッセージ（Session） | `OrdTfBackError`・`OrdTfBackInfo`。`?back=1` の初期表示が取り出して消し、`AddMessage` で `#messageArea` に出す（以後は ViewState で持ち越される） | 削除の完了・ERR-NOTFOUND などの知らせが出ている一覧でクリアすると、**知らせがクリアの応答に残るか**は、`ClearMessages` を呼ぶかで決まる | CL-8（`DEC-CMN-17` で決まった。4 章） |
 
-## 2. A：検索条件のクリア（E2E。`OrdTfScreenTests` に足す。7 メソッド・9 ケース）
+## 2. A：検索条件のクリア（E2E。CL-1〜CL-7 は `OrdTfScreenTests`、CL-8 は `OrdTfDetailScreenTests` に足す。8 メソッド・10 ケース）
 
 **足す補助（テストのコード。仕様ではない）**：`ClearAsync()`（`ClickAsync("#btnClear")`）、`BaselineAsync()`（20 行の受注 ID の並び・`#totalCount` の文字・`#pageInfo` の文字を、`Expect(Rows).ToHaveCountAsync(20)` の後に読む）、`ExpectInitialInputsAsync()`（5 つの入力が初期：`#CustomerID`・`#EmployeeID` の値が空、`#OrderDateFrom`・`#OrderDateTo` が空、`#ShippedStatus option:checked` のテキストが「すべて」）、`ExpectBaselineAsync(b)`（`#totalCount`・`#pageInfo` が b と同じ、一覧が b の並び、`#pageNo` の値が 1）。
 
@@ -69,6 +69,7 @@ Web Forms は、MVC と違い、**要求をまたいで状態が自動で持ち�
 | CL-5 | クリア_詳細から戻っても一覧はクリアした状態のまま | EV-ORD-103（手順 2・3：一覧状態もクリア）, EV-ORD-206, DEC-ORD-19, 画面遷移 F-2（一覧状態の保持）, EV-ORD-106 | 顧客 K の受注 45 件（2198 年） | (1) 一覧を開き、基準 b を読む。(2) 顧客 K で検索 → 「全 45 件」。(3) 見出し「受注 ID」で並べ替え → `#pageNo` に `2` を入れて Enter → 「2 / 3 ページ」。(4) `#btnClear` → `ExpectBaselineAsync(b)` を待つ。(5) 1 行目の受注 ID のリンクを押す（`ClickOrderIdAsync(0)`）→ 詳細（`#orderId` が押した ID）。(6) `#btnBack`（一覧へ戻る）を押す | 戻った一覧：5 つの入力が初期（顧客・担当者・日付が空、出荷状況「すべて」）、`ExpectBaselineAsync(b)`（条件なし・既定の並び・「1 / M ページ」・`#pageNo` = 1。クリアが Session の一覧状態〔`RetainPage` の `OrdTfListState.Save`。経路 S〕を更新していなければ、顧客 K・受注 ID の昇順・2 ページ目が復元される）。`#messageArea` に行が無い |
 | CL-6 | 送信_条件クリアの送信中の2回目の送信は止める | 規約：WebForms 二重送信の防止（`FxDoubleTransmissionCheck` = on）, EV-ORD-103 | 顧客 K の受注 2 件（2198 年）。基準 b は一覧の初期表示で読む | (1) 一覧を開き、b を読む。(2) K で検索 → 2 行を待つ。(3) `SubmitGuard.HoldAndCountPostsAsync(page, SubmitGuard.HoldMs)` → `SubmitGuard.ClickTwiceWhileSendingAsync(page, "#btnClear", posts)` | 応答の後（待ちは 10 秒）に一覧が 20 行になり（`ExpectBaselineAsync(b)`）、**`posts.Count` が 1**（2 回目の送信が止められた）。既存の `送信_送信中の2回目の送信は止める` と同じ形 |
 | CL-7 | 送信_条件クリアの送信で処理中ダイアログが出る | 規約：WebForms 二重送信の防止, EV-ORD-103 | CL-6 と同じ | (1)(2) は CL-6 と同じ。(3) `SubmitGuard.HoldPostsAsync(page, SubmitGuard.HoldMs)`・`WatchProgressDialogAsync` → `#btnClear` を `NoWaitAfter` で押す | `SubmitGuard.ExpectProgressDialogAsync` が通る（処理中ダイアログが出る。`Fx_OnSubmit` を通っている）。応答の後に `ExpectBaselineAsync(b)` |
+| CL-8 | クリア_削除して戻った一覧でクリアすると削除の完了の知らせは出ない（`OrdTfDetailScreenTests`） | DEC-CMN-17, DEC-ORD-22, EV-ORD-203（手順 6）, EV-ORD-206, EV-ORD-103 | 顧客 K の受注 2 件（`ids = NewOrdersSequence(k, 2, Start2198)`。`ids[1]` が新しい＝1 行目） | (1) 一覧を開き、K で検索 → 2 行。(2) 1 行目（`ids[1]`）の受注 ID を選び、詳細へ（`#orderId` = `ids[1]`）。(3) 削除（`AskDeleteAsync`）→ 確認メッセージ（`ExpectConfirmMessageAsync`）→ 承認（`AnswerAsync(true)`）→ 一覧へ戻る。(4) 戻った一覧で、`#messageArea` が「受注 ID `ids[1]` を削除しました。」の情報 1 行・`#CustomerID` が K・総件数「全 1 件」であることを確かめる。(5) `#btnClear` を押す | **待ち方：先に `#CustomerID` が空に戻る（入力が初期になる）のを待つ**（K の検索条件が戻った画面から、クリアの応答の画面に替わったことの印。戻った一覧の削除の完了の知らせは、クリアの前から出ているので、新しい画面を待たずに不在を確かめると見逃す）。その後：5 つの入力が初期（`#OrderDateFrom`・`#OrderDateTo` が空、出荷状況「すべて」）、一覧が条件なしの 1 ページ目（20 行・`#pageNo` = 1・総件数が「全 1 件」でない・1 行目が `ids[0]`＝残った K の受注。2198 年の受注は新しい順で先頭に並ぶ）、**`#messageArea` に行が無い**（`DEC-CMN-17`：削除の完了の知らせは、クリアの応答に出ない。クリアの結果は 0 件でないので、0 件の知らせも無い）、`#OrderDateFromError`・`#OrderDateToError` が空。DB：`ids[1]` の受注は 0 件（削除は済み。読むだけで書き換えない）。**ほかの操作（検索・ページ移動・並べ替え）で知らせが消えることは、この回の範囲が条件クリアなので、新しい期待にしない**（`DEC-CMN-17` は 3 つとも消すと決めた。既存のテストが見ていない分は、この回では足さない） |
 
 **ケース 1（MVC）の表との突き合わせで変えた点**：
 
@@ -77,7 +78,8 @@ Web Forms は、MVC と違い、**要求をまたいで状態が自動で持ち�
 - CL-4：期待・待ち方は同じ。**確かめる対象の持ち越しの経路が違う**（MVC は要求ごとにモデルを作り直すので、持ち越す仕組みを足さない限り出ない。Web Forms は ViewState で持ち越すので、`ClearMessages` を呼ばないと出る）。ケースは同じで、落ちる原因が違う。
 - MVC の CL-1 の「`#btnClear` を見えない検索ボタンより後ろ」は、Web Forms では契約にしない（`defaultbutton="btnMain1"`。1.1）。
 
-- 範囲：CL-1〜CL-5 は仕様の振る舞い、CL-6・7 は送信の決まり（足した送信元を二重送信の防止から外さない）。**前の検索のエラーが残っているときのクリアの扱いは `DEC-CMN-16`（消す）で決まった**（CL-4 の `"関連チェック"`・`"項目の違反"` が確かめる）。
+- **CL-8 はケース 1 の表に無い**（MVC は要求ごとにモデルを作り直すので、戻ったときの知らせはクリアの応答に出ない。Web Forms は `#messageArea` の `InnerHtml` が ViewState で持ち越されるので、`ClearMessages` を呼ばないと残る。経路 B）。ケース 1・2 には、`DEC-CMN-17` の結果として、同じ期待を足す回があるかを司令役が決める。
+- 範囲：CL-1〜CL-5・CL-8 は仕様の振る舞い、CL-6・7 は送信の決まり（足した送信元を二重送信の防止から外さない）。**前の検索のエラーが残っているときのクリアの扱いは `DEC-CMN-16`（消す）で決まった**（CL-4 の `"関連チェック"`・`"項目の違反"` が確かめる）。
 - 受注 ID のリンク（CL-5 の 5）が指す受注は、基準 b の 1 行目。詳細は読むだけで、DB を書き換えない。
 - 状態を変える要求の CSRF 対策：条件クリアが変えるのは、その利用者の一覧状態（ViewState・Session）だけで、DB は書き換えない。Web Forms の既存のボタン（`btnNew`・`btnMain1` など）と同じ仕組み（`WebCustomButton`・フォームのポストバック）に乗せる。**今の作りに `ViewStateUserKey` などの設定は見つけていない**（`WebForms_Sample` の `.cs`・`.config`・`.master` を検索した）ので、既存のボタンと同じ水準で、この回で足さない（ケースにしない）。**段 4 のレビューで、`#btnClear` が既存のボタンと同じ経路に乗っていて、`GET` で状態を変えていないことを実装を読んで確かめる**（`QUALITY.md` 4 節）。
 
@@ -98,33 +100,34 @@ Web Forms は、MVC と違い、**要求をまたいで状態が自動で持ち�
 
 ## 4. 仕様の決定の候補
 
-### D-1：受注一覧へ戻ったときに出ている知らせ（削除の完了・ERR-NOTFOUND など）が、条件クリアの応答に残るか
+### D-1：受注一覧へ戻ったときに出ている知らせ（削除の完了・ERR-NOTFOUND など）が、条件クリアの応答に残るか（**決まった：`DEC-CMN-17`＝1. 消す**。NorthwindDbSampleSpec@529ce4d。決めた者：代行。以下は上げたときの表）
 
 | 項目 | 内容 |
 | --- | --- |
 | 仕様の ID | `EV-ORD-206`・`EV-ORD-101`（`?back=1` の復帰）、`DEC-ORD-22`（削除の完了メッセージは情報）、`DEC-ORD-28`（ERR-NOTFOUND で一覧へ戻る）、`DEC-CMN-12`・`DEC-CMN-16`（前の**検索の**エラーを次の操作・条件クリアの後に消す）、`EV-ORD-103`（検証内容「なし」。出力 `I01`〜`I08`） |
-| 問い | 受注の削除の後に一覧へ戻ると「受注 ID nnn を削除しました。」（情報）が出る（編集の ERR-CONFLICT・ERR-NOTFOUND でも戻りのエラーが出る）。この知らせが出ている一覧で条件クリアを押したとき、クリアの応答に、その知らせを出し続けるか。`DEC-CMN-12`・`DEC-CMN-16` は**前の検索のエラー**（関連チェック・項目の違反）だけを決めていて、**操作の結果の知らせ（削除の完了・戻りのエラー）は決めていない** |
-| 起こる経路 | **実際に起こる**。Web Forms：詳細で削除 → `OrdTfListState.PutMessage` → `?back=1` の初期表示が取り出して `AddMessage` で `#messageArea` に出す（`messageArea` の `InnerHtml` は ViewState で持ち越される）→ 条件クリアのハンドラが `ClearMessages` を呼ぶかで、残る・消えるが決まる。今の `btnMain1`・並べ替え・ページ移動は先頭で `ClearMessages` を呼ぶので、**ほかの操作ではこの知らせは次の操作で消える**（既存のテスト `一覧_詳細から戻ると再検索される`・`削除_*` が戻った直後の表示を見るが、次の操作の後は見ない）。MVC（ケース 1・2）は要求ごとにモデルを作り直すので、クリアの応答にこの知らせは出ない（持ち越す仕組みを足さない限り）。**3 ケースで同じ結果にするには、決めておく必要がある** |
-| 選択肢 | 1. **消す**：クリアの応答に出さない（共通メッセージ領域は、クリアの結果に当たる知らせだけ＝0 件のときの 0 件の知らせだけ）。結果：削除の完了の知らせは、次の操作で消える（ほかの操作と同じ）。3 ケースで同じ。／ 2. **残す**：次に検索を実行するまで出し続ける。結果：条件クリアの一覧に「受注 ID nnn を削除しました。」が出る。MVC 2 つは持ち回る仕組み（`TempData` など）を足さないと同じにならない（今のクリアの作りを変える）。／ 3. **定めない**：テストの期待にしない（実装に任せる。3 ケースで結果が分かれうる） |
-| 推奨と理由 | **1（消す）**。`DEC-CMN-16` の理由（クリアの結果は条件なしの検索の結果で、その応答に出すのは結果の知らせ＝0 件の知らせだけ）と `DEC-CMN-12` の理由（知らせは 1 回の結果の知らせで、次の操作の後に残さない）が、この知らせにも当たる。「削除しました」は削除の結果の知らせで、クリアの結果ではない。ほかの操作（検索・ページ移動・並べ替え）が今も消すので、クリアだけ残すと不揃いになる。**3（定めない）でも進められる**（その場合 Web Forms の実装は `ClearMessages` を先頭で呼ぶのが自然で、決まるまでケースにしない） |
-| 影響するケース | 決まれば、`クリア_削除の完了の知らせが出ていても...`（仮の名前）を足す（前提：K の受注 1 件を削除して一覧へ戻り、知らせを確かめ、クリア → `#messageArea` に行が無い〔選択肢 1〕）。**決まるまで足さない** |
+| 問い | 受注の削除の後に一覧へ戻ると「受注 ID nnn を削除しました。」（情報）が出る（編集の ERR-CONFLICT・ERR-NOTFOUND でも戻りのエラーが出る）。この知らせが出ている一覧で条件クリアを押したとき、クリアの応答に、その知らせを出し続けるか。`DEC-CMN-12`・`DEC-CMN-16` は**前の検索のエラー**だけを決めていて、**操作の結果の知らせは決めていない** |
+| 起こる経路 | **実際に起こる**（Web Forms）。詳細で削除 → `OrdTfListState.PutMessage` → `?back=1` の初期表示が取り出して `AddMessage` で `#messageArea` に出す（`InnerHtml` は ViewState で持ち越される）→ 条件クリアのハンドラが `ClearMessages` を呼ぶかで、残る・消えるが決まる。今の `btnMain1`・並べ替え・ページ移動は先頭で `ClearMessages` を呼ぶ。MVC（ケース 1・2）は要求ごとにモデルを作り直すので、クリアの応答には出ない |
+| 選択肢 | 1. 消す ／ 2. 残す（次に検索を実行するまで出し続ける） ／ 3. 定めない |
+| 推奨と理由 | 1（上げたときの推奨）。クリアの結果は条件なしの検索の結果で、出すのは結果の知らせ（0 件の知らせ）だけ。ほかの操作が今も消すので、クリアだけ残すと不揃いになる |
+| 決定（`DEC-CMN-17`） | **1. 消す**。一覧での次の操作（検索・条件クリア・ページ移動・ページ番号の入力・並べ替え）の応答では、共通メッセージ領域に、戻ったときの知らせを出さない（出すのは、その操作の結果に当たる知らせ〔検証の違反・0 件の知らせ〕だけ）。**推奨と同じ** |
+| 影響するケース | **CL-8**（足した。条件クリアについて。ほかの操作は、この回の範囲が条件クリアなので、新しい期待にしない） |
 
-**この回で人に上げる仕様の決定は D-1 の 1 件**。次の 2 点は、仕様から決まると読んだので候補にしない（読み違いならこの章に足す）：
+**この回で人に上げた仕様の決定は D-1 の 1 件**（決まった）。次の 2 点は、仕様から決まると読んだので候補にしない（読み違いならこの章に足す）：
 
 - 条件クリアの後に 0 件の知らせが残るか：`EV-ORD-101` 手順 7（0 件のときだけ出す）と `DEC-CMN-12` の理由から、残らない（CL-4 の `"0件"`）。
 - 前の検索のエラーが残るか：`DEC-CMN-16` が決めた（消す。CL-4 の `"関連チェック"`・`"項目の違反"`）。
 
 ## 5. 段 2（Red）の見込みと確かめ方
 
-**E2E 7 メソッド・9 ケースすべて Red。** 今の作りには `#btnClear` が無い。どのケースも `#btnClear` を押す前の `ClickAsync` 補助の `Expect(Loc("#btnClear")).ToBeEnabledAsync()`（CL-1 は `ToHaveCountAsync(1)`）で、**アサーションで落ちる**（`TimeoutException` でなく `Expect` の失敗。操作は必ず `Expect` で待ってから行う）。CL-2〜CL-5 は、基準 b を読み、条件を入れて検索するところまでは今の作りで通り、`#btnClear` の `Expect` で落ちる。B 層のテストは流さない（変えない）。
+**E2E 8 メソッド・10 ケースすべて Red。** 今の作りには `#btnClear` が無い。どのケースも `#btnClear` を押す前の `ClickAsync` 補助の `Expect(Loc("#btnClear")).ToBeEnabledAsync()`（CL-1 は `ToHaveCountAsync(1)`）で、**アサーションで落ちる**（`TimeoutException` でなく `Expect` の失敗。操作は必ず `Expect` で待ってから行う）。CL-2〜CL-5・CL-8 は、基準 b を読み、条件を入れて検索する（CL-8 は削除して一覧へ戻る）ところまでは今の作りで通り、`#btnClear` の `Expect` で落ちる。B 層のテストは流さない（変えない）。
 
-**段 2 は Red だけを確かめる**（`#btnClear` が無いために、9 件が `Expect` で落ちること）。段 2 で実装を一時的に書かない。
+**段 2 は Red だけを確かめる**（`#btnClear` が無いために、10 件が `Expect` で落ちること）。段 2 で実装を一時的に書かない。
 
 **壊す確かめ（段 4。Green の後、実装の `UOC_btnClear_Click` から 1 か所ずつ欠いて流し、狙ったケースが落ちることを見て戻す）**：Red は 1 つの理由（ボタンが無い）で落ちるだけで、クリアの中身を確かめられないため、**どのケースが、どの欠けで落ちるか**を、実際の実装に対して見る（ケース 1 の B-2〜B-5 の壊す確かめと同じ考え）。次の欠けを 1 つずつ入れた版で流し、戻す（戻したら更新時刻を今にし、`git diff` が 0 行であることを確かめる）。落ちた例（`But was:` の実際の値）は、段 4 で表の下に書く。
 
 | 一時的な欠け（案） | 落ちるはずのケース |
 | --- | --- |
-| `ClearMessages()` を呼ばない | CL-4（3 ケースとも。0 件の知らせ・関連チェック・項目の違反が残る） |
+| `ClearMessages()` を呼ばない | CL-4（3 ケースとも。0 件の知らせ・関連チェック・項目の違反が残る）・CL-8（削除の完了の知らせが残る） |
 | 入力欄を設定しない（ポストバックの値のまま） | CL-2・CL-4（`ExpectInitialInputsAsync`） |
 | `Retain(...)` で条件を未指定に直さない（入力欄だけ戻す） | CL-2 (6)（総件数が b と違う） |
 | `POrderDateTo` だけ直さない（ほかの P* は直す） | CL-2 (6)（総件数が b−10） |
@@ -136,7 +139,7 @@ Web Forms は、MVC と違い、**要求をまたいで状態が自動で持ち�
 
 - 件数：流す前後に `scripts/db-counts.ps1`。**在庫の合計と未出荷が始めと同じか**。受注 ID の最大は進むので比べない。
 - 全件の流しは 1 回だけ起動する。起動の前に、同じテストのプロセス（`iisexpress`・`testhost`・`dotnet test`・`vstest.console`）が残っていないことを確かめる。**このリポジトリの外の E2E（`C:\MultiPurposeAuthSite`）が動いていたら起動せず、司令役へ返す**（終わるまで待つのは司令役。30 分まで）。前の流しの IIS Express が終わってから次を起動する。
-- 段 2 の確かめの流し：`OrdTfScreenTests` の `クリア_`・`送信_条件クリア` だけ。全件（5 クラス）は段 4。Web アプリは、E2E の前に MSBuild で組み直す（net48 の `.aspx` は `aspnet_compiler` でも事前検証する）。
+- 段 2 の確かめの流し：`OrdTfScreenTests` の `クリア_`・`送信_条件クリア` と、`OrdTfDetailScreenTests` の `クリア_` だけ。全件（5 クラス）は段 4。Web アプリは、E2E の前に MSBuild で組み直す（net48 の `.aspx` は `aspnet_compiler` でも事前検証する）。
 
 ## 7. 期待値の変更
 
