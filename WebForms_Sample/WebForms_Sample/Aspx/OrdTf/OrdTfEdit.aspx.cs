@@ -14,6 +14,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/05  実装役            新規作成（EV-ORD-301〜309。OrdTfEditCase13 ケース 3。DEC-ORD-87〜90 を含む）
 //*  2026/12/07  実装役            保存の ERR-CONFLICT の後の読み直しで受注が消えていたとき、一覧に ERR-NOTFOUND と ERR-CONFLICT の 2 行を運ぶようにした（OrdTfShipFollowup ケース 3。DEC-ORD-93）
+//*  2026/12/09  実装役            編集の保存が出荷済の ERR-BIZ（DEC-ORD-100）で止まったとき、受注詳細へ戻してエラーを出す（DEC-ORD-101。OrdTfTidy）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -266,6 +267,13 @@ namespace WebForms_Sample.Aspx.OrdTf
             {
                 OrdTfListState.PutMessage(OrdTfListState.ErrorKey, rv.ErrorMessage);   // ERR-NOTFOUND：保持された一覧状態の一覧へ（DEC-ORD-28）
                 return ListBackUrl;
+            }
+
+            if (rv.ErrorMessageID == OrdTfBusiness.MsgIdShipped)
+            {
+                // ERR-BIZ（DB の受注が出荷済。DEC-ORD-100）：入力を捨て、受注詳細（照会）へ戻してエラーを 1 行出す（DEC-ORD-101）。詳細が DB の今の受注を出す
+                OrdTfDetailNotice.Put(true, rv.ErrorMessage);
+                return DetailUrl(m.OrderID);
             }
 
             // ERR-VALIDATION：更新せず、入力値を保持して画面に留まる。項目単位は項目の直下、関連チェック・個別は共通メッセージ領域（DEC-CMN-04・05）
