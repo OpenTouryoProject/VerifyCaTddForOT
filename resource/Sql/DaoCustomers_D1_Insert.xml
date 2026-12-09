@@ -1,0 +1,43 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ROOT>
+  -- DaoCustomers_D1_Insert
+  -- 2026/12/9 日立 太郎
+  INSERT INTO 
+    [Customers]
+      (
+        <DELCMA>
+          <INSCOL name="CustomerID">[CustomerID],</INSCOL>
+          <INSCOL name="CompanyName">[CompanyName],</INSCOL>
+          <INSCOL name="ContactName">[ContactName],</INSCOL>
+          <INSCOL name="ContactTitle">[ContactTitle],</INSCOL>
+          <INSCOL name="Address">[Address],</INSCOL>
+          <INSCOL name="City">[City],</INSCOL>
+          <INSCOL name="Region">[Region],</INSCOL>
+          <INSCOL name="PostalCode">[PostalCode],</INSCOL>
+          <INSCOL name="Country">[Country],</INSCOL>
+          <INSCOL name="Phone">[Phone],</INSCOL>
+          <INSCOL name="Fax">[Fax],</INSCOL>
+          [RowVersion],
+        </DELCMA>
+      )
+  VALUES
+      (
+        <DELCMA>
+          <IF>@CustomerID,<ELSE></ELSE></IF>
+          <IF>@CompanyName,<ELSE></ELSE></IF>
+          <IF>@ContactName,<ELSE></ELSE></IF>
+          <IF>@ContactTitle,<ELSE></ELSE></IF>
+          <IF>@Address,<ELSE></ELSE></IF>
+          <IF>@City,<ELSE></ELSE></IF>
+          <IF>@Region,<ELSE></ELSE></IF>
+          <IF>@PostalCode,<ELSE></ELSE></IF>
+          <IF>@Country,<ELSE></ELSE></IF>
+          <IF>@Phone,<ELSE></ELSE></IF>
+          <IF>@Fax,<ELSE></ELSE></IF>
+          RowVersion + 1,
+        </DELCMA>
+      )
+</ROOT>
+
+
+

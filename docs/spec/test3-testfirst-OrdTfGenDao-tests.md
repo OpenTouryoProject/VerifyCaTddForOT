@@ -12,7 +12,7 @@ B 層と D 層は 3 ケースで 1 つ（`Shared\`）。このテスト仕様も
 - 既存のケースの期待・`[Basis]`・名前は変えない（期待値の変更は無い）。足すだけ。
 - テストのコードはこの段では書かない。
 - **生成をやり直せるようにする（段 3 で使う。計画もこれを指す）**：
-  - テンプレートの写しの置き場：`tools/DaoGen/DGenTemplates/`。`OT_Tools/DGenTemplates/` のフォルダ全体の写しで、**直すのは `DaoTemplate3.cs` だけ**（クラス宣言を `namespace WSServer_sample.Dao { ... }` で包む。差分は 3 行の追加）。CLI が使うテンプレートは、ツールの設定 `appsettings.json` の `DaoTemplateFileName` が指す `DaoTemplate3.cs`（決定のレポートの回し方 0）。`/TEMPLATE` は `TemplateRootPath`（フォルダ）。
+  - テンプレートの写しの置き場：`tools/DaoGen/DGenTemplates/`。`OT_Tools/DGenTemplates/` の `DaoTemplate3.cs` と `d1`〜`d5`・`s1`〜`s4` のテンプレート 10 ファイルの写しで、**直すのは `DaoTemplate3.cs` だけ**（クラス宣言を `namespace WSServer_sample.Dao { ... }` で包む。差分は 3 行の追加）。CLI が使うテンプレートは、ツールの設定 `appsettings.json` の `DaoTemplateFileName` が指す `DaoTemplate3.cs`（決定のレポートの回し方 0）。`/TEMPLATE` は `TemplateRootPath`（フォルダ）。
   - `DAODEFGEN`（DB を読むだけ）：`OpenTouryo.DaoGen_Tool.exe /CUI /MODE DAODEFGEN /DAP SQL /CONNSTR "<アプリの appsettings.json の ConnectionString_SQL。Northwind2>" /TABLES "Orders,Order Details,Customers,Employees,Products" /OUTPUT <定義 CSV のパス>`
   - `DAOSQLGEN`：`OpenTouryo.DaoGen_Tool.exe /CUI /MODE DAOSQLGEN /DAP SQL /LANG CS /TSCOLNAME RowVersion /TSUPDMETHOD "RowVersion + 1" /DAODEF <定義 CSV のパス> /TEMPLATE tools/DaoGen/DGenTemplates /OUTPUT <出力フォルダ>`
   - パスの区切りは `/`（`\` はエスケープで消える）。標準出力は PowerShell の `*>&1` で受ける。`/HELP` か `/CUI` が無いと GUI が開いてハングする（スキル `opentouryo-daogen-cli`）。ツールは `OT_Tools/DaoGen_Tool/bin/Debug/net10.0-windows7.0/`。出力は一時フォルダに出して、`Shared/Dao/*.cs` と `resource/Sql/*` へ入れる（生成物を手で直さない）。
@@ -140,3 +140,46 @@ B 層のテスト名は `OrdTfBusinessTests` のケース名。E2E は 3 ケー�
 - 置き換えの後で**最初に流す前に**、`S3_Update`・`S4_Delete`・`D4_Delete`・`D5_SelCnt`・`D2_Select` を呼ぶ所ごとに、**主キーのプロパティを設定していることをコードで読んで確かめる**（読んだ結果を計画かテスト仕様に書く）。
 - 最初に流した**直後に** `scripts/db-counts.ps1` で件数を確かめる（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21）。ずれていたら、止めて司令役に報告する（自分で直さない）。
 - 計画（段 3）にも同じことを入れる。
+
+## 9. 段 4 の実測（置き換え・壊す確かめ・全件。2026-12-09 00:19〜01:55。計画：[docs/plan/test3-testfirst-OrdTfGenDao.md](../plan/test3-testfirst-OrdTfGenDao.md)）
+
+### 9.1 生成と置き換え
+- 生成：`DAODEFGEN`・`DAOSQLGEN` ともに終了コード 0、生成物 50 個（5 表 × `.cs` 1 + SQL 9）の実在を確かめた。手で直していない。テンプレートの写しは `tools/DaoGen/DGenTemplates/`（`DaoTemplate3.cs` に名前空間 `WSServer_sample.Dao` の 3 行を足した以外は原本どおり。0 章は初め「フォルダ全体」と書いていたが、使う 10 ファイルだけを写したので 0 章を直した）。
+- 入れた先：`.cs` 5 個を `Shared/Dao/`（UTF-8 BOM）、SQL 45 個を `resource/Sql/`（`DaoProducts_*` の既存 5 個は生成物で置き換え。使うコードは無い）。csproj は直していない（`Shared/Dao/**` のリンクで取り込まれる）。
+- 消した SQL（14）：`OrdTf` の `UpdateOrder`・`ShipUpdateOrder`・`ShipClearOrder`・`DeleteOrder`・`OrderCount`・`DeleteDetails`・`DeleteDetail`・`UpdateDetail`・`DetailProducts`・`Customer`・`Product`・`ExistsCustomer`・`ExistsEmployee`・`ExistsShipper`。
+- 組み：net10（`dotnet build`）エラー 0・警告 0、net48（MSBuild）エラー 0。
+
+### 9.2 8 章の確かめ（主キーの設定）
+`OrdTfBusiness.cs` の呼ぶ所を読んだ。受注の `S3_Update`（編集・出荷の確定・取消の 3 か所）と `S4_Delete` は `PK_OrderID`・`RowVersion` を設定。明細の `S3_Update`・`S4_Delete` は `PK_OrderID`・`PK_ProductID`（`RowVersion` は渡さない）。`D4_Delete`（明細の一括削除）・`D2_Select`（明細の読み込み）は `PK_OrderID` だけ。`S2_Select`（顧客・商品）は `PK_CustomerID`・`PK_ProductID`。`D5_SelCnt` 4 か所（受注・顧客・担当者・配送業者）は主キーを設定。設定し忘れは無い。
+
+### 9.3 B 層のテスト
+| 実行 | 時刻 | 結果 |
+| --- | --- | --- |
+| net10 全件（最初の流し） | 00:22:12〜00:23:39 | 361/361 合格（直後の件数は始めの値どおり） |
+| net48 全件 | 00:24:11〜00:25:19 | 361/361 合格 |
+
+### 9.4 壊す確かめ
+`OrdTfSave` の編集の `S3_Update` で `upd.RowVersion = pv.RowVersion;` を一時的にコメントにして net10 で全件（00:25:30〜）：2 件だけ落ちた（`OrdTfSave_編集で行バージョンが違えばERR_CONFLICTでロールバック`・`OrdTfSave_編集で保存の後は古い行バージョンで保存できない`。どちらも `Expected: True But was: False`＝競合を検知せず成功扱い）。期待どおりの理由。戻して更新時刻を今にし、退避した元と `diff` 一致・`BREAK` 0 件を確かめた。件数は始めの値どおり。
+
+### 9.5 E2E 全件（クラスごと。1 つのスクリプトを 1 回だけ起動。起動の前に iisexpress・testhost・vstest が残っていないことを確かめた）
+| ケース | クラス | 時刻 | 結果 |
+| --- | --- | --- | --- |
+| 1 MVC_Sample（net48） | 出荷 | 00:43:49〜00:46:58 | 63/63 |
+| | 編集 | 00:47:00〜00:51:17 | 97/97 |
+| | 一覧 | 00:51:18〜00:56:20 | 85/85 |
+| | 詳細 | 00:56:31〜00:58:39 | 39/39 |
+| | 帳票 | 00:58:41〜01:00:27 | 27/27 |
+| 3 WebForms_Sample（net48。`aspnet_compiler` 終了コード 0） | 出荷 | 01:02:08〜01:08:25 | 68/68 |
+| | 編集 | 01:08:27〜01:16:52 | 96/96 |
+| | 一覧 | 01:16:54〜01:25:34 | 85/85 |
+| | 詳細 | 01:25:36〜01:29:36 | 39/39 |
+| | 帳票 | 01:29:42〜01:33:45 | 27/27 |
+| 2 MVC_Sample_Core（net10） | 出荷 | 01:34:37〜01:37:41 | 53/53 |
+| | 編集 | 01:37:43〜01:45:31 | 95/96（1 件失敗。下） |
+| | 一覧 | 01:45:43〜01:52:12 | 106/106 |
+| | 詳細 | 01:52:13〜01:53:48 | 29/29 |
+| | 帳票 | 01:53:49〜01:54:41 | 21/21 |
+
+- 揺れ：ケース 2 の編集で `保存_送信中の2回目の送信は止める("登録")` が 1 件失敗（`PlaywrightException: Locator expected to be visible`、`#detailList`、10000ms。画面の読み込みの時間切れ）。**そのテストだけを 1 回流し直して合格**（2/2。01:54:57）。B 層の変更と結び付く失敗ではない（失敗は表示の待ち）。ほかに `TimeoutException` は無い。ケース 1 は 2 回流した：最初の流し（00:28:29〜00:43:21）は、結果の行を取り出すスクリプトの不備で合否の行が記録に残らなかった（件数は前後とも始めの値どおり）ため、00:43:47 から取り直した（上の表はこの 2 回目。1 回目と 2 回目は重なっていない）。
+- 件数：流しごとの前後とも始めの値どおり（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21。最大 ID 11077 のまま）。後片付けは流れ、残った行は無い。
+- **外のテストとの重なり**：`C:\MultiPurposeAuthSite` の E2E（`dotnet test`・testhost・iisexpress `/site:MPAS48` 2 つ。DB は Northwind2 ではない）が、ケース 1 の一覧（〜00:56）、ケース 3 の編集〜帳票（01:16〜01:33）、ケース 2 の出荷〜編集（01:37〜01:45）の各流しの前後に動いていた。ケース 2 の編集の失敗は、この重なりの中の時間切れの可能性がある（確かめていない）。

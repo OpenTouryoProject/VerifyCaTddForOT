@@ -1,7 +1,7 @@
-<?xml version="1.0" encoding="UTF-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <ROOT>
   -- DaoProducts_D1_Insert
-  -- 2013/1/10 日立 太郎
+  -- 2026/12/9 日立 太郎
   INSERT INTO 
     [Products]
       (
@@ -16,21 +16,23 @@
           <INSCOL name="UnitsOnOrder">[UnitsOnOrder],</INSCOL>
           <INSCOL name="ReorderLevel">[ReorderLevel],</INSCOL>
           <INSCOL name="Discontinued">[Discontinued],</INSCOL>
+          [RowVersion],
         </DELCMA>
       )
   VALUES
       (
         <DELCMA>
-          <IF>@ProductID,</IF>
-          <IF>@ProductName,</IF>
-          <IF>@SupplierID,</IF>
-          <IF>@CategoryID,</IF>
-          <IF>@QuantityPerUnit,</IF>
-          <IF>@UnitPrice,</IF>
-          <IF>@UnitsInStock,</IF>
-          <IF>@UnitsOnOrder,</IF>
-          <IF>@ReorderLevel,</IF>
-          <IF>@Discontinued,</IF>
+          <IF>@ProductID,<ELSE></ELSE></IF>
+          <IF>@ProductName,<ELSE></ELSE></IF>
+          <IF>@SupplierID,<ELSE></ELSE></IF>
+          <IF>@CategoryID,<ELSE></ELSE></IF>
+          <IF>@QuantityPerUnit,<ELSE></ELSE></IF>
+          <IF>@UnitPrice,<ELSE></ELSE></IF>
+          <IF>@UnitsInStock,<ELSE></ELSE></IF>
+          <IF>@UnitsOnOrder,<ELSE></ELSE></IF>
+          <IF>@ReorderLevel,<ELSE></ELSE></IF>
+          <IF>@Discontinued,<ELSE></ELSE></IF>
+          RowVersion + 1,
         </DELCMA>
       )
 </ROOT>

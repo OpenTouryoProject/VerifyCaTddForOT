@@ -28,6 +28,7 @@
 //**********************************************************************************
 
 using WSIFType_sample;
+using WSServer_sample.Dao;
 
 using System;
 using System.Collections.Generic;
@@ -341,26 +342,21 @@ namespace WSServer_sample.Business
             }
 
             // 手順 3：明細をすべて削除（ORD-T8：明細 → 受注の順）
-            CmnDao dao = new CmnDao(this.GetDam());
-            dao.SQLFileName = "OrdTfDeleteDetails.sql";
-            dao.SetParameter("OrderID", pv.OrderID);
-            dao.ExecInsUpDel_NonQuery();
+            // （自動生成の Dao：D4_Delete は設定した列だけが条件になる。PK_OrderID を必ず設定する）
+            DaoOrder_Details delDetails = new DaoOrder_Details(this.GetDam());
+            delDetails.PK_OrderID = pv.OrderID;
+            delDetails.D4_Delete();
 
             // 手順 4：受注を、主キーと保持していた行バージョンで削除（削除では RowVersion を更新しない）
-            dao = new CmnDao(this.GetDam());
-            dao.SQLFileName = "OrdTfDeleteOrder.sql";
-            dao.SetParameter("OrderID", pv.OrderID);
-            dao.SetParameter("RowVersion", pv.RowVersion);
-            int deleted = dao.ExecInsUpDel_NonQuery();
+            DaoOrders delOrder = new DaoOrders(this.GetDam());
+            delOrder.PK_OrderID = pv.OrderID;
+            delOrder.RowVersion = pv.RowVersion;   // 生成物の WHERE の RowVersion は <IF>。渡し忘れると競合を検知できない
+            int deleted = delOrder.S4_Delete();
 
             if (deleted == 0)
             {
                 // 0 件：ロールバック（業務例外でフレームワークが行う）し、受注の有無で ERR-CONFLICT と ERR-NOTFOUND を分ける
-                dao = new CmnDao(this.GetDam());
-                dao.SQLFileName = "OrdTfOrderCount.sql";
-                dao.SetParameter("OrderID", pv.OrderID);
-                int exists = Convert.ToInt32(dao.ExecSelectScalar());
-                if (exists > 0)
+                if (this.OrderExists(pv.OrderID))
                 {
                     throw new BusinessApplicationException(MsgIdConflict, MsgConflict, "");
                 }
@@ -462,7 +458,7 @@ namespace WSServer_sample.Business
             {
                 AddFieldError(rv, FieldShipVia, "配送業者は必須です。");   // VAL-REQUIRED
             }
-            else if (!TryParseInt(pv.ShipViaText, out shipVia) || !this.Exists("OrdTfExistsShipper.sql", "ShipperID", shipVia))
+            else if (!TryParseInt(pv.ShipViaText, out shipVia) || !this.ShipperExists(shipVia))
             {
                 AddFieldError(rv, FieldShipVia, "指定された配送業者は存在しません。");   // VAL-EXISTS
             }
@@ -488,14 +484,13 @@ namespace WSServer_sample.Business
             }
 
             // 手順 6：出荷日・配送業者・送料を更新する（RowVersion + 1）。0 件は手順 3 と同じ分岐
-            CmnDao upd = new CmnDao(this.GetDam());
-            upd.SQLFileName = "OrdTfShipUpdateOrder.sql";
-            upd.SetParameter("ShippedDate", shippedDate);
-            upd.SetParameter("ShipVia", shipVia);
-            upd.SetParameter("Freight", freight);
-            upd.SetParameter("OrderID", pv.OrderID);
-            upd.SetParameter("RowVersion", pv.RowVersion);
-            if (upd.ExecInsUpDel_NonQuery() == 0)
+            DaoOrders upd = new DaoOrders(this.GetDam());
+            upd.Set_ShippedDate_forUPD = shippedDate;
+            upd.Set_ShipVia_forUPD = shipVia;
+            upd.Set_Freight_forUPD = freight;
+            upd.PK_OrderID = pv.OrderID;
+            upd.RowVersion = pv.RowVersion;   // 生成物の WHERE の RowVersion は <IF>。必ず渡す
+            if (upd.S3_Update() == 0)
             {
                 this.ThrowConflictOrNotFound(pv.OrderID);
             }
@@ -535,11 +530,11 @@ namespace WSServer_sample.Business
             }
 
             // 手順 6：出荷日を NULL に戻す（ShipVia・Freight は変更しない。RowVersion + 1）。0 件は手順 3 と同じ分岐
-            CmnDao upd = new CmnDao(this.GetDam());
-            upd.SQLFileName = "OrdTfShipClearOrder.sql";
-            upd.SetParameter("OrderID", pv.OrderID);
-            upd.SetParameter("RowVersion", pv.RowVersion);
-            if (upd.ExecInsUpDel_NonQuery() == 0)
+            DaoOrders upd = new DaoOrders(this.GetDam());
+            upd.Set_ShippedDate_forUPD = DBNull.Value;   // NULL に戻す（C# の null でなく DBNull。null だと <IF> が ELSE を探して例外になる）
+            upd.PK_OrderID = pv.OrderID;
+            upd.RowVersion = pv.RowVersion;   // 生成物の WHERE の RowVersion は <IF>。必ず渡す
+            if (upd.S3_Update() == 0)
             {
                 this.ThrowConflictOrNotFound(pv.OrderID);
             }
@@ -604,7 +599,7 @@ namespace WSServer_sample.Business
         /// <summary>更新件数 0 件のとき：受注の有無で ERR-CONFLICT と ERR-NOTFOUND を分けて業務例外を投げる（共通仕様 9.1）</summary>
         private void ThrowConflictOrNotFound(int orderId)
         {
-            if (this.Exists("OrdTfOrderCount.sql", "OrderID", orderId))
+            if (this.OrderExists(orderId))
             {
                 throw new BusinessApplicationException(MsgIdConflict, MsgConflict, "");
             }
@@ -747,11 +742,10 @@ namespace WSServer_sample.Business
 
             // ↓業務処理-----------------------------------------------------
 
-            CmnDao dao = new CmnDao(this.GetDam());
-            dao.SQLFileName = "OrdTfCustomer.sql";
-            dao.SetParameter("CustomerID", pv.CustomerID);
+            DaoCustomers dao = new DaoCustomers(this.GetDam());
+            dao.PK_CustomerID = pv.CustomerID;
             DataTable dt = new DataTable();
-            dao.ExecSelectFill_DT(dt);
+            dao.S2_Select(dt);
             if (dt.Rows.Count == 0)
             {
                 throw new BusinessApplicationException(MsgIdNotFound, MsgNotFound, "");
@@ -784,11 +778,10 @@ namespace WSServer_sample.Business
 
             // ↓業務処理-----------------------------------------------------
 
-            CmnDao dao = new CmnDao(this.GetDam());
-            dao.SQLFileName = "OrdTfProduct.sql";
-            dao.SetParameter("ProductID", pv.ProductID);
+            DaoProducts dao = new DaoProducts(this.GetDam());
+            dao.PK_ProductID = pv.ProductID;
             DataTable dt = new DataTable();
-            dao.ExecSelectFill_DT(dt);
+            dao.S2_Select(dt);
             if (dt.Rows.Count == 0)
             {
                 throw new BusinessApplicationException(MsgIdNotFound, MsgNotFound, "");
@@ -843,19 +836,15 @@ namespace WSServer_sample.Business
             }
 
             // 手順 4-1：受注を、主キーと保持していた行バージョンで更新する（RowVersion + 1。出荷日は更新しない）
-            CmnDao upd = new CmnDao(this.GetDam());
-            upd.SQLFileName = "OrdTfUpdateOrder.sql";
-            SetOrderParameters(upd, v);
-            upd.SetParameter("OrderID", pv.OrderID);
-            upd.SetParameter("RowVersion", pv.RowVersion);
-            int updated = upd.ExecInsUpDel_NonQuery();
+            DaoOrders upd = new DaoOrders(this.GetDam());
+            SetOrderColumns(upd, v);
+            upd.PK_OrderID = pv.OrderID;
+            upd.RowVersion = pv.RowVersion;   // 生成物の WHERE の RowVersion は <IF>。必ず渡す（競合の検知）
+            int updated = upd.S3_Update();
             if (updated == 0)
             {
                 // 手順 4-2：0 件はロールバック（業務例外でフレームワークが行う）し、受注の有無で ERR-CONFLICT と ERR-NOTFOUND を分ける
-                CmnDao cnt = new CmnDao(this.GetDam());
-                cnt.SQLFileName = "OrdTfOrderCount.sql";
-                cnt.SetParameter("OrderID", pv.OrderID);
-                if (Convert.ToInt32(cnt.ExecSelectScalar()) > 0)
+                if (this.OrderExists(pv.OrderID))
                 {
                     throw new BusinessApplicationException(MsgIdConflict, MsgConflict, "");
                 }
@@ -885,14 +874,14 @@ namespace WSServer_sample.Business
             {
                 if (l.OriginalProductID.HasValue && l.OriginalProductID.Value == l.ProductID && l.Changed)
                 {
-                    CmnDao ud = new CmnDao(this.GetDam());
-                    ud.SQLFileName = "OrdTfUpdateDetail.sql";
-                    ud.SetParameter("OrderID", pv.OrderID);
-                    ud.SetParameter("ProductID", l.ProductID);
-                    ud.SetParameter("UnitPrice", l.UnitPrice);
-                    ud.SetParameter("Quantity", l.Quantity);
-                    ud.SetParameter("Discount", l.Discount);
-                    ud.ExecInsUpDel_NonQuery();
+                    // 明細の RowVersion は条件にしない（EV-ORD-308 手順 4-3。RowVersion を渡さない）
+                    DaoOrder_Details ud = new DaoOrder_Details(this.GetDam());
+                    ud.PK_OrderID = pv.OrderID;
+                    ud.PK_ProductID = l.ProductID;
+                    ud.Set_UnitPrice_forUPD = l.UnitPrice;
+                    ud.Set_Quantity_forUPD = l.Quantity;
+                    ud.Set_Discount_forUPD = l.Discount;
+                    ud.S3_Update();
                 }
             }
             foreach (SaveLineValues l in v.Lines)
@@ -1174,13 +1163,36 @@ namespace WSServer_sample.Business
             rv.ErrorFieldMessages.Add(message);
         }
 
-        /// <summary>件数を返す SQL（存在の確認）を実行して 0 より大きいか</summary>
-        private bool Exists(string sqlFile, string paramName, object value)
+        /// <summary>受注が（受注 ID だけで）存在するか。自動生成 Dao の D5_SelCnt（主キーだけを設定する）</summary>
+        private bool OrderExists(int orderId)
         {
-            CmnDao dao = new CmnDao(this.GetDam());
-            dao.SQLFileName = sqlFile;
-            dao.SetParameter(paramName, value);
-            return Convert.ToInt32(dao.ExecSelectScalar()) > 0;
+            DaoOrders dao = new DaoOrders(this.GetDam());
+            dao.PK_OrderID = orderId;
+            return Convert.ToInt32(dao.D5_SelCnt()) > 0;
+        }
+
+        /// <summary>顧客が存在するか（VAL-EXISTS）。D5_SelCnt（主キーだけ）</summary>
+        private bool CustomerExists(string customerId)
+        {
+            DaoCustomers dao = new DaoCustomers(this.GetDam());
+            dao.PK_CustomerID = customerId;
+            return Convert.ToInt32(dao.D5_SelCnt()) > 0;
+        }
+
+        /// <summary>担当者が存在するか（VAL-EXISTS）。D5_SelCnt（主キーだけ）</summary>
+        private bool EmployeeExists(int employeeId)
+        {
+            DaoEmployees dao = new DaoEmployees(this.GetDam());
+            dao.PK_EmployeeID = employeeId;
+            return Convert.ToInt32(dao.D5_SelCnt()) > 0;
+        }
+
+        /// <summary>配送業者が存在するか（VAL-EXISTS）。既存の DaoShippers の D5_SelCnt（主キーだけ）</summary>
+        private bool ShipperExists(int shipperId)
+        {
+            DaoShippers dao = new DaoShippers(this.GetDam());
+            dao.PK_ShipperID = shipperId;
+            return Convert.ToInt32(dao.D5_SelCnt()) > 0;
         }
 
         /// <summary>数値（10 進数）の解釈。符号と小数点だけを許す（通貨記号・桁区切りは受け付けない）</summary>
@@ -1207,13 +1219,13 @@ namespace WSServer_sample.Business
 
             // 顧客（必須・存在）
             if (string.IsNullOrWhiteSpace(pv.CustomerID)) AddFieldError(rv, "CustomerID", "顧客は必須です。");
-            else if (!this.Exists("OrdTfExistsCustomer.sql", "CustomerID", pv.CustomerID.Trim())) AddFieldError(rv, "CustomerID", "指定された顧客は存在しません。");
+            else if (!this.CustomerExists(pv.CustomerID.Trim())) AddFieldError(rv, "CustomerID", "指定された顧客は存在しません。");
             else v.CustomerID = pv.CustomerID.Trim();
 
             // 担当者（必須・存在）
             int employeeId;
             if (string.IsNullOrWhiteSpace(pv.EmployeeIDText)) AddFieldError(rv, "EmployeeID", "担当者は必須です。");
-            else if (!TryParseInt(pv.EmployeeIDText, out employeeId) || !this.Exists("OrdTfExistsEmployee.sql", "EmployeeID", employeeId))
+            else if (!TryParseInt(pv.EmployeeIDText, out employeeId) || !this.EmployeeExists(employeeId))
                 AddFieldError(rv, "EmployeeID", "指定された担当者は存在しません。");
             else v.EmployeeID = employeeId;
 
@@ -1235,7 +1247,7 @@ namespace WSServer_sample.Business
             if (!string.IsNullOrWhiteSpace(pv.ShipViaText))
             {
                 int shipVia;
-                if (!TryParseInt(pv.ShipViaText, out shipVia) || !this.Exists("OrdTfExistsShipper.sql", "ShipperID", shipVia))
+                if (!TryParseInt(pv.ShipViaText, out shipVia) || !this.ShipperExists(shipVia))
                     AddFieldError(rv, "ShipVia", "指定された配送業者は存在しません。");
                 else v.ShipVia = shipVia;
             }
@@ -1273,11 +1285,10 @@ namespace WSServer_sample.Business
                 else if (!TryParseInt(l.ProductIDText, out productId)) { AddFieldError(rv, key + "ProductID", "指定された商品は存在しません。"); ok = false; }
                 else
                 {
-                    CmnDao dao = new CmnDao(this.GetDam());
-                    dao.SQLFileName = "OrdTfProduct.sql";
-                    dao.SetParameter("ProductID", productId);
+                    DaoProducts dao = new DaoProducts(this.GetDam());
+                    dao.PK_ProductID = productId;
                     DataTable dt = new DataTable();
-                    dao.ExecSelectFill_DT(dt);
+                    dao.S2_Select(dt);
                     if (dt.Rows.Count == 0)
                     {
                         // 商品マスタに無い商品。読み込み時から存在し、商品を変えていない行（DB の Order Details で確かめた origins）には当てない（DEC-ORD-76）
@@ -1359,11 +1370,10 @@ namespace WSServer_sample.Business
         /// <summary>受注が今持っている明細の商品 ID（編集の保存のトランザクションの中で読む）</summary>
         private HashSet<int> LoadExistingProducts(int orderId)
         {
-            CmnDao dao = new CmnDao(this.GetDam());
-            dao.SQLFileName = "OrdTfDetailProducts.sql";
-            dao.SetParameter("OrderID", orderId);
+            DaoOrder_Details dao = new DaoOrder_Details(this.GetDam());
+            dao.PK_OrderID = orderId;   // D2_Select は設定した列だけが条件になる。受注の絞りに必須
             DataTable dt = new DataTable();
-            dao.ExecSelectFill_DT(dt);
+            dao.D2_Select(dt);
             HashSet<int> set = new HashSet<int>();
             foreach (DataRow dr in dt.Rows) set.Add(Convert.ToInt32(dr["ProductID"]));
             return set;
@@ -1398,6 +1408,23 @@ namespace WSServer_sample.Business
             dao.SetParameter("ShipCountry", (object)v.ShipCountry ?? DBNull.Value);
         }
 
+        /// <summary>受注の更新の SET 列を設定する（NULL は DBNull。ShippedDate は設定しない＝更新しない）</summary>
+        private static void SetOrderColumns(DaoOrders dao, SaveValues v)
+        {
+            dao.Set_CustomerID_forUPD = v.CustomerID;
+            dao.Set_EmployeeID_forUPD = v.EmployeeID;
+            dao.Set_OrderDate_forUPD = v.OrderDate;
+            dao.Set_RequiredDate_forUPD = v.RequiredDate.HasValue ? (object)v.RequiredDate.Value : DBNull.Value;
+            dao.Set_ShipVia_forUPD = v.ShipVia.HasValue ? (object)v.ShipVia.Value : DBNull.Value;
+            dao.Set_Freight_forUPD = v.Freight;
+            dao.Set_ShipName_forUPD = (object)v.ShipName ?? DBNull.Value;
+            dao.Set_ShipAddress_forUPD = (object)v.ShipAddress ?? DBNull.Value;
+            dao.Set_ShipCity_forUPD = (object)v.ShipCity ?? DBNull.Value;
+            dao.Set_ShipRegion_forUPD = (object)v.ShipRegion ?? DBNull.Value;
+            dao.Set_ShipPostalCode_forUPD = (object)v.ShipPostalCode ?? DBNull.Value;
+            dao.Set_ShipCountry_forUPD = (object)v.ShipCountry ?? DBNull.Value;
+        }
+
         /// <summary>明細 1 行を挿入する（RowVersion は列に含めない）</summary>
         private void InsertDetail(int orderId, SaveLineValues l)
         {
@@ -1414,11 +1441,10 @@ namespace WSServer_sample.Business
         /// <summary>明細 1 行を、受注 ID と商品 ID の一致で削除する</summary>
         private void DeleteDetail(int orderId, int productId)
         {
-            CmnDao dao = new CmnDao(this.GetDam());
-            dao.SQLFileName = "OrdTfDeleteDetail.sql";
-            dao.SetParameter("OrderID", orderId);
-            dao.SetParameter("ProductID", productId);
-            dao.ExecInsUpDel_NonQuery();
+            DaoOrder_Details dao = new DaoOrder_Details(this.GetDam());
+            dao.PK_OrderID = orderId;
+            dao.PK_ProductID = productId;
+            dao.S4_Delete();
         }
 
         #endregion

@@ -20,7 +20,7 @@ ProgramID は **`OrdTf`**（テスト先行。トランザクション2 の `Ord
 
 | 対象 | 名前 |
 | --- | --- |
-| 業務コードクラス | `OrdTfBusiness`（`MyFcBaseLogic` を継承。D層は CmnDao） |
+| 業務コードクラス | `OrdTfBusiness`（`MyFcBaseLogic` を継承。D層は、1 つの表への CRUD〔一覧の条件検索を除く〕は D層自動生成ツールで生成した Dao〔`DaoOrders` など。[OrdTfGenDao](./test3-testfirst-OrdTfGenDao.md)〕、ほか〔一覧の検索・登録・選択肢・結ぶ読み取り・ロック付きの読み取り・在庫の増減〕は CmnDao） |
 | B層のルート メソッド | `MethodName` = `OrdTfInit`（選択肢）・`OrdTfSearch`（検索。ページは `PageNo`） |
 | 引数クラス・戻り値クラス | `OrdTfParameterValue`・`OrdTfReturnValue` |
 | テストのプロジェクト・クラス | `<Webプロジェクト名>.Tests`・`OrdTfBusinessTests`、`<Webプロジェクト名>.E2ETests`・`OrdTfScreenTests`（B層を共用する構成では、`OrdTfBusinessTests` は `Shared\WSServer_sample.Tests\`） |

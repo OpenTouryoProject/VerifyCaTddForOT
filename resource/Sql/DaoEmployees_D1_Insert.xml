@@ -1,0 +1,57 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ROOT>
+  -- DaoEmployees_D1_Insert
+  -- 2026/12/9 日立 太郎
+  INSERT INTO 
+    [Employees]
+      (
+        <DELCMA>
+          <INSCOL name="EmployeeID">[EmployeeID],</INSCOL>
+          <INSCOL name="LastName">[LastName],</INSCOL>
+          <INSCOL name="FirstName">[FirstName],</INSCOL>
+          <INSCOL name="Title">[Title],</INSCOL>
+          <INSCOL name="TitleOfCourtesy">[TitleOfCourtesy],</INSCOL>
+          <INSCOL name="BirthDate">[BirthDate],</INSCOL>
+          <INSCOL name="HireDate">[HireDate],</INSCOL>
+          <INSCOL name="Address">[Address],</INSCOL>
+          <INSCOL name="City">[City],</INSCOL>
+          <INSCOL name="Region">[Region],</INSCOL>
+          <INSCOL name="PostalCode">[PostalCode],</INSCOL>
+          <INSCOL name="Country">[Country],</INSCOL>
+          <INSCOL name="HomePhone">[HomePhone],</INSCOL>
+          <INSCOL name="Extension">[Extension],</INSCOL>
+          <INSCOL name="Photo">[Photo],</INSCOL>
+          <INSCOL name="Notes">[Notes],</INSCOL>
+          <INSCOL name="ReportsTo">[ReportsTo],</INSCOL>
+          <INSCOL name="PhotoPath">[PhotoPath],</INSCOL>
+          [RowVersion],
+        </DELCMA>
+      )
+  VALUES
+      (
+        <DELCMA>
+          <IF>@EmployeeID,<ELSE></ELSE></IF>
+          <IF>@LastName,<ELSE></ELSE></IF>
+          <IF>@FirstName,<ELSE></ELSE></IF>
+          <IF>@Title,<ELSE></ELSE></IF>
+          <IF>@TitleOfCourtesy,<ELSE></ELSE></IF>
+          <IF>@BirthDate,<ELSE></ELSE></IF>
+          <IF>@HireDate,<ELSE></ELSE></IF>
+          <IF>@Address,<ELSE></ELSE></IF>
+          <IF>@City,<ELSE></ELSE></IF>
+          <IF>@Region,<ELSE></ELSE></IF>
+          <IF>@PostalCode,<ELSE></ELSE></IF>
+          <IF>@Country,<ELSE></ELSE></IF>
+          <IF>@HomePhone,<ELSE></ELSE></IF>
+          <IF>@Extension,<ELSE></ELSE></IF>
+          <IF>@Photo,<ELSE></ELSE></IF>
+          <IF>@Notes,<ELSE></ELSE></IF>
+          <IF>@ReportsTo,<ELSE></ELSE></IF>
+          <IF>@PhotoPath,<ELSE></ELSE></IF>
+          RowVersion + 1,
+        </DELCMA>
+      )
+</ROOT>
+
+
+

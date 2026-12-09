@@ -1,7 +1,7 @@
-<?xml version="1.0" encoding="UTF-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <ROOT>
   -- DaoProducts_S2_Select
-  -- 2013/1/10 日立 太郎
+  -- 2026/12/9 日立 太郎
   SELECT 
     [ProductID],
     [ProductName],
@@ -12,11 +12,13 @@
     [UnitsInStock],
     [UnitsOnOrder],
     [ReorderLevel],
-    [Discontinued]
+    [Discontinued],
+    [RowVersion]
   FROM
     [Products]
   <WHERE>
     WHERE
       [ProductID] = @ProductID
+      <IF>AND [RowVersion] = @RowVersion</IF>
   </WHERE>
 </ROOT>

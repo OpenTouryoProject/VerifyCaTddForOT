@@ -1,8 +1,9 @@
--- DaoProducts_S1_Insert
--- 2013/1/10 日立 太郎
+﻿-- DaoProducts_S1_Insert
+-- 2026/12/9 日立 太郎
 INSERT INTO 
   [Products]
     (
+      [ProductID],
       [ProductName],
       [SupplierID],
       [CategoryID],
@@ -11,10 +12,12 @@ INSERT INTO
       [UnitsInStock],
       [UnitsOnOrder],
       [ReorderLevel],
-      [Discontinued]
+      [Discontinued],
+      [RowVersion]
     )
 VALUES
     (
+      @ProductID,
       @ProductName,
       @SupplierID,
       @CategoryID,
@@ -23,5 +26,6 @@ VALUES
       @UnitsInStock,
       @UnitsOnOrder,
       @ReorderLevel,
-      @Discontinued
+      @Discontinued,
+      RowVersion + 1
     )

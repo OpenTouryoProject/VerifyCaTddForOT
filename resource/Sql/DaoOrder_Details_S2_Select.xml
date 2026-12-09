@@ -1,0 +1,20 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ROOT>
+  -- DaoOrder_Details_S2_Select
+  -- 2026/12/9 日立 太郎
+  SELECT 
+    [OrderID],
+    [ProductID],
+    [UnitPrice],
+    [Quantity],
+    [Discount],
+    [RowVersion]
+  FROM
+    [Order Details]
+  <WHERE>
+    WHERE
+      [OrderID] = @OrderID
+      AND [ProductID] = @ProductID
+      <IF>AND [RowVersion] = @RowVersion</IF>
+  </WHERE>
+</ROOT>

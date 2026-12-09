@@ -1,0 +1,25 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ROOT>
+  -- DaoCustomers_S2_Select
+  -- 2026/12/9 日立 太郎
+  SELECT 
+    [CustomerID],
+    [CompanyName],
+    [ContactName],
+    [ContactTitle],
+    [Address],
+    [City],
+    [Region],
+    [PostalCode],
+    [Country],
+    [Phone],
+    [Fax],
+    [RowVersion]
+  FROM
+    [Customers]
+  <WHERE>
+    WHERE
+      [CustomerID] = @CustomerID
+      <IF>AND [RowVersion] = @RowVersion</IF>
+  </WHERE>
+</ROOT>
