@@ -19,6 +19,7 @@
 //*  2026/12/04  実装役            受注日のエラー（asp:Label の Text）を HtmlEncode を通して入れるようにした（OrdTfDetailFollowup）
 //*  2026/12/06  実装役            10 列目「操作」の出荷更新ボタンと、出荷ステータス更新の子画面を閉じた後の再読み込みを足した（OrdTfShipCase13 ケース 3）
 //*  2026/12/07  実装役            一覧へ戻ったときのエラーを複数件運べるようにした（PutMessages。OrdTfShipFollowup ケース 3。DEC-ORD-93）
+//*  2026/12/09  実装役            検索条件のクリア（EV-ORD-103。UOC_btnClear_Click）を足した。入力欄・保持する条件（ViewState）・Session の一覧状態・メッセージを初期に戻す（OrdTfComplete）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -217,6 +218,36 @@ namespace WebForms_Sample.Aspx.OrdTf
         protected string UOC_btnNew_Click(FxEventArgs fxEventArgs)
         {
             return "~/Aspx/OrdTf/OrdTfEdit.aspx?mode=new";
+        }
+
+        /// <summary>
+        /// 検索条件のクリア（EV-ORD-103。SC-ORD-01-B02）。検索条件の領域の btnClear の Click
+        /// 条件を未指定・出荷状況を「すべて」・並べ替えを既定・ページを 1 に戻し、条件なしで検索し直す（検証は無い）。
+        /// 前の検索のエラー・一覧へ戻ったときの知らせは、クリアの応答に出さない（DEC-CMN-16・DEC-CMN-17。ViewState で持ち越されるため先頭で消す）。
+        /// 保持する条件（ViewState）と Session の一覧状態も、その状態にする（EV-ORD-102 手順 5。ExecuteSearch → RetainPage が Session に保存する）
+        /// </summary>
+        /// <param name="fxEventArgs">Event Handlerの共通引数</param>
+        /// <returns>URL（遷移しないので空）</returns>
+        protected string UOC_btnClear_Click(FxEventArgs fxEventArgs)
+        {
+            this.ClearMessages();
+
+            // 入力欄を未指定にする（ポストバックで入力された値が戻ってくるので、明示的に設定する）
+            SelectIfExists(this.CustomerID, "");
+            SelectIfExists(this.EmployeeID, "");
+            this.OrderDateFrom.Text = "";
+            this.OrderDateTo.Text = "";
+            this.ShippedStatus.SelectedValue = StatusValues[0];
+
+            // 保持する条件（最後に実行した検索の条件）と並べ替えを初期にする。ページ移動・並べ替えはこの値で検索する（DEC-ORD-04）
+            this.Retain("", "", "", "", StatusValues[0]);
+            this.PSortColumn = "";
+            this.PSortDescending = false;
+
+            // 条件なしで、ページ 1 を検索する（ページ番号の入力欄・一覧状態の Session もここで更新される）
+            this.ExecuteSearch(1);
+
+            return string.Empty;
         }
 
         /// <summary>

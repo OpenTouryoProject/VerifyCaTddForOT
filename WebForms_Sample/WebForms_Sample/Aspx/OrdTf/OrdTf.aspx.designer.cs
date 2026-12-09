@@ -141,6 +141,15 @@ namespace WebForms_Sample.Aspx.OrdTf
         protected global::System.Web.UI.WebControls.DropDownList ShippedStatus;
 
         /// <summary>
+        /// btnClear コントロール。
+        /// </summary>
+        /// <remarks>
+        /// 自動生成されたフィールド。
+        /// 変更するには、フィールドの宣言をデザイナー ファイルから分離コード ファイルに移動します。
+        /// </remarks>
+        protected global::Touryo.Infrastructure.CustomControl.WebCustomButton btnClear;
+
+        /// <summary>
         /// totalCount コントロール。
         /// </summary>
         /// <remarks>

@@ -32,7 +32,8 @@
         <cc1:WebCustomButton ID="btnNew" ClientIDMode="Static" runat="server" Text="新規登録" CssClass="btn btn-primary btn-sm" />
     </div>
 
-    <%-- 検索条件（SC-ORD-01-I01〜I05） --%>
+    <%-- 検索条件の領域（SC-ORD-01-I01〜I05 と、入力支援の条件クリア B02。検索結果は含まない） --%>
+    <div id="searchArea">
     <div class="row">
         <div class="form-group col-6">
             <label for="CustomerID">顧客</label>
@@ -58,6 +59,12 @@
             <label for="ShippedStatus">出荷状況</label>
             <asp:DropDownList ID="ShippedStatus" ClientIDMode="Static" runat="server" CssClass="form-control"></asp:DropDownList>
         </div>
+    </div>
+    <%-- 条件クリア（SC-ORD-01-B02。入力支援のボタンなので、メインボタン〔フッタの 5 つ〕に含めず、検索条件の領域に置く。規約「画面共通」。
+         EV-ORD-103：条件・並べ替え・ページを初期に戻して条件なしで検索し直す。接頭辞 btn でフレームワークが Click を自動結線する〔UOC_btnClear_Click〕） --%>
+    <div class="mb-2">
+        <cc1:WebCustomButton ID="btnClear" ClientIDMode="Static" runat="server" Text="条件クリア" CssClass="btn btn-outline-secondary btn-sm" />
+    </div>
     </div>
 
     <%-- 検索結果（SC-ORD-01-I06〜I08） --%>
