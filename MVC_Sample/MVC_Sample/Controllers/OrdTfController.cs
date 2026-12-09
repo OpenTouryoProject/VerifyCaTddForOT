@@ -24,6 +24,7 @@
 //*  2026/12/07  実装役            受注帳票プレビュー（SC-ORD-05）の最小の土台（ビルドが通り画面を開けるだけ。要素・ERR-NOTFOUND の分岐は段 4。OrdTfReportCase13）
 //*  2026/12/07  実装役            Report を実装（段 4。EV-ORD-501。受注 ID で B層が読み直す。ERR-NOTFOUND は保持された一覧状態で一覧へ。OrdTfReportCase13）
 //*  2026/12/09  実装役            検索条件のクリア（EV-ORD-103。Clear）を足した。一覧状態（hidden・Session）も条件なし・既定の並び・1 ページ目にする（OrdTfComplete）
+//*  2026/12/09  実装役            編集の保存が出荷済の ERR-BIZ（DEC-ORD-100）で止まったとき、受注詳細へ戻してエラーを出す（DEC-ORD-101。OrdTfTidy）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -724,6 +725,12 @@ namespace MVC_Sample.Controllers
             if (rv.ErrorMessageID == OrdTfBusiness.MsgIdNotFound)
             {
                 return this.BackWithMessage(rv.ErrorMessage, true);   // ERR-NOTFOUND：保持された一覧状態の一覧へ（DEC-ORD-28）
+            }
+            if (rv.ErrorMessageID == OrdTfBusiness.MsgIdShipped)
+            {
+                // ERR-BIZ（DB の受注が出荷済。DEC-ORD-100）：入力を捨て、受注詳細（照会）へ戻してエラーを 1 行出す（DEC-ORD-101）。詳細が DB の今の受注を出す
+                this.PushRow(TempDetailMessage, OrdTfMessageRow.Error(rv.ErrorMessage));
+                return this.RedirectToDetail(model.OrderID);
             }
 
             // ERR-VALIDATION：更新せず、入力値を保持して画面に留まる。項目単位は項目の直下、関連チェック・個別は共通メッセージ領域（DEC-CMN-04・05）
