@@ -13,7 +13,7 @@ namespace MVC_Sample.E2ETests
 {
     /// <summary>
     /// 受注詳細（登録・編集。SC-ORD-03）の画面のテスト（MVC_Sample ＝ net48 ASP.NET MVC 5）。
-    /// 仕様：docs/spec/test3-testfirst-OrdTfEditCase13-mvc-tests.md（NorthwindDbSampleSpec@80dbe49）の 4 章（C-1〜C-78。C-26〜C-28・C-73 は OrdTfDetailScreenTests）。
+    /// 仕様：docs/spec/test3-testfirst-OrdTfEditCase13-mvc-tests.md の 4 章（C-1〜C-78。C-26〜C-28・C-73 は OrdTfDetailScreenTests）。
     /// B層で確かめること（検証の全項目・金額の丸め・明細の行ごとの適用とロールバック）は繰り返さない。
     /// </summary>
     public class OrdTfEditScreenTests
@@ -1136,7 +1136,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ キャンセルで入力途中の日付（OrdTfEditFollowup）
-        // 仕様：docs/spec/test3-testfirst-OrdTfEditFollowup-mvc-tests.md（NorthwindDbSampleSpec@80dbe49）の 1 章（FU-1〜FU-4）。
+        // 仕様：docs/spec/test3-testfirst-OrdTfEditFollowup-mvc-tests.md の 1 章（FU-1〜FU-4）。
 
         /// <summary>要求納期が NULL の編集用の受注（ほかは NewEditOrder と同じ）</summary>
         private int NewEditOrderNoRequired(Ctx c)
@@ -1308,7 +1308,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注管理の直し（OrdTfRevise）
-        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md（NorthwindDbSampleSpec@9be21c0）の 3.2。
+        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md の 3.2。
 
         private const string MsgMissing = "商品マスタに無い商品の明細があります。";
 
@@ -1662,7 +1662,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ DEC-ORD-83（編集で付け替えた後に商品マスタに無い商品を選び直したとき）
-        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md（NorthwindDbSampleSpec@2388fa0）の 3.2。
+        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md の 3.2。
 
         /// <summary>受注 1 件（Ctx の K・E・S）に、存在する商品 A（在庫 20・単価 10.00・数量 2）と、消した商品 Za（単価 100.00・割引 0・数量 3）の明細を入れる。存在する商品 N（単価 15.00・在庫 20）も作る。Za を先に作る</summary>
         private int[] NewSwapOrder(Ctx c)
@@ -1740,7 +1740,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注管理のメッセージの重なり（OrdTfMessages）
-        // 仕様：docs/spec/test3-testfirst-OrdTfMessages-mvc-core-tests.md（NorthwindDbSampleSpec@3c81084）の 3.2〜3.4。
+        // 仕様：docs/spec/test3-testfirst-OrdTfMessages-mvc-core-tests.md の 3.2〜3.4。
 
         /// <summary>編集用の受注に、A（在庫 20・数量 qtyA）と、消した商品 Z（数量 1）の明細を入れる。A が行 0・Z が行 1 になる。{ 受注 ID, A, Z } を返す</summary>
         private int[] NewOrderAz(Ctx c, short qtyA)
@@ -1954,7 +1954,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注管理の二重送信の防止（OrdTfDoubleSubmit）
-        // 仕様：docs/spec/test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md（NorthwindDbSampleSpec@90a6525）の 4.4。
+        // 仕様：docs/spec/test3-testfirst-OrdTfDoubleSubmit-mvc-core-tests.md の 4.4。
 
         /// <summary>編集：K の受注 o に明細 2 行を入れ、編集を開いて送料を 9 に変える（保存ボタンを押す直前まで）</summary>
         private async Task<int> PrepareEditAsync(Ctx c)
@@ -2080,6 +2080,106 @@ namespace MVC_Sample.E2ETests
             Assert.That(row.ShipCity, Is.EqualTo("Chuo"));
             Assert.That(row.ShippedDate, Is.EqualTo(DateTime.Today));
             Assert.That(row.RowVersion, Is.EqualTo(shippedVersion));
+        }
+
+        // ================================================================ 出荷済の受注の編集の保存の ERR-BIZ（OrdTfTidy の A。DEC-ORD-100・DEC-ORD-101）
+        // 仕様：docs/spec/test3-testfirst-OrdTfTidy-mvc-tests.md の 2 章。
+
+        /// <summary>
+        /// 編集を開き、入力を前と違う値に変え、他の利用者が出荷日だけを入れた状態（RowVersion は動かさない）にして、保存する。
+        /// 保存の前の受注・明細の写しを返す（出荷日を入れた後）。
+        /// </summary>
+        private async Task<KeyValuePair<TestData.OrderRow, List<TestData.DetailRow>>> SaveAfterShippedDateOnlyAsync(int o)
+        {
+            await OpenEditAsync(o);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await SetAsync("#ShipCity", "Osaka");
+            await SetAsync("#Freight", "9.25");
+            await LineSetAsync(0, "line-quantity", "3");
+            TestData.SetShippedDate(o, DateTime.Today);
+            TestData.OrderRow before = TestData.GetOrder(o);
+            List<TestData.DetailRow> beforeDetails = TestData.GetDetails(o);
+            // 状況を作れたことの確かめ（保存の前）
+            Assert.That(before.ShippedDate, Is.EqualTo(DateTime.Today));
+            Assert.That(before.RowVersion, Is.EqualTo(1));
+            Assert.That(before.ShipCity, Is.EqualTo("Chuo"));
+            Assert.That(before.Freight, Is.EqualTo(5.00m));
+            Assert.That(beforeDetails.Count, Is.EqualTo(2));
+            Assert.That(beforeDetails.Select(d => d.Quantity).OrderBy(q => q).ToList(), Is.EqualTo(new List<int> { 1, 2 }));
+
+            await ClickSaveAndWaitPostAsync();
+            return new KeyValuePair<TestData.OrderRow, List<TestData.DetailRow>>(before, beforeDetails);
+        }
+
+        /// <summary>受注・明細が保存の前の写しのまま（受注の全列・明細の各行の全列）</summary>
+        private static void AssertNotWritten(int o, TestData.OrderRow before, List<TestData.DetailRow> beforeDetails)
+        {
+            TestData.OrderRow row = TestData.GetOrder(o);
+            Assert.That(row.CustomerID, Is.EqualTo(before.CustomerID));
+            Assert.That(row.EmployeeID, Is.EqualTo(before.EmployeeID));
+            Assert.That(row.OrderDate, Is.EqualTo(before.OrderDate));
+            Assert.That(row.RequiredDate, Is.EqualTo(before.RequiredDate));
+            Assert.That(row.ShippedDate, Is.EqualTo(before.ShippedDate));
+            Assert.That(row.ShipVia, Is.EqualTo(before.ShipVia));
+            Assert.That(row.Freight, Is.EqualTo(before.Freight));
+            Assert.That(row.ShipName, Is.EqualTo(before.ShipName));
+            Assert.That(row.ShipAddress, Is.EqualTo(before.ShipAddress));
+            Assert.That(row.ShipCity, Is.EqualTo(before.ShipCity));
+            Assert.That(row.ShipRegion, Is.EqualTo(before.ShipRegion));
+            Assert.That(row.ShipPostalCode, Is.EqualTo(before.ShipPostalCode));
+            Assert.That(row.ShipCountry, Is.EqualTo(before.ShipCountry));
+            Assert.That(row.RowVersion, Is.EqualTo(before.RowVersion));
+            List<TestData.DetailRow> now = TestData.GetDetails(o);
+            Assert.That(now.Count, Is.EqualTo(beforeDetails.Count));
+            foreach (TestData.DetailRow b in beforeDetails)
+            {
+                TestData.DetailRow n = now.Single(d => d.ProductID == b.ProductID);
+                Assert.That(n.UnitPrice, Is.EqualTo(b.UnitPrice));
+                Assert.That(n.Quantity, Is.EqualTo(b.Quantity));
+                Assert.That(n.Discount, Is.EqualTo(b.Discount));
+                Assert.That(n.RowVersion, Is.EqualTo(b.RowVersion));
+            }
+        }
+
+        private int NewShippedAfterOpenOrder(Ctx c)
+        {
+            int o = NewEditOrder(c);
+            data.NewDetail(o, c.P1, 10.00m, 1, 0f);
+            data.NewDetail(o, c.P2, 20.00m, 2, 0f);
+            return o;
+        }
+
+        [Test, Basis("DEC-ORD-100"), Basis("EV-ORD-308"), Basis("ERR-BIZ"), Basis("ORD-T4"), Basis("共通仕様 4 節（メッセージ表示）"), Basis("規約：画面共通")]
+        public async Task 保存_開いた後に出荷日だけが入った受注の保存は出荷済のエラーを出し受注と明細を書き換えない()
+        {
+            Ctx c = NewCtx();
+            int o = NewShippedAfterOpenOrder(c);
+
+            var before = await SaveAfterShippedDateOnlyAsync(o);
+
+            // 先に DB（受注が書き換わったために落ちていないことを示す）、次にメッセージ
+            AssertNotWritten(o, before.Key, before.Value);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgShipped));
+        }
+
+        [Test, Basis("DEC-ORD-101"), Basis("DEC-ORD-100"), Basis("EV-ORD-301"), Basis("DEC-ORD-87"), Basis("ORD-T4"), Basis("ERR-BIZ"), Basis("共通仕様 4 節（メッセージ表示）")]
+        public async Task 保存_開いた後に出荷日だけが入った受注の保存は受注詳細へ戻りERR_BIZを出す()
+        {
+            Ctx c = NewCtx();
+            int o = NewShippedAfterOpenOrder(c);
+
+            var before = await SaveAfterShippedDateOnlyAsync(o);
+
+            AssertNotWritten(o, before.Key, before.Value);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgShipped));
+            // 受注詳細（照会）へ戻り、入力は捨てて DB の今の受注を出す
+            await Expect(Loc("#detailList")).ToBeVisibleAsync();
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            await Expect(Loc("#CustomerID")).ToHaveCountAsync(0);
+            await Expect(Loc("#shipCity")).ToHaveTextAsync("Chuo");
+            await Expect(Loc("#freight")).ToHaveTextAsync("5.00");
+            await Expect(Loc("#shippedDate")).ToHaveTextAsync(DateTime.Today.ToString("yyyy/MM/dd"));
+            await Expect(DetailRows).ToHaveCountAsync(2);
         }
 
         [Test, Basis("規約：日付の入力（変換は yyyy-MM-dd に厳密に合う値だけ）"), Basis("DEC-ORD-29"), Basis("VAL-DATE"), Basis("DEC-CMN-05")]

@@ -15,6 +15,7 @@
 //*  2026/12/06  実装役            新規作成
 //*  2026/12/07  実装役            確定・取消の仕掛けの例外の扱い（OrdTfShipHook）
 //*  2026/12/08  実装役            仕掛けの部品を HookGuard にまとめた（OrdTfCleanup）
+//*  2026/12/09  実装役            コメントの仕様の版を消した（OrdTfTidy。TESTING.md 37 行）
 //**********************************************************************************
 
 using System;
@@ -32,7 +33,7 @@ namespace MVC_Sample.E2ETests
 {
     /// <summary>
     /// 出荷ステータス更新ダイアログ（SC-ORD-04。一覧の B04・詳細の B03 から開く）の画面のテスト（MVC_Sample ＝ net48 ASP.NET MVC 5）。
-    /// 仕様：docs/spec/test3-testfirst-OrdTfShipCase13-mvc-tests.md（NorthwindDbSampleSpec@a415b5d）の 4 章。
+    /// 仕様：docs/spec/test3-testfirst-OrdTfShipCase13-mvc-tests.md の 4 章。
     /// B層で確かめること（検証の全項目・在庫の加減算の値の細部・複数の不足の列挙・版数）は繰り返さない。
     /// </summary>
     public class OrdTfShipScreenTests

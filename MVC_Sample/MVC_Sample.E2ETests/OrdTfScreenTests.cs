@@ -11,7 +11,7 @@ namespace MVC_Sample.E2ETests
 {
     /// <summary>
     /// 受注一覧（SC-ORD-01）の画面のテスト（MVC_Sample ＝ net48 ASP.NET MVC）。
-    /// 仕様：docs/spec/test3-testfirst-OrdTf-mvc-tests.md（NorthwindDbSampleSpec@72e156e）の 4 章。
+    /// 仕様：docs/spec/test3-testfirst-OrdTf-mvc-tests.md の 4 章。
     /// B層で確かめること（抽出条件・並び・金額の計算・状況の判定）は繰り返さない。
     /// </summary>
     public class OrdTfScreenTests
@@ -697,7 +697,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注一覧の最新の仕様への追随（OrdTfListCase13）
-        // 仕様：docs/spec/test3-testfirst-OrdTfListCase13-mvc-tests.md（NorthwindDbSampleSpec@e88277a）の 3.2〜3.5。
+        // 仕様：docs/spec/test3-testfirst-OrdTfListCase13-mvc-tests.md の 3.2〜3.5。
 
         /// <summary>並べ替えの見出しの操作（#sort + 列のキー）を押す。要素が無いときは Expect で落ちる</summary>
         private async Task SortAsync(string key)
@@ -1513,7 +1513,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 受注詳細・新規登録への遷移（EV-ORD-106・107。OrdTfDetailCase13）
-        // 仕様：docs/spec/test3-testfirst-OrdTfDetailCase13-mvc-tests.md（NorthwindDbSampleSpec@de77dfc）の 4.2。
+        // 仕様：docs/spec/test3-testfirst-OrdTfDetailCase13-mvc-tests.md の 4.2。
 
         [Test, Basis("EV-ORD-106"), Basis("SC-ORD-01-I06")]
         public async Task 一覧_受注IDを選ぶと詳細へ遷移する()
@@ -1617,7 +1617,7 @@ namespace MVC_Sample.E2ETests
         }
 
         // ================================================================ 検索条件のクリア（EV-ORD-103。OrdTfComplete）
-        // 仕様：docs/spec/test3-testfirst-OrdTfComplete-mvc-tests.md の 2 章（NorthwindDbSampleSpec@d535620）。
+        // 仕様：docs/spec/test3-testfirst-OrdTfComplete-mvc-tests.md の 2 章。
 
         /// <summary>基準 b：条件なしの初期表示（20 行の受注 ID・総件数・ページ情報）</summary>
         private sealed class Baseline

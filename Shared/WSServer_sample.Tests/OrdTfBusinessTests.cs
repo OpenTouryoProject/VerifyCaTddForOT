@@ -12,7 +12,7 @@ namespace WSServer_sample.Tests
 {
     /// <summary>
     /// 受注一覧 OrdTf の B層（OrdTfBusiness）のルート メソッドの単体テスト。
-    /// 仕様：docs/spec/test3-testfirst-OrdTf-mvc-tests.md（NorthwindDbSampleSpec@72e156e）の 3 章。
+    /// 仕様：docs/spec/test3-testfirst-OrdTf-mvc-tests.md の 3 章。
     /// </summary>
     public class OrdTfBusinessTests
     {
@@ -1003,7 +1003,7 @@ namespace WSServer_sample.Tests
         }
 
         // ================================================================ 受注詳細（OrdTfDetail。EV-ORD-201）・削除（OrdTfDelete。EV-ORD-203）
-        // 仕様：docs/spec/test3-testfirst-OrdTfDetail-mvc-core-tests.md（NorthwindDbSampleSpec@ec66d6e）の 3 章。
+        // 仕様：docs/spec/test3-testfirst-OrdTfDetail-mvc-core-tests.md の 3 章。
 
         private const string MsgNotFound = "対象のデータは存在しません。";
         private const string MsgConflict = "他の利用者によって更新されています。最新の内容を読み込み直してください。";
@@ -1488,7 +1488,7 @@ namespace WSServer_sample.Tests
         }
 
         // ================================================================ 受注詳細（登録・編集。OrdTfEditInit・OrdTfCustomer・OrdTfProduct・OrdTfSave。EV-ORD-301〜308）
-        // 仕様：docs/spec/test3-testfirst-OrdTfEdit-mvc-core-tests.md（NorthwindDbSampleSpec@693e663）の 3 章。
+        // 仕様：docs/spec/test3-testfirst-OrdTfEdit-mvc-core-tests.md の 3 章。
 
         private const string MsgShipped = "出荷済の受注は編集できません。";
         private const string MsgDup = "同一商品の明細が重複しています。";
@@ -3165,7 +3165,7 @@ namespace WSServer_sample.Tests
         }
 
         // ================================================================ 出荷ステータス更新ダイアログ（OrdTfShip。EV-ORD-401〜403）
-        // 仕様：docs/spec/test3-testfirst-OrdTfShip-mvc-core-tests.md（NorthwindDbSampleSpec@2962688）の 3 章。
+        // 仕様：docs/spec/test3-testfirst-OrdTfShip-mvc-core-tests.md の 3 章。
 
         private const string MsgShort = "在庫が不足しています：";
         private const string MsgNotShipped = "この受注は出荷されていません。";
@@ -4295,7 +4295,7 @@ namespace WSServer_sample.Tests
         }
 
         // ================================================================ 受注帳票プレビュー（OrdTfReport。EV-ORD-501）
-        // 仕様：docs/spec/test3-testfirst-OrdTfReport-mvc-core-tests.md（NorthwindDbSampleSpec@b60c760）の 3 章。
+        // 仕様：docs/spec/test3-testfirst-OrdTfReport-mvc-core-tests.md の 3 章。
 
         private static OrdTfReturnValue Report(int orderId, DateTime? issueDate = null)
         {
@@ -4639,7 +4639,7 @@ namespace WSServer_sample.Tests
         }
 
         // ================================================================ 受注管理の直し（OrdTfRevise）
-        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md（NorthwindDbSampleSpec@9be21c0）の 3.1。
+        // 仕様：docs/spec/test3-testfirst-OrdTfRevise-mvc-core-tests.md の 3.1。
 
         private static string MissingName(int productId)
         {
@@ -5075,7 +5075,7 @@ namespace WSServer_sample.Tests
         }
 
         // ================================================================ 受注管理の D 層を自動生成の Dao に置き換える回の守り（OrdTfGenDao）
-        // 仕様：docs/spec/test3-testfirst-OrdTfGenDao-tests.md（NorthwindDbSampleSpec@77d462b）の 3 章。置き換える前の今の作りで通る（振る舞いを変えない回）。
+        // 仕様：docs/spec/test3-testfirst-OrdTfGenDao-tests.md の 3 章。置き換える前の今の作りで通る（振る舞いを変えない回）。
 
         [Test, Basis("EV-ORD-308"), Basis("OD-T6")]
         public void OrdTfSave_編集で明細の行バージョンが進んでいても明細を更新できる()
