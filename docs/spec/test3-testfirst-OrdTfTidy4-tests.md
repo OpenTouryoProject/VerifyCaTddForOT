@@ -168,3 +168,36 @@ B層のテスト（net10）の全体：382 件を 12 回（`Name~<メソッド�
 - 戻した後の結果：上の 11.2 の全件（382 件）は、戻した後の版で流した値（成功 374・失敗 8）。壊した版の結果は含めない。
 - 期待値の変更：無い（ケースの追加だけ）。
 
+## 12. 段 3・4 の結果（2026-12-10。直した版 `Shared/Business/OrdTfBusiness.cs` の全件）
+
+実装：計画 [docs/plan/test3-testfirst-OrdTfTidy4.md](../plan/test3-testfirst-OrdTfTidy4.md)。A は `ValidateSave` の `seen` の初期化に、残る既存の明細（`existing` −名乗りが認められた商品−削除の印の商品）を入れた。B は `UOC_OrdTfShipSave` の送料の検査に `freight > MaxMoney`（922337203685477）を足した（`MaxMoney` を共有）。テスト・P層・SQL・生成した Dao は変えていない。
+
+### 12.1 B層のテスト（全件。1 回 2 分未満に 12 回に分けた。`Name~<メソッド名の前半>_`。合計は `--list-tests` の 382 と一致）
+
+| ランタイム | 結果 |
+| --- | --- |
+| net10（MVC_Sample_Core.Tests） | 合格 382・失敗 0。段 2 で落ちた 8 件（A-1 の 3 件・B-2 の 4 件・B-3）が通った |
+| net48（MVC_Sample.Tests。MSBuild で組んで `dotnet test --no-build`） | 合格 382・失敗 0 |
+
+内訳（件数）：`OrdTfSave_` 118・`OrdTfSearch_` 82・`OrdTfShipSave_` 48・`OrdTfDetail_` 34・`OrdTfShipInit_` 31・`OrdTfReport_` 22・`OrdTfEditInit_` 17・`OrdTfShipCancel_` 11・`OrdTfDelete_` 8・`OrdTfInit_` 4・`OrdTfCustomer_` 4・`OrdTfProduct_` 3。
+
+### 12.2 E2E（`OrdTfEditScreenTests`・`OrdTfShipScreenTests`。各 Web を直した版で組み直してから）
+
+各 Web の組み直し：MVC_Sample と WebForms_Sample は MSBuild（`-restore`）で Web と E2ETests を、MVC_Sample_Core は `dotnet build`。いずれも成功（警告は `NoWaitAfter` の古い形式のみ）。流しは `FullyQualifiedName~.<クラス>.<名前の前半>_` の前方一致で、1 回ずつ別のコマンド。起動の前に、起動と別のコマンドで、外の E2E・外のリポジトリの組み立て・テストのプロセスが 0 件（確認：`iisexpress`・`testhost`・`vstest`・`node`・`MSBuild`・`aspnet_compiler`・この回の `dotnet test`/`build`/`run`・`C:\MultiPurposeAuthSite`・`C:\OpenTouryo` 配下・`2_RunAllTests`・Playwright の headless の `msedge`。常駐の監視の cmd は数えない）で、物理メモリの空きが 2 GB 以上（4.85〜6.44 GB）であることを確かめた。
+
+| ケース | クラス | 回（件数） | 結果 | 時間 |
+| --- | --- | --- | --- | --- |
+| 1（MVC_Sample） | Ship | 確定 26／表示・取消・閉じる 28／一覧・出荷・詳細 9（合計 63＝`--list-tests`） | 全部成功 | 75 s・68 s・40 s |
+| 1 | Edit | 保存 1（`ERR`・`他`・`出荷`・`受注日`・`完了`・`形式`・`必須`・`検証`）16／保存 2（残り）16／編集・詳細の編集 18／キャンセル・日付入力途中 15／顧客選択・商品選択・在庫超過 21／明細の再計算・送料・警告・登録・明細行削除・明細行追加 14（合計 100） | 全部成功 | 63・65・50・57・54・40 s |
+| 2（MVC_Sample_Core） | Ship | 確定 20／表示・取消・閉じる 24／一覧・出荷・詳細 9（合計 53） | 全部成功 | 67・78・49 s |
+| 2 | Edit | 保存 1 14／保存 2 16／編集・詳細の編集 20／キャンセル 14／顧客選択ほか 21／明細ほか 14（合計 99） | 全部成功 | 71・88・74・59・56・50 s |
+| 3（WebForms_Sample） | Ship | 確定 27／表示・取消・閉じる 29／一覧・出荷・子画面・詳細 12（合計 68） | 全部成功 | 143・117・61 s |
+| 3 | Edit | 保存 1 16／保存 2 16（保存の 32 件を 16 件ずつ 2 回）／編集 17／キャンセル・日付入力途中 15／顧客選択ほか 21／明細ほか 14（合計 99） | 全部成功 | 101・101・72・82・78・59 s |
+
+- **揺れ**：`TimeoutException` 0 件・温めのやり直し 0 件（ケース 3 の温め〔WU-1〕は 4391〜5985 ms で通った）・`Expect` 以外の例外 0 件。**1 回目で落ちて流し直したら通ったものは無い**（再開後の流しは 1 回ずつ。再開前の別の流しは次の行）。
+- **DB 接続の失敗（環境の事故。流し直した）**：最初の流し（ケース 1 の `OrdTfShipScreenTests` の確定 26 件）で 4 件が `Microsoft.Data.SqlClient.SqlException : サーバーとの接続を正常に確立しましたが、ログイン前のハンドシェイク中にエラーが発生しました。 (provider: TCP プロバイダー, error: 0 - …`（EvtID 10053）で落ちた（`確定_一覧から確定すると完了と0件の知らせが両方出る`・`確定_一覧状態を保って一覧へ戻る`・`確定_競合は最新を再表示する`・`確定_検証エラーの後に直せば確定できる`）。SQL Server のコンテナが Docker の側で再起動した時刻（13:35 ごろ）と重なっていた。流す前の `db-counts` も一度読めなかったが、流した後は始めの値のとおり（テストのデータの残りなし）。実装の誤りではなく、同じ 26 件を流し直して全部成功した。
+- **外の E2E との重なり**：上の流しの後に、外の E2E（`C:\MultiPurposeAuthSite` の `2_RunAllTests.ps1` と `dotnet build`）が始まっていたので、起動せず司令役へ返した。14:07 に終わってから再開した（再開後の流しの前は、毎回 0 件）。
+- **流しの途中に外の E2E が始まらなかったかの確かめ**（起動の前の確かめだけでは見えない）：各流しの出力ファイルの更新時刻（＝終わり）から、流しの範囲を出した（14:08〜14:44。ケース 1：14:08〜14:18、ケース 2：14:18〜14:30、ケース 3：14:30〜14:44）。いま動いている外の E2E のプロセス（`2_RunAllTests.ps1` の powershell・`iisexpress`・`dotnet`・`testhost`・`node`。Win32_Process の CreationDate）の起動時刻は 15:20:54〜15:30:48 で、**いずれも私の流しの範囲（〜14:44:22）より後なので、いま動いているものとは重ならない**。**すでに終わった外の E2E の起動時刻は、この方法では見えない**（プロセスが残っていない）。範囲の始めの 14:07 に外の E2E が 0 件だったことは、司令役の記録に依る。**流しの途中に始まって終わった外の E2E が無かったことは、確かめていない**（各流しの前に 0 件だったことだけ。落ちた流しも無く、揺れの兆し〔`TimeoutException`・温めのやり直し〕も無かった）。
+- 件数（`scripts/db-counts.ps1`）：すべての流しの前後で `Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21 MaxOrderID=11077`（始めの値と同じ。テストのデータの残りなし）。
+- 期待値の変更：無い（ケースの追加だけ。実装を通すためにテストを変えていない）。
+

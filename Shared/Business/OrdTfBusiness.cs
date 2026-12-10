@@ -104,7 +104,7 @@ namespace WSServer_sample.Business
         /// <summary>新規の廃番商品（OD-T3）</summary>
         private const string MsgDiscontinued = "廃番商品は指定できません。";
 
-        /// <summary>金額（money）の上限（DEC-ORD-38：定めない。DB の範囲を超えないための実装の上限）</summary>
+        /// <summary>金額（money）の上限。登録・編集の送料・単価は DEC-ORD-38（定めない）で、DB の範囲を超えないための実装の上限。出荷の確定の送料は DEC-ORD-103 がこの値（922337203685477 を超えたら違反）を決めている</summary>
         private const decimal MaxMoney = 922337203685477m;
 
         /// <summary>数量（smallint）の上限（DEC-ORD-38：定めない。DB の範囲を超えないための実装の上限）</summary>
@@ -465,9 +465,9 @@ namespace WSServer_sample.Business
             }
 
             decimal freight = 0m;   // 空は 0（DEC-ORD-01）
-            if (!string.IsNullOrWhiteSpace(pv.FreightText) && (!TryParseDecimal(pv.FreightText, out freight) || freight < 0m))
+            if (!string.IsNullOrWhiteSpace(pv.FreightText) && (!TryParseDecimal(pv.FreightText, out freight) || freight < 0m || freight > MaxMoney))
             {
-                AddFieldError(rv, FieldFreight, "送料は 0 以上の数値で指定してください。");   // VAL-NUMERIC
+                AddFieldError(rv, FieldFreight, "送料は 0 以上の数値で指定してください。");   // VAL-NUMERIC（上限は DEC-ORD-103：整数 922337203685477 を超えたら違反。登録・編集の MaxMoney と同じ）
             }
 
             if (rv.ErrorFields.Count > 0)
@@ -1285,7 +1285,15 @@ namespace WSServer_sample.Business
             v.ShipCountry = this.CheckLength(rv, "ShipCountry", pv.ShipCountry, 15);
 
             // 明細（各行：商品・単価・割引率・数量）
+            // 重複（VAL-DUP・OD-T1）は、送られた行どうしに加えて、保存のあとも DB に残る既存の明細とも数える（DEC-ORD-49：検証を外さない）。
+            // 残る既存の明細 ＝ 今ある明細 − 名乗りが認められた行の商品（商品が同じ行はその行が数え、商品を変えた行の変更前の商品は保存で削除される）− 削除の印の商品
             HashSet<int> seen = new HashSet<int>();
+            if (existing != null)
+            {
+                foreach (int e in existing) seen.Add(e);
+                foreach (int? o in origins) { if (o.HasValue) seen.Remove(o.Value); }
+                if (pv.DeletedProductIDs != null) { foreach (int d in pv.DeletedProductIDs) seen.Remove(d); }
+            }
             bool duplicated = false, discontinued = false;
             for (int i = 0; i < lines.Count; i++)
             {
