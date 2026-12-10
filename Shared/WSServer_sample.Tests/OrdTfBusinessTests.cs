@@ -5360,5 +5360,224 @@ namespace WSServer_sample.Tests
             Assert.That(row.CustomerID, Is.EqualTo(k2));
             Assert.That(row.RowVersion, Is.EqualTo(2));
         }
+
+        // ================================================================ OrdTfTidy4（テスト仕様 docs/spec/test3-testfirst-OrdTfTidy4-tests.md）
+
+        /// <summary>A：編集の保存の重複で、DB に残る既存の明細も数える（A-1）。形 1：A だけの受注に A を名乗らない新しい行／形 2：A・M の受注で [M, 名乗らない A]／形 3：[A, 名乗りを取られた M の行]</summary>
+        [Test, Basis("VAL-DUP"), Basis("OD-T1"), Basis("EV-ORD-308"), Basis("DEC-ORD-49"), Basis("DEC-CMN-04")]
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        public void OrdTfSave_編集で読み込み時の行と名乗らない同じ商品の新しい行は重複の違反(int shape)
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12), m = L(c.P2, 50.00m, 0.25f, 2);
+            int o = shape == 1 ? NewEditOrder(c, a) : NewEditOrder(c, a, m);
+            Ln[] loaded = shape == 1 ? new[] { a } : new[] { a, m };
+            TestData.OrderRow rowBefore = TestData.GetOrder(o);
+            List<TestData.DetailRow> dsBefore = TestData.GetDetails(o);
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, loaded, pv =>
+            {
+                if (shape == 1) pv.SaveLines = new List<OrdTfSaveLine> { NewLine(a.P, "30.00", "0", "7") };
+                else if (shape == 2) pv.SaveLines = new List<OrdTfSaveLine> { Same(m), NewLine(a.P, "30.00", "0", "7") };
+                else
+                {
+                    OrdTfSaveLine second = NewLine(m.P, "30.00", "0", "7");
+                    second.OriginalProductID = a.P;   // 1 行目（A のまま）が先に A の名乗りを取るので、この名乗りは認められない
+                    pv.SaveLines = new List<OrdTfSaveLine> { Same(a), second };
+                }
+            });
+
+            Assert.That(rv.ErrorFlag, Is.True);
+            Assert.That(rv.ErrorMessages, Does.Contain(MsgDup));
+            Assert.That(rv.ErrorFields, Is.Empty);
+            Assert.That(TestData.GetRowVersion(o), Is.EqualTo(1));
+            AssertSameOrder(rowBefore, TestData.GetOrder(o), "受注");
+            AssertSameDetails(dsBefore, TestData.GetDetails(o), "明細");
+        }
+
+        [Test, Basis("EV-ORD-308"), Basis("OD-T6"), Basis("OD-T1"), Basis("DEC-ORD-49")]
+        public void OrdTfSave_編集で削除の印を付けた商品の新しい行は通る()
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12), m = L(c.P2, 50.00m, 0.25f, 2);
+            int o = NewEditOrder(c, a, m);
+            TestData.DetailRow mBefore = TestData.GetDetails(o).Single(d => d.ProductID == m.P);
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a, m }, pv =>
+            {
+                pv.SaveLines = new List<OrdTfSaveLine> { Same(m), NewLine(a.P, "30.00", "0", "7") };
+                pv.DeletedProductIDs = new List<int> { a.P };
+            });
+
+            Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage);
+            Assert.That(TestData.GetRowVersion(o), Is.EqualTo(2));
+            List<TestData.DetailRow> ds = TestData.GetDetails(o);
+            Assert.That(ds.Count, Is.EqualTo(2));
+            TestData.DetailRow da = ds.Single(d => d.ProductID == a.P);
+            Assert.That(da.UnitPrice, Is.EqualTo(30.00m), "A は新しい行の値");
+            Assert.That(da.Discount, Is.EqualTo(0m));
+            Assert.That(da.Quantity, Is.EqualTo(7));
+            TestData.DetailRow dm = ds.Single(d => d.ProductID == m.P);
+            Assert.That(dm.UnitPrice, Is.EqualTo(mBefore.UnitPrice), "M は読み込んだまま");
+            Assert.That(dm.Discount, Is.EqualTo(mBefore.Discount));
+            Assert.That(dm.Quantity, Is.EqualTo(mBefore.Quantity));
+            Assert.That(dm.RowVersion, Is.EqualTo(mBefore.RowVersion));
+        }
+
+        [Test, Basis("EV-ORD-308"), Basis("OD-T1"), Basis("DEC-ORD-49")]
+        [TestCase(false)]
+        [TestCase(true)]
+        public void OrdTfSave_編集で読み込み時の行と名乗って送る行は重複にならない(bool changeQuantityOfA)
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12), m = L(c.P2, 50.00m, 0.25f, 2);
+            int o = NewEditOrder(c, a, m);
+            TestData.DetailRow mBefore = TestData.GetDetails(o).Single(d => d.ProductID == m.P);
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a, m }, pv =>
+            {
+                if (changeQuantityOfA) pv.SaveLines[0].QuantityText = "13";
+            });
+
+            Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage);
+            Assert.That(TestData.GetRowVersion(o), Is.EqualTo(2));
+            List<TestData.DetailRow> ds = TestData.GetDetails(o);
+            Assert.That(ds.Count, Is.EqualTo(2));
+            Assert.That(ds.Single(d => d.ProductID == a.P).Quantity, Is.EqualTo(changeQuantityOfA ? 13 : 12));
+            TestData.DetailRow dm = ds.Single(d => d.ProductID == m.P);
+            Assert.That(dm.UnitPrice, Is.EqualTo(mBefore.UnitPrice));
+            Assert.That(dm.Discount, Is.EqualTo(mBefore.Discount));
+            Assert.That(dm.Quantity, Is.EqualTo(mBefore.Quantity));
+        }
+
+        [Test, Basis("EV-ORD-308"), Basis("OD-T6"), Basis("OD-T1"), Basis("DEC-ORD-49")]
+        public void OrdTfSave_編集で商品を変えた行の変更前の商品の新しい行は通る()
+        {
+            Ctx c = NewCtx();
+            int pn = data.NewProduct(mark: 'N', unitPrice: 30.00m);
+            Ln a = L(c.P1, 100.00m, 0.15f, 12);
+            int o = NewEditOrder(c, a);
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a }, pv =>
+            {
+                OrdTfSaveLine changed = Same(a);
+                changed.ProductIDText = pn.ToString(Inv);   // OriginalProductID は A のまま（商品を A から N に変えた行）
+                pv.SaveLines = new List<OrdTfSaveLine> { changed, NewLine(a.P, "30.00", "0", "7") };
+            });
+
+            Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage);
+            Assert.That(TestData.GetRowVersion(o), Is.EqualTo(2));
+            List<TestData.DetailRow> ds = TestData.GetDetails(o);
+            Assert.That(ds.Count, Is.EqualTo(2));
+            TestData.DetailRow dn = ds.Single(d => d.ProductID == pn);
+            Assert.That(dn.UnitPrice, Is.EqualTo(100.00m));
+            Assert.That(dn.Discount, Is.EqualTo(0.15m));
+            Assert.That(dn.Quantity, Is.EqualTo(12));
+            TestData.DetailRow da = ds.Single(d => d.ProductID == a.P);
+            Assert.That(da.UnitPrice, Is.EqualTo(30.00m), "A は新しい行の値");
+            Assert.That(da.Discount, Is.EqualTo(0m));
+            Assert.That(da.Quantity, Is.EqualTo(7));
+        }
+
+        [Test, Basis("EV-ORD-308"), Basis("OD-T1")]
+        public void OrdTfSave_編集でほかの受注にしか無い商品の新しい行は重複でない()
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12), m = L(c.P2, 50.00m, 0.25f, 2);
+            int o = NewEditOrder(c, a);
+            int o2 = NewEditOrder(c, m);   // 別の受注 o2 に M の明細がある
+            TestData.OrderRow row2 = TestData.GetOrder(o2);
+            List<TestData.DetailRow> ds2 = TestData.GetDetails(o2);
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a }, pv =>
+                pv.SaveLines = new List<OrdTfSaveLine> { Same(a), NewLine(m.P, "30.00", "0", "7") });
+
+            Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage);
+            Assert.That(TestData.GetRowVersion(o), Is.EqualTo(2));
+            List<TestData.DetailRow> ds = TestData.GetDetails(o);
+            Assert.That(ds.Count, Is.EqualTo(2));
+            Assert.That(ds.Single(d => d.ProductID == a.P).Quantity, Is.EqualTo(12), "A は読み込んだまま");
+            TestData.DetailRow dm = ds.Single(d => d.ProductID == m.P);
+            Assert.That(dm.UnitPrice, Is.EqualTo(30.00m));
+            Assert.That(dm.Discount, Is.EqualTo(0m));
+            Assert.That(dm.Quantity, Is.EqualTo(7));
+            AssertSameOrder(row2, TestData.GetOrder(o2), "o2");
+            AssertSameDetails(ds2, TestData.GetDetails(o2), "o2 の明細");
+        }
+
+        [Test, Basis("EV-ORD-308"), Basis("OD-T6")]
+        public void OrdTfSave_編集で送られなかった既存の明細は削除の印が無ければ残る()
+        {
+            Ctx c = NewCtx();
+            Ln a = L(c.P1, 100.00m, 0.15f, 12), m = L(c.P2, 50.00m, 0.25f, 2);
+            int o = NewEditOrder(c, a, m);
+            TestData.DetailRow mBefore = TestData.GetDetails(o).Single(d => d.ProductID == m.P);
+
+            OrdTfReturnValue rv = SaveEdit(c, o, 1, new[] { a, m }, pv =>
+                pv.SaveLines = new List<OrdTfSaveLine> { Same(a) });   // 削除の印は無し。M は送らない
+
+            Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage);
+            Assert.That(TestData.GetRowVersion(o), Is.EqualTo(2));
+            List<TestData.DetailRow> ds = TestData.GetDetails(o);
+            Assert.That(ds.Count, Is.EqualTo(2));
+            Assert.That(ds.Single(d => d.ProductID == a.P).Quantity, Is.EqualTo(12), "A は読み込んだまま");
+            TestData.DetailRow dm = ds.Single(d => d.ProductID == m.P);
+            Assert.That(dm.UnitPrice, Is.EqualTo(mBefore.UnitPrice), "M は呼ぶ前と同じ値で残る");
+            Assert.That(dm.Discount, Is.EqualTo(mBefore.Discount));
+            Assert.That(dm.Quantity, Is.EqualTo(mBefore.Quantity));
+            Assert.That(dm.RowVersion, Is.EqualTo(mBefore.RowVersion));
+        }
+
+        // B：出荷の確定の送料の上限（DEC-ORD-103。整数 922337203685477 を超えたら違反）
+
+        [Test, Basis("DEC-ORD-103"), Basis("VAL-NUMERIC"), Basis("EV-ORD-402")]
+        public void OrdTfShipSave_送料が上限ちょうどは通る()
+        {
+            ShipCtx c = NewShipCtx();
+            int o = NewShipOrder(c, false);
+
+            OrdTfReturnValue rv = ShipSave(c, o, pv => pv.FreightText = "922337203685477");
+
+            Assert.That(rv.ErrorFlag, Is.False, rv.ErrorMessage);
+            TestData.OrderRow row = TestData.GetOrder(o);
+            Assert.That(row.Freight, Is.EqualTo(922337203685477m));
+            Assert.That(row.ShippedDate, Is.EqualTo(D(2199, 3, 10)));
+            Assert.That(row.ShipVia, Is.EqualTo(c.S1));
+            Assert.That(TestData.GetUnitsInStock(c.P1), Is.EqualTo(7));
+            Assert.That(TestData.GetUnitsInStock(c.P2), Is.EqualTo(5));
+        }
+
+        [Test, Basis("DEC-ORD-103"), Basis("VAL-NUMERIC"), Basis("EV-ORD-402")]
+        [TestCase("922337203685477.5", false)]
+        [TestCase("922337203685478", false)]
+        [TestCase("922337203685478", true)]
+        [TestCase("1000000000000000000", false)]
+        public void OrdTfShipSave_送料が上限を超えると違反(string text, bool shipped)
+        {
+            ShipCtx c = NewShipCtx(7, 5);
+            int o = NewShipOrder(c, shipped);
+            ShipSnap before = Snap(o, c.P1, c.P2);
+
+            OrdTfReturnValue rv = shipped
+                ? Call("OrdTfShipSave", pv => { ShipUpdateInput(c, o, pv); pv.FreightText = text; })
+                : ShipSave(c, o, pv => pv.FreightText = text);
+
+            AssertShipViolation(c, o, rv, before, "Freight");
+            Assert.That(rv.ErrorFieldMessages[0], Is.Not.Null.And.Not.Empty);
+        }
+
+        [Test, Basis("DEC-ORD-103"), Basis("VAL-NUMERIC"), Basis("VAL-DATE"), Basis("EV-ORD-402"), Basis("共通仕様 6 節（全項目をまとめて検証）")]
+        public void OrdTfShipSave_送料の上限超えと出荷日の不正はまとめて返す()
+        {
+            ShipCtx c = NewShipCtx();
+            int o = NewShipOrder(c, false);
+            ShipSnap before = Snap(o, c.P1, c.P2);
+
+            OrdTfReturnValue rv = ShipSave(c, o, pv => { pv.ShippedDateText = "abc"; pv.FreightText = "922337203685478"; });
+
+            AssertShipViolation(c, o, rv, before, "ShippedDate", "Freight");
+        }
     }
 }

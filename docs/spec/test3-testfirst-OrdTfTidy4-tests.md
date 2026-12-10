@@ -31,7 +31,7 @@
 | ケース | 根拠 | 前提 | 入力 | 期待 |
 | --- | --- | --- | --- | --- |
 | B-1 `OrdTfShipSave_送料が上限ちょうどは通る` | DEC-ORD-103, VAL-NUMERIC, EV-ORD-402 | 未出荷の受注（`NewShipOrder(c, false)`。明細は P1 数量 3・P2 数量 2、在庫 P1 10・P2 7） | 有効な入力 V で `FreightText = "922337203685477"` | `ErrorFlag = false`。受注の送料 = 922337203685477、出荷日 = 入力の出荷日、配送業者 = 入力、在庫は引き落とされる（P1 7・P2 5） |
-| B-2 `OrdTfShipSave_送料が上限を超えると違反`（`[TestCase("922337203685477.5", false)]`・`[TestCase("922337203685478", false)]`・`[TestCase("922337203685478", true)]`・`[TestCase("1000000000000000000", false)]`。第 2 引数＝出荷済の受注か） | DEC-ORD-103, VAL-NUMERIC, EV-ORD-402 | 未出荷または出荷済（`NewShipOrder(c, shipped)`）の受注。呼ぶ前に `Snap(o, c.P1, c.P2)` | 有効な入力 V で `FreightText = <値>` | `ErrorFlag = true`、`ErrorFields = {Freight}`（`AssertShipViolation`）。**受注（出荷日・配送業者・送料・行バージョン）・在庫・商品の行バージョンが呼ぶ前と同じ**（`AssertUntouched`）。システム エラー（DB の例外）で終わらない |
+| B-2 `OrdTfShipSave_送料が上限を超えると違反`（`[TestCase("922337203685477.5", false)]`・`[TestCase("922337203685478", false)]`・`[TestCase("922337203685478", true)]`・`[TestCase("1000000000000000000", false)]`。第 2 引数＝出荷済の受注か） | DEC-ORD-103, VAL-NUMERIC, EV-ORD-402 | 未出荷または出荷済（`NewShipOrder(c, shipped)`）の受注。在庫 P1 7・P2 5（`NewShipCtx(7, 5)`）。呼ぶ前に `Snap(o, c.P1, c.P2)` | 有効な入力 V で `FreightText = <値>`。**出荷済のときは `ShipUpdateInput`（写し元 `OrdTfShipSave_出荷済の更新でも検証する` の入力。`DisplayedShipped = true`・出荷日 2199/03/12・送料 20.00）で、送料だけを値に替える** | `ErrorFlag = true`、`ErrorFields = {Freight}`（`AssertShipViolation`）。**受注（出荷日・配送業者・送料・行バージョン）・在庫・商品の行バージョンが呼ぶ前と同じ**（`AssertUntouched`）。システム エラー（DB の例外）で終わらない |
 | B-3 `OrdTfShipSave_送料の上限超えと出荷日の不正はまとめて返す` | DEC-ORD-103, VAL-NUMERIC, VAL-DATE, EV-ORD-402, 共通仕様 6 節（全項目をまとめて検証） | 未出荷の受注。`Snap` | `ShippedDateText = "abc"`・`FreightText = "922337203685478"` | `ErrorFlag = true`、`ErrorFields = {ShippedDate, Freight}`。何も変わらない |
 
 - 値の根拠：`DEC-ORD-103`（922337203685477 ちょうどは通り、超えたら違反）。922337203685477.5 は「超えた」の端（整数部が同じで小数部がある。DB の `money` は 922337203685477.5807 まで入るが、決定が違反にする）。922337203685478・1000000000000000000 は DB の範囲も超える。実装の定数は期待の根拠にしない。
@@ -55,7 +55,7 @@
 | A-2 `OrdTfSave_編集で削除の印を付けた商品の新しい行は通る` | EV-ORD-308, OD-T6, OD-T1, DEC-ORD-49 | 受注 o に明細 A・M（A-1 と同じ）。行バージョン 1 | `SaveLines = [Same(M), NewLine(A の商品, "30.00", "0", "7")]`・`DeletedProductIDs = [A の商品]` | `ErrorFlag = false`。受注の `RowVersion` = 2。明細は 2 行：A の行は新しい行の値（単価 30.00・割引 0・数量 7）、M は読み込んだまま（単価 50.00・割引 0.25・数量 2）。**保存のあとの重複が無く、削除の印の行は消える**（削除してから挿入）ことの確かめ |
 | A-3 `OrdTfSave_編集で読み込み時の行と名乗って送る行は重複にならない`（`[TestCase(false)]`・`[TestCase(true)]`。第 1 引数＝A の数量を変えるか） | EV-ORD-308, OD-T1, DEC-ORD-49 | 受注 o に明細 A・M（A-1 と同じ）。行バージョン 1 | `SaveLines = [Same(A), Same(M)]`（読み込んだまま。true のときは 1 行目の数量を 13 にする）。削除の印は無し | `ErrorFlag = false`。受注の `RowVersion` = 2。明細は 2 行：A は（false：読み込んだまま〔数量 12〕／true：数量 13）、M は読み込んだまま |
 | A-4 `OrdTfSave_編集で商品を変えた行の変更前の商品の新しい行は通る` | EV-ORD-308, OD-T6, OD-T1, DEC-ORD-49 | 受注 o に明細 A（P1）だけ（単価 100.00・割引 0.15・数量 12）。N = 別の商品（`data.NewProduct(mark: 'N')`。廃番でない）。行バージョン 1 | `SaveLines = [Same(A) の商品を N に変えた行（OriginalProductID = A の商品）, NewLine(A の商品, "30.00", "0", "7")]`（1 行目は単価・割引・数量をそのまま。削除の印は無し） | `ErrorFlag = false`。受注の `RowVersion` = 2。明細は 2 行：N（単価 100.00・割引 0.15・数量 12）、A（新しい行の値：単価 30.00・割引 0・数量 7）。**商品を変えた行が名乗った変更前の商品は保存で消えるので、同じ商品の新しい行は重複でない** |
-| A-6 `OrdTfSave_編集で送られなかった既存の明細は削除の印が無ければ残る` | EV-ORD-308（手順 4-3）, OD-T6 | 受注 o に明細 A・M（A-1 と同じ）。行バージョン 1 | `SaveLines = [Same(A)]` だけ（削除の印は無し） | `ErrorFlag = false`。`RowVersion` = 2。明細は 2 行：A は読み込んだまま、**M は呼ぶ前と同じ値（単価 50.00・割引 0.25・数量 2・行バージョン）で残る**。A-1 の「残る既存の明細は重複の相手になる」前提の確かめ |
+| A-6 `OrdTfSave_編集で送られなかった既存の明細は削除の印が無ければ残る` | EV-ORD-308, OD-T6 | 受注 o に明細 A・M（A-1 と同じ）。行バージョン 1 | `SaveLines = [Same(A)]` だけ（削除の印は無し） | `ErrorFlag = false`。`RowVersion` = 2。明細は 2 行：A は読み込んだまま、**M は呼ぶ前と同じ値（単価 50.00・割引 0.25・数量 2・行バージョン）で残る**。A-1 の「残る既存の明細は重複の相手になる」前提の確かめ（根拠の `EV-ORD-308` は手順 4-3＝削除するのは印の付いた行と、商品を変えた行の変更前だけ） |
 | A-5 `OrdTfSave_編集でほかの受注にしか無い商品の新しい行は重複でない` | EV-ORD-308, OD-T1 | 受注 o に明細 A。ほかの受注 o2（`NewEditOrder`）に明細 M（P2）。行バージョン 1 | o の保存：`SaveLines = [Same(A), NewLine(M の商品, "30.00", "0", "7")]` | `ErrorFlag = false`。o の `RowVersion` = 2。o の明細は 2 行：A は読み込んだまま、M は新しい行の値。**o2 の明細は呼ぶ前と同じ**（受注 ID と商品 ID の組で数える） |
 
 ### 2.2 写し元との突き合わせ
@@ -127,3 +127,44 @@
 ## 10. 起こした仕様の更新への追随
 
 この文書は新規。仕様（NorthwindDbSampleSpec）の版は @24bae8c。初版は @dbe6e9b で書き、B の決定 DEC-ORD-103（代行。1b）が @24bae8c に記録されたので追随した（`git log dbe6e9b..24bae8c` の差分は `LLD/Decisions/Orders.md` の DEC-ORD-103 と `LLD/Decisions.md` の件数だけ。本文を合わせて読んだ。本文から決定記録へ移しただけの差分ではなく、仕様の決定の追加）。影響するケースは根拠の列に DEC-ORD-103 を持つ B-1〜B-3（新規の追加。既存のケースは変えない）。A は変わらない。
+
+## 11. 段 2（Red）の結果（2026-12-10。HEAD の実装〔`Shared/Business/OrdTfBusiness.cs` は変えていない〕で実測）
+
+テストは `Shared/WSServer_sample.Tests/OrdTfBusinessTests.cs` の末尾に足した（A-1〜A-6・B-1〜B-3。展開すると 15 件）。出力は、リポジトリの外の一時フォルダに保存した（コミットしない）。
+
+### 11.1 流し方と件数
+
+- 外の E2E（`C:\MultiPurposeAuthSite`）が 12:50〜13:05 ごろ動いていたので起動せず待ち、プロセスの確認スクリプトが 3 回続けて 0 件・メモリ 4 GB を確かめてから流した（待ち：約 15 分。決まりの 30 分より前に消えた）。起動のたびに外の E2E・テストのプロセス 0 件、メモリの空き 3.4〜4.1 GB を、起動と別のコマンドで確かめた。
+- **net10（MVC_Sample_Core.Tests）で流した**。net48（MVC_Sample.Tests）は MSBuild（`-restore`）で組め、`--list-tests` は net10 と同じ 382 件。net48 で `送料が上限ちょうど|名乗らない同じ商品` の 4 件を流し、net10 と同じ結果（B-1 が通る・A-1 の 3 件が落ちる）。
+- 件数（`scripts/db-counts.ps1`）：流しの前後とも `Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21 MaxOrderID=11077`（始めの値と同じ。テストのデータの残りなし）。
+
+### 11.2 Red（HEAD で流した新しい 15 件：成功 7・失敗 8）
+
+**最初から通った（見込みどおり）**：A-2・A-3（false・true）・A-4・A-5・A-6・B-1。
+**落ちた（見込みどおり）**：A-1（形 1・2・3）・B-2（4 件）・B-3。
+
+- A-1 形 1・2・3（3 件とも同じ形。`ErrorFlag` の判定の前に DB の例外）：
+  `Microsoft.Data.SqlClient.SqlException : 制約 'PK_Order_Details' の PRIMARY KEY 違反。オブジェクト 'dbo.Order Details' には重複するキーを挿入できません。重複するキーの値は (144249, 31745) です。`（形 1。形 2 は (144250, 31747)、形 3 は (144251, 31750)。`ステートメントは終了されました。` が続く）
+- B-2 `"922337203685477.5"`（未出荷。DB に入って通るので、例外でなく業務の判定で落ちる。受注が更新された）：
+  `Assert.That(rv.ErrorFlag, Is.True)  Expected: True  But was:  False`（`AssertShipViolation` 3784 行）
+- B-2 `"922337203685478"`（未出荷）・`"922337203685478"`（出荷済）・`"1000000000000000000"`（未出荷）（3 件とも同じ形。見込みどおり DB のあふれの例外）：
+  `Microsoft.Data.SqlClient.SqlException : numeric をデータ型 money に変換中に、算術オーバーフロー エラーが発生しました。`（`ステートメントは終了されました。` が続く）
+- B-3（検証は出荷日の違反だけを返し、送料の上限超えを見ない）：
+  `Assert.That(rv.ErrorFields.OrderBy(x => x).ToList(), Is.EqualTo(fields.OrderBy(x => x).ToList()))`／`Expected: < "Freight", "ShippedDate" >`／`But was:  < "ShippedDate" >`／`First non-matching item at index [0]: "Freight"`
+
+B層のテスト（net10）の全体：382 件を 12 回（`Name~<メソッド名の前半>_`）に分けて流した。`OrdTfSave_` 118（失敗 3＝A-1）・`OrdTfSearch_` 82・`OrdTfShipSave_` 48（失敗 5＝B-2 の 4・B-3 の 1）・`OrdTfDetail_` 34・`OrdTfShipInit_` 31・`OrdTfReport_` 22・`OrdTfEditInit_` 17・`OrdTfShipCancel_` 11・`OrdTfDelete_` 8・`OrdTfInit_` 4・`OrdTfCustomer_` 4・`OrdTfProduct_` 3（合計 382＝`--list-tests` と一致）。**合格 374・失敗 8（上の A-1・B-2・B-3 だけ）。既存のケースは全部通る**。
+
+### 11.3 壊す確かめ（最初から通ったケース。一時的に壊して落ちることを確かめ、戻した）
+
+元のファイルをリポジトリの外の一時フォルダに退避して壊し、戻すたびに退避から書き戻して更新時刻を今にし、組み直した（`TMP-BREAK` の残り 0 件、`git diff -- Shared/Business` は差分なし）。
+
+| 壊した箇所 | 落ちたケース | 落ち方の例 | 通ったまま |
+| --- | --- | --- | --- |
+| `ValidateSave` の `seen` を、DB の既存の明細すべてで初期化する（過剰に数える。`TMP-BREAK-1`） | A-2・A-3（false・true）・A-4・A-5・A-6（6 件） | `エラー メッセージ: 同一商品の明細が重複しています。`／`Assert.That(rv.ErrorFlag, Is.False)  Expected: False  But was:  True` | — |
+| `seen` に、名乗られていない既存の商品を、削除の印・商品を変えた行を引かずに数える ＋ `LoadExistingProducts` の受注の絞り `PK_OrderID` を外す（`TMP-BREAK-1b`・`1c`） | A-2（削除の印）・A-4（商品を変えた行）・A-5（ほかの受注） | 同上（`同一商品の明細が重複しています。`・`Expected: False  But was:  True`） | A-3（false・true）・A-6（想定どおり。名乗りが同じ行・送らない行は数え間違いに当たらない） |
+| `UOC_OrdTfSave` の削除の前に、「送られず削除の印も無い既存の明細を削除する」ループを足す（`TMP-BREAK-2`） | A-6 | `Assert.That(ds.Count, Is.EqualTo(2))  Expected: 2  But was:  1` | A-2・A-3（false・true） |
+| `UOC_OrdTfShipSave` の送料の検査に `freight >= 922337203685477m` を違反として足す（端のずらし。`TMP-BREAK-3`） | B-1 | `送料は 0 以上の数値で指定してください。`／`Assert.That(rv.ErrorFlag, Is.False)  Expected: False  But was:  True` | — |
+
+- 戻した後の結果：上の 11.2 の全件（382 件）は、戻した後の版で流した値（成功 374・失敗 8）。壊した版の結果は含めない。
+- 期待値の変更：無い（ケースの追加だけ）。
+
