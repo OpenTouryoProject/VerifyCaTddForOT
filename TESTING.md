@@ -31,6 +31,7 @@
 | --- | --- | --- |
 | **B層のルート メソッドの単体テスト** | `DoBusinessLogic(<MethodName>)` の境界で、引数 → 戻り値・DB の状態・業務エラー（`ErrorFlag`・メッセージ ID）・システム エラー | スキル `opentouryo-test-layer-b` |
 | **画面の E2E**（Web） | 実際のブラウザで、トリガー → 画面の状態・メッセージ・遷移・ボタンの活性 | スキル `opentouryo-test-e2e-web` |
+| **画面の E2E**（Windows Forms） | 実際に起動した exe を UI オートメーション（FlaUI・UIA3）で操作し、トリガー → 画面の状態・メッセージ・ボタンの活性 | `docs/spec/test3-testfirst-OrdTfListCase5-winforms-tests.md` の 1 章（スキルは未作成） |
 
 
 **先頭に、起こした仕様の版を書く**（例 `起こした仕様の版：NorthwindDbSampleSpec@6545f92`。仕様がリポジトリならそのコミット、文書なら版や日付）。
