@@ -99,3 +99,50 @@ A・B はテストの準備で、決定記録（DEC-*）・仕様の ID（EV-*�
 
 - ケース 3 の E2E の全件を、1 クラスずつ別のコマンドで流す（`docs/plan/cmn-testfirst.md` の決まり文句のとおり。大きいクラスは 1 回 2 分ほどに `--filter` で分け、分けた回の合計が `--list-tests` と一致すること）。起動の前に、残ったテストのプロセスが無いこと・このリポジトリの外の E2E が動いていないこと・物理メモリの空きが 2 GB 以上あることを確かめる。
 - SetUp のログインにかかった時間が分かる記録があれば、揺れ（`TimeoutException` の有無）とあわせて書く。件数は前後で `scripts/db-counts.ps1`（在庫の合計と未出荷の件数が始めと同じか）。
+
+## 10. 段 2（Red）の結果（2026-12-10。HEAD の実装〔bbef6a1〕で実測。実装は変えず、テストの補助への一時の変更だけで確かめ、すべて戻した）
+
+出力：`C:\Users\nishi\AppData\Local\Temp\claude\s\634158205396\scratchpad\` の `A-screen.txt`・`A-detail.txt`・`A-edit.txt`・`A-ship.txt`・`A-report.txt`・`B-red.txt`（元のファイルの退避は `orig\`）。
+
+### 10.1 流しの記録
+
+- 件数（`scripts/db-counts.ps1`）：流しの前後とも `Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21 MaxOrderID=11077`（始めの値と同じ。テストのデータの残りなし）。
+- 起動のたびに、起動と別のコマンドで確かめた：このリポジトリの外の E2E（`iisexpress`・`testhost`・`vstest`・`node`・`dotnet`、パス `C:\MultiPurposeAuthSite\*`・`C:\OpenTouryo\*`、コマンド ライン `MultiPurposeAuthSite|BrowserE2E|ASPNETWebService|vite`）と同じテストのプロセスは 0 件、物理メモリの空きは 4.2〜4.6 GB。
+- 数え方（2.3 の「絞った数え方」。段 3 でも同じコマンドで数える）：`scratchpad\chk2.ps1`（`Get-CimInstance Win32_Process`）で、`iisexpress`・`testhost`・`vstest`（プロセス名）、`node`（実行ファイルのパスに `WebForms_Sample` を含む＝この E2E の出力のフォルダの下の Playwright のドライバ）、`msedge.exe`（コマンド ラインに `remote-debugging-pipe` か `ms-playwright` を含む＝Playwright が起こした headless のもの）を数える。**B の流しの後：`iisexpress=0 testhost/vstest=0 node(WebForms_Sample path)=0 msedge(headless playwright)=0`（残らない）**。ほかに、パスと上のコマンド ラインで外の E2E を数える `scratchpad\chk.ps1` も、全部の流しの前後で 0 件。
+- 5 つのクラス（A）は 1 ケースずつ別のコマンドで流した（1 回 40 秒以内）。B は 1 本。
+
+### 10.2 A（SU-1）：今の作りが落ちる
+
+一時の変更（5 つのクラスの `[SetUp]`。`TMP-A` の印）：ログインの押下の前に `page.RouteAsync("**/*login.aspx*", …)` で POST を捕まえ、`Task.Delay(8000)` の後に通す。押下が落ちたときは、4 秒待ってから投げ直し（遅らせた実時間を出すため）、押下から落ちるまでの時間と、仕掛けが実際に遅らせた時間を `TestContext.Progress` に出した。
+
+| クラス（ケース） | 仕掛けが POST を見た時刻 | 押下が落ちた時刻 | 仕掛けが実際に遅らせた時間 | 結果 |
+| --- | --- | --- | --- | --- |
+| `OrdTfScreenTests`（初期表示_ボタン） | 96 ms | 5012 ms | 8020 ms | **落ちた**：`SetUp : System.TimeoutException : Timeout 5000ms exceeded.`（`waiting for Locator("[id$='btnButton1']")`・`waiting for scheduled navigations to finish`） |
+| `OrdTfDetailScreenTests`（詳細_受注情報と明細と金額の表示） | 99 ms | 5014 ms | 8014 ms | 同上 |
+| `OrdTfEditScreenTests`（登録_初期表示） | 93 ms | 5016 ms | 8006 ms | 同上 |
+| `OrdTfShipScreenTests`（子画面_コンテンツとフッタ部のメインボタン5つがある） | 85 ms | 5027 ms | 8007 ms | 同上 |
+| `OrdTfReportScreenTests`（帳票_納品書の表示） | 113 ms | 5029 ms | 8006 ms | 同上 |
+
+- 5 つとも、**5 秒の押下の待ちで落ち、60 秒のナビゲーションの待ちに届かない**（8 秒の遅れは 60 秒より短い）。1 回目（4 秒待つ前の版）の `OrdTfScreenTests` も同じ `Timeout 5000ms exceeded.` で落ちた（失敗 [7 s]）が、**出力は残していない**（`A-screen.txt` は 4 秒待つ版で上書きした）。
+- 戻した：5 つのクラスを退避した元のファイルに戻し、更新時刻を今にして組み直した（`TMP-` の残りは 0 件、`git status` に差分なし）。
+
+### 10.3 B（WU-2）：今の作りで括弧が空になる
+
+一時の変更（`AppHost.cs`。`TMP-B` の印）：(1) 温めの受注詳細の URL を `/Aspx/OrdTf/OrdTfDetailX.aspx?id=0`（存在しない画面）にし、温めの待ち 2 か所を 5000 ms にして 1 回目を落とす、(2) ブラウザの起こし直しの `try { … }`（103 行の内側）の中で `InvalidOperationException("TMP-B launch failed")` を投げる。`初期表示_ボタン` を 1 本流した（09:06:17〜09:06:58）。
+
+- **ログ（1 回目。段 3 の比べに使う、URL のある画面の行）**：`B-red.txt` の 7〜9 行を、改行を含めてそのまま写す（メッセージの中に Playwright の「Call log:」の 2 行が入り、その後に「。やり直す」が続く）。**段 3 で比べるのは「画面「受注詳細」（/Aspx/OrdTf/OrdTfDetailX.aspx?id=0）」の部分**（経過時間の ms と Call log は比べない）。
+
+```text
+温め（WU-1）：1 回目が落ちた（画面「受注詳細」（/Aspx/OrdTf/OrdTfDetailX.aspx?id=0）。その画面で 5178 ms、温めの始めから 9868 ms）：Timeout 5000ms exceeded.
+Call log:
+  - waiting for Locator("#btnNew") to be visible。やり直す
+```
+- **ログ（2 回目）：括弧が空**：`温め（WU-1）：2 回目も落ちた（画面「ブラウザの起動」（）。その画面で 0 ms、温めの始めから 303 ms）：TMP-B launch failed`
+- **例外：括弧が空**：`SetUp : System.InvalidOperationException : 準備（温め）が落ちた：画面「ブラウザの起動」（）：TMP-B launch failed`（テスト側の失敗は `OneTimeSetUp: SetUp : …` で同じ文言。二重の片付けの例外で隠れていない）。
+- **プロセスが残らない**：流しの後 `iisexpress=0 testhost/vstest=0 node(WebForms_Sample path)=0 msedge(headless playwright)=0`。
+- 戻した：`AppHost.cs` を退避した元のファイルに戻し、更新時刻を今にして組み直した（`TMP-` の残りは 0 件、`git status` に差分なし）。
+
+### 10.4 まとめ
+
+- A：5 クラスとも今の作りで、8 秒の遅れに対して `Timeout 5000ms exceeded` で落ちた（Red）。B：2 回目の落ちのログと例外の両方で括弧が空（`（）`）になった（Red）。どちらも仕様どおりの落ち方で、**最初から通ったケースは無い**（準備なので `[Test]` を足していない）。
+- 期待値の変更：無い。
