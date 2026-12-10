@@ -63,11 +63,18 @@ namespace WSClientWin_sample.E2ETests
             int n = this.Proxy.Completed;
             this.app = ClientApp.Start("ordTfWebApi");
             FlaUI.Core.AutomationElements.Window dlg = this.app.LoginAndShowSelectDialog();
-            AutomationElement btn = Ui.Find(dlg, "btnSelectOrdTf");
-            Assert.That(btn, Is.Not.Null, "要素が無い：btnSelectOrdTf");
+            AutomationElement btn = null;
+            Assert.That(() => (btn = Ui.Find(dlg, "btnSelectOrdTf")) != null, Is.True.After(10000, 100), "要素が無い：btnSelectOrdTf");
             Ui.InvokeAsync(btn);   // 押すと選択ダイアログが閉じるので、戻りは待たない
             this.win = this.app.WaitWindow("OrdTfList");
             Assert.That(() => this.Proxy.Completed, Is.GreaterThan(n).After(30000, 100), "起動から初期表示までに中継の完了件数が増えない");
+            // 初期表示の終わりを待つ（選択肢の読み込みと初期の検索の 2 要求。1 つ目の応答で完了件数が増えるので、一覧が出るまで待つ。期待は足さない。テスト仕様 4 章）
+            // 子の要素の探しは C(...) が上限つき（10 秒）で探し直す（テスト仕様 4 章の共通の前提）
+            this.C("lblTotalCount");
+            this.C("lblPageInfo");
+            this.C("ddlCustomer");
+            Assert.That(() => Ui.Text(Ui.Find(this.win, "lblTotalCount")), Does.Match(@"^全 \d+ 件$").After(30000, 100), "初期表示の件数（lblTotalCount）が出ない");
+            Assert.That(() => Ui.Text(Ui.Find(this.win, "lblPageInfo")), Does.Match(@"^\d+ / \d+ ページ$").After(30000, 100), "初期表示のページ情報（lblPageInfo）が出ない");
             this.app.AssertNoDialog();
         }
 
@@ -86,7 +93,9 @@ namespace WSClientWin_sample.E2ETests
         /// <summary>要素（AutomationId）。無ければ「要素が無い」で失敗にする</summary>
         protected AutomationElement C(string id)
         {
-            AutomationElement e = Ui.Find(this.win, id);
+            // 子の要素は上限つき（10 秒・100 ms）で探し直す（窓が出た直後・再束縛の直後に UIA が見つけない揺れがある。テスト仕様 4 章）。見つかれば直ちに返る
+            AutomationElement e = FlaUI.Core.Tools.Retry.WhileNull(() => Ui.Find(this.win, id),
+                TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(100)).Result;
             Assert.That(e, Is.Not.Null, "要素が無い：" + id);
             return e;
         }

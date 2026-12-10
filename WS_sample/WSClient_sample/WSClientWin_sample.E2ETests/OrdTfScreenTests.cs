@@ -21,10 +21,9 @@ namespace WSClientWin_sample.E2ETests
         public void E1_起動_選択ダイアログで選んだ画面が開く(string choice)
         {
             Window dlg = this.StartToSelectDialog();
-            AutomationElement ord = Ui.Find(dlg, "btnSelectOrdTf");
-            AutomationElement sample = Ui.Find(dlg, "btnSelectForm1");
-            Assert.That(ord, Is.Not.Null, "要素が無い：btnSelectOrdTf");
-            Assert.That(sample, Is.Not.Null, "要素が無い：btnSelectForm1");
+            AutomationElement ord = null, sample = null;
+            Assert.That(() => (ord = Ui.Find(dlg, "btnSelectOrdTf")) != null, Is.True.After(10000, 100), "要素が無い：btnSelectOrdTf");
+            Assert.That(() => (sample = Ui.Find(dlg, "btnSelectForm1")) != null, Is.True.After(10000, 100), "要素が無い：btnSelectForm1");
             Ui.InvokeAsync(choice == "受注一覧" ? ord : sample);
 
             if (choice == "受注一覧")

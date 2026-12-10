@@ -100,7 +100,7 @@ namespace WSClientWin_sample.E2ETests
         }
 
         [Test]
-        [Basis("DEC-CMN-08")]
+        [Basis("DEC-CMN-08"), Basis("EV-ORD-104")]
         [TestCase("abc")]
         [TestCase("1.5")]
         [TestCase("")]
@@ -111,12 +111,17 @@ namespace WSClientWin_sample.E2ETests
             this.NextPage();
             this.ExpectView(PageInfoText(2, 3), 2, "1111", TotalText(45));
 
+            int received = this.Proxy.Received, completed = this.Proxy.Completed;
             this.EnterPageNo(value, false);
 
             this.Eventually(() => this.PageNo(), Is.EqualTo("2"), "txtPageNo（今のページ番号に戻る）");
             this.ExpectView(PageInfoText(2, 3), 2, null, TotalText(45));
             this.ExpectHead(20, ids[24]);
             Assert.That(this.Messages(), Is.Empty, "Messages()");
+            // 移らないときは、サーバを呼び直さない（DEC-CMN-08・EV-ORD-104 手順 1）。呼び出しが後から送られるのを見落とさないよう、固定で 1 回だけ 2 秒待つ（W-3 と同じ形）
+            System.Threading.Thread.Sleep(2000);
+            Assert.That(this.Proxy.Received, Is.EqualTo(received), "受信件数（移らないときは呼ばない）");
+            Assert.That(this.Proxy.Completed, Is.EqualTo(completed), "完了件数（移らないときは呼ばない）");
         }
 
         [Test]

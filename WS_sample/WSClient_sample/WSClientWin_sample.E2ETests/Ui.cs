@@ -157,13 +157,21 @@ namespace WSClientWin_sample.E2ETests
         /// <summary>ComboBox を、表示の文字で選ぶ（開く → 目的の項目が出るのを待つ → 選ぶ。1.8 の実測：値の設定・キー・Select(text) は効かない）</summary>
         public static void ComboSelect(AutomationElement e, string text)
         {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             e.Patterns.ExpandCollapse.Pattern.Expand();
             try
             {
                 var r = Retry.WhileNull(
                     () => ListItems(e).FirstOrDefault(li => { try { return li.Properties.Name.ValueOrDefault == text; } catch (Exception) { return false; } }),
                     OpenTimeout, Poll);
-                Assert.That(r.Success, Is.True, "選択肢が無い：" + text + "（" + e.Properties.AutomationId.ValueOrDefault + "）");
+                string detail = "";
+                if (!r.Success)
+                {
+                    AutomationElement[] items = ListItems(e);
+                    detail = "。待った時間 " + sw.ElapsedMilliseconds + " ms・見えた ListItem " + items.Length + " 件・先頭 "
+                        + string.Join(" / ", items.Take(5).Select(li => { try { return li.Properties.Name.ValueOrDefault ?? ""; } catch (Exception) { return "?"; } }));
+                }
+                Assert.That(r.Success, Is.True, "選択肢が無い：" + text + "（" + e.Properties.AutomationId.ValueOrDefault + "）" + detail);
                 r.Result.Patterns.SelectionItem.Pattern.Select();
             }
             finally { try { e.Patterns.ExpandCollapse.Pattern.Collapse(); } catch (Exception) { } }
