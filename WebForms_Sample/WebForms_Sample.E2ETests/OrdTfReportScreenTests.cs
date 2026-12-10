@@ -68,9 +68,8 @@ namespace WebForms_Sample.E2ETests
             await page.GotoAsync("/Aspx/start/login.aspx");
             await Expect(Loc("[id$='txtUserID']")).ToBeVisibleAsync();
             await page.FillAsync("[id$='txtUserID']", "e2e");
-            await page.ClickAsync("[id$='btnButton1']");
-            // 認証後は defaultUrl（Aspx/Start/menu.aspx）へ移る。大文字小文字は区別しない
-            await page.WaitForURLAsync(new Regex(@"/Aspx/start/menu\.aspx", RegexOptions.IgnoreCase));
+            // 押した後の画面の移り（ポストバック → ログイン → menu.aspx へのリダイレクト）は、操作の待ち（5 秒）でなくナビゲーションの待ち（60 秒）で待つ（LoginWait.cs）
+            await LoginWait.ClickAndWaitForMenuAsync(page, "[id$='btnButton1']");
         }
 
         [TearDown]

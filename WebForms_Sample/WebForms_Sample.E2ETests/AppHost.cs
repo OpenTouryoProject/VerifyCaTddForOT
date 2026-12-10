@@ -93,7 +93,7 @@ namespace WebForms_Sample.E2ETests
             }
             catch (WarmUpFailure first)
             {
-                TestContext.Progress.WriteLine("温め（WU-1）：1 回目が落ちた（画面「" + first.Step + "」（" + first.Url + "）。その画面で " + first.StepMs + " ms、温めの始めから " + first.TotalMs + " ms）：" + first.Message + "。やり直す");
+                TestContext.Progress.WriteLine("温め（WU-1）：1 回目が落ちた（" + first.Where + "。その画面で " + first.StepMs + " ms、温めの始めから " + first.TotalMs + " ms）：" + first.Message + "。やり直す");
                 long second0 = all.ElapsedMilliseconds;
                 try
                 {
@@ -107,9 +107,9 @@ namespace WebForms_Sample.E2ETests
                 }
                 catch (WarmUpFailure second)
                 {
-                    TestContext.Progress.WriteLine("温め（WU-1）：2 回目も落ちた（画面「" + second.Step + "」（" + second.Url + "）。その画面で " + second.StepMs + " ms、温めの始めから " + second.TotalMs + " ms）：" + second.Message);
+                    TestContext.Progress.WriteLine("温め（WU-1）：2 回目も落ちた（" + second.Where + "。その画面で " + second.StepMs + " ms、温めの始めから " + second.TotalMs + " ms）：" + second.Message);
                     await DisposeAllAsync();
-                    throw new InvalidOperationException("準備（温め）が落ちた：画面「" + second.Step + "」（" + second.Url + "）：" + second.Message, second.InnerException);
+                    throw new InvalidOperationException("準備（温め）が落ちた：" + second.Where + "：" + second.Message, second.InnerException);
                 }
             }
         }
@@ -127,6 +127,12 @@ namespace WebForms_Sample.E2ETests
             public string Url { get; private set; }
             public long StepMs { get; private set; }
             public long TotalMs { get; private set; }
+
+            /// <summary>文言に入れる画面の表記。URL のある画面は「画面「名前」（URL）」、URL の無い手順（ブラウザの起動）は括弧ごと出さず「画面「名前」」</summary>
+            public string Where
+            {
+                get { return "画面「" + Step + "」" + (string.IsNullOrEmpty(Url) ? "" : "（" + Url + "）"); }
+            }
 
             public WarmUpFailure(string step, string url, long stepMs, long totalMs, Exception inner)
                 : base(inner.Message, inner)

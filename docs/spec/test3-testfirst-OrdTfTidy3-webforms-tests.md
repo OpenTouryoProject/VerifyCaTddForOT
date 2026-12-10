@@ -146,3 +146,56 @@ Call log:
 
 - A：5 クラスとも今の作りで、8 秒の遅れに対して `Timeout 5000ms exceeded` で落ちた（Red）。B：2 回目の落ちのログと例外の両方で括弧が空（`（）`）になった（Red）。どちらも仕様どおりの落ち方で、**最初から通ったケースは無い**（準備なので `[Test]` を足していない）。
 - 期待値の変更：無い。
+
+## 11. 段 3 の結果（2026-12-10。一部は外の MultiPurposeAuthSite の組み立てが終わるまで待って再開した）
+
+実装：計画 `docs/plan/test3-testfirst-OrdTfTidy3-webforms.md`。A は新規 `LoginWait.cs`（押下に `Timeout = 60000`、URL の待ちに「60 秒 − 押下に使った時間」を渡す。合わせて 60 秒が上限。`menu.aspx` の確かめは残す）を 5 つのクラスの `[SetUp]` から呼ぶ。B は `AppHost.cs` の `WarmUpFailure.Where`（URL が空なら括弧ごと出さない）を、ログ 2 か所と例外 1 か所で使う。
+
+### 11.1 A：同じ一時の仕掛け（login.aspx の POST を 8 秒遅らせる）で、SetUp が通る
+
+| クラス（ケース） | 仕掛けが実際に遅らせた時間 | 押下の直前（route を足した時点）から menu.aspx の確かめが終わるまで（`[TMP-A] login done after`） | 結果 |
+| --- | --- | --- | --- |
+| `OrdTfScreenTests`（初期表示_ボタン） | 8011 ms | 9345 ms | 成功 |
+| `OrdTfDetailScreenTests`（詳細_受注情報と明細と金額の表示） | 8016 ms | 8865 ms | 成功 |
+| `OrdTfEditScreenTests`（登録_初期表示） | 8013 ms | 8892 ms | 成功 |
+| `OrdTfShipScreenTests`（子画面_コンテンツとフッタ部のメインボタン5つがある） | 8011 ms | 9106 ms | 成功 |
+| `OrdTfReportScreenTests`（帳票_納品書の表示） | 8003 ms | 9821 ms | 成功（再開後） |
+
+出力：`scratchpad\A3-screen.txt`・`A3-detail.txt`・`A3-edit.txt`・`A3-ship.txt`・`A3-report.txt`。5 クラスとも、段 2 で `Timeout 5000ms exceeded` で落ちた同じ仕掛けで、SetUp が通った。一時の仕掛けは戻した（`TMP-` の残り 0 件。直した版を組み直し済み）。
+
+### 11.2 B：同じ一時の壊し方（段 2 と同じ。`初期表示_ボタン` 1 本。出力 `scratchpad\B3-green.txt`）
+
+- **ログ（1 回目）**：`温め（WU-1）：1 回目が落ちた（画面「受注詳細」（/Aspx/OrdTf/OrdTfDetailX.aspx?id=0）。その画面で 5336 ms、温めの始めから 9675 ms）：Timeout 5000ms exceeded.` ＋ `Call log:` ＋ `  - waiting for Locator("#btnNew") to be visible。やり直す`。**画面・URL の部分「画面「受注詳細」（/Aspx/OrdTf/OrdTfDetailX.aspx?id=0）」は、段 2（10.3）と同じ形**（ms は揺れる）。
+- **ログ（2 回目）**：`温め（WU-1）：2 回目も落ちた（画面「ブラウザの起動」。その画面で 0 ms、温めの始めから 314 ms）：TMP-B launch failed`（**括弧が空でない**）。
+- **例外**：`SetUp : System.InvalidOperationException : 準備（温め）が落ちた：画面「ブラウザの起動」：TMP-B launch failed`（`OneTimeSetUp: …` の失敗も同じ文言。内側の例外は `TMP-B launch failed` で、元の例外を持つ）。
+- **プロセスが残らない**：流しの後 `chk2.ps1` で `iisexpress=0 testhost/vstest=0 node(WebForms_Sample path)=0 msedge(headless playwright)=0`（段 2 と同じコマンド）。
+- 戻した：一時の変更を外し、直した版を組み直した（`TMP-` の残り 0 件）。
+
+## 12. 段 4 の結果（2026-12-10。直した版の全件）
+
+ケース 3 の E2E の全件を、`--list-tests` の全体（332 件）と一致する 14 回に分けて、1 回ずつ別のコマンドで流した（分け方は `FullyQualifiedName~.<クラス>.<名前の前半>_` の前方一致。`scratchpad\chunks.txt`。回の件数の合計は 332 で、全体と一致）。出力・trx は `scratchpad\run-<回>.txt`・`trx-<回>.trx`。
+
+| 回 | クラス | 件数 | 結果 | 開始〜終了 | 温め（WU-1） |
+| --- | --- | --- | --- | --- | --- |
+| S1 | `OrdTfScreenTests`（ページ番号・ページ切替） | 30 | 成功 30 | 09:51:50〜09:54:09 | 5003 ms |
+| S2 | 同（並べ替え・クリア） | 27 | 成功 27 | 09:54:20〜09:56:12 | 5398 ms |
+| S3 | 同（検索・一覧・初期表示・新規登録） | 20 | 成功 20 | 09:56:19〜09:57:37 | 5227 ms |
+| S4 | 同（送信・メッセージ） | 17 | 成功 17 | 09:57:45〜09:59:36 | 5069 ms |
+| D1 | `OrdTfDetailScreenTests`（詳細・詳細の編集・次の操作・クリア） | 25 | 成功 25 | 09:59:44〜10:01:17 | 4861 ms |
+| D2 | 同（一覧・削除） | 19 | 成功 19 | 10:01:25〜10:03:12 | 5175 ms |
+| E1 | `OrdTfEditScreenTests`（保存） | 32 | 成功 32 | 10:03:20〜10:06:46 | 4903 ms |
+| E2 | 同（編集・キャンセル） | 26 | 成功 26 | 10:06:56〜10:08:43 | 5366 ms |
+| E3 | 同（商品選択・在庫超過・日付入力途中・明細の再計算・明細行削除・明細行追加） | 26 | 成功 26 | 10:08:52〜10:10:50 | 5252 ms |
+| E4 | 同（登録・警告・送料・顧客選択） | 15 | 成功 15 | 10:10:59〜10:12:06 | 4964 ms |
+| H1 | `OrdTfShipScreenTests`（確定） | 27 | 成功 27 | 10:12:14〜10:14:30 | 5289 ms |
+| H2 | 同（表示・取消・閉じる） | 29 | 成功 29 | 10:14:37〜10:16:46 | 5321 ms |
+| H3 | 同（一覧・出荷・子画面・詳細） | 12 | 成功 12 | 10:16:54〜10:17:55 | 4826 ms |
+| R1 | `OrdTfReportScreenTests` | 27 | 成功 27 | 10:18:03〜10:19:39 | 5527 ms |
+| 合計 | | 332 | **成功 332・失敗 0** | | 4826〜5527 ms |
+
+- **揺れ**：`TimeoutException`・`Expect` 以外の例外は 0 件。温めのやり直しも、1 回目が落ちた行も 0 件（14 回とも「温め（WU-1）：<n> ms」で通った）。SetUp のログインにかかった時間が分かる記録は、テストの出力には無い（温めの時間だけ。ログインの SetUp 単独の時間を出す仕組みは足していない）。
+- E1 は 3 分半で、「1 回 2 分ほど」を超えた（保存のケースが重い。分けた回の件数は合計と合っている。ほかは 1〜2 分）。
+- 件数（`scripts/db-counts.ps1`）：14 回のどの前後も `Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21 MaxOrderID=11077`（始めの値と同じ。テストのデータの残りなし）。
+- 起動のたびに、起動と別のコマンドで外の E2E・同じテストのプロセス・メモリの空きを確かめた（`chk.ps1`。常駐の監視の cmd は数えない。残っていた MSBuild の再利用ノード 1 件〔`dotnet.exe` の `MSBuild.dll /nodemode:1`。CPU 30 秒・テストでない〕は、後の確かめで消えた）。外の E2E は 0 件、メモリの空きは 4.0〜4.6 GB。各回の流しの後も `iisexpress`・`testhost`・`vstest`・node・headless の msedge は 0 件。
+- B 層のテストは変えていないので流していない。
+
