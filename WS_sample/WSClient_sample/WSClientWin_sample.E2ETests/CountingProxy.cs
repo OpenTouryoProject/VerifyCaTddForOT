@@ -1,0 +1,107 @@
+﻿using System;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace WSClientWin_sample.E2ETests
+{
+    /// <summary>
+    /// クライアントとホストの間の中継（HttpListener）。要求の受信件数・応答を返し終えた件数を数え、
+    /// 応答を一定時間止められる（送信中の 2 回目の操作の確かめ。テスト仕様 1.2・1.5）。
+    /// </summary>
+    public sealed class CountingProxy : IDisposable
+    {
+        private readonly HttpListener listener = new HttpListener();
+        private readonly HttpClient http = new HttpClient();
+        private readonly string target;
+        private int received;
+        private int completed;
+        private volatile bool disposed;
+
+        /// <summary>応答を止める時間（ミリ秒）。0 なら止めない</summary>
+        public volatile int HoldMs;
+
+        /// <summary>受信した要求の件数</summary>
+        public int Received { get { return Volatile.Read(ref received); } }
+
+        /// <summary>応答を返し終えた件数</summary>
+        public int Completed { get { return Volatile.Read(ref completed); } }
+
+        public CountingProxy(int port, string targetBase)
+        {
+            this.target = targetBase;
+            this.listener.Prefixes.Add("http://localhost:" + port + "/");
+            this.http.Timeout = TimeSpan.FromMinutes(2);
+        }
+
+        public void Start()
+        {
+            this.listener.Start();
+            Task.Run(() => this.Loop());
+        }
+
+        private async Task Loop()
+        {
+            while (!this.disposed)
+            {
+                HttpListenerContext ctx;
+                try { ctx = await this.listener.GetContextAsync(); }
+                catch (Exception) { return; }
+                Task ignored = Task.Run(() => this.Handle(ctx));
+            }
+        }
+
+        private async Task Handle(HttpListenerContext ctx)
+        {
+            Interlocked.Increment(ref this.received);
+            try
+            {
+                HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(ctx.Request.HttpMethod), this.target + ctx.Request.RawUrl);
+                if (ctx.Request.HasEntityBody)
+                {
+                    using (MemoryStream ms = new MemoryStream())
+                    {
+                        ctx.Request.InputStream.CopyTo(ms);
+                        ByteArrayContent c = new ByteArrayContent(ms.ToArray());
+                        if (ctx.Request.ContentType != null)
+                            c.Headers.TryAddWithoutValidation("Content-Type", ctx.Request.ContentType);
+                        req.Content = c;
+                    }
+                }
+                foreach (string h in new[] { "Authorization", "Accept" })
+                {
+                    string v = ctx.Request.Headers[h];
+                    if (v != null) req.Headers.TryAddWithoutValidation(h, v);
+                }
+                HttpResponseMessage res = await this.http.SendAsync(req);
+                byte[] body = await res.Content.ReadAsByteArrayAsync();
+
+                int hold = this.HoldMs;
+                if (hold > 0) await Task.Delay(hold);
+
+                ctx.Response.StatusCode = (int)res.StatusCode;
+                if (res.Content.Headers.ContentType != null) ctx.Response.ContentType = res.Content.Headers.ContentType.ToString();
+                ctx.Response.ContentLength64 = body.Length;
+                ctx.Response.OutputStream.Write(body, 0, body.Length);
+                ctx.Response.OutputStream.Close();
+            }
+            catch (Exception)
+            {
+                try { ctx.Response.StatusCode = 502; ctx.Response.Close(); } catch (Exception) { }
+            }
+            finally
+            {
+                Interlocked.Increment(ref this.completed);
+            }
+        }
+
+        public void Dispose()
+        {
+            this.disposed = true;
+            try { this.listener.Stop(); this.listener.Close(); } catch (Exception) { }
+            this.http.Dispose();
+        }
+    }
+}

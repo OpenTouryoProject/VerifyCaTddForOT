@@ -31,6 +31,9 @@ namespace WSClientWin_sample
         /// <summary>AccessToken</summary>
         public static string AccessToken = "";
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool PeekMessage(out Message m, IntPtr hWnd, uint min, uint max, uint remove);
+
         /// <summary>終了するかどうかを表すフラグ</summary>
         public static bool FlagEnd = true;
 
@@ -85,8 +88,39 @@ namespace WSClientWin_sample
             Application.ThreadException += new
               ThreadExceptionEventHandler(Application_ThreadException);
 
-            // 業務画面の表示（業務の開始）
-            Application.Run(new Form1());
+            // ログイン画面を閉じたときに、スレッドのメッセージ キューに WM_QUIT が残る（E2E で実測）。
+            // 残ったままだと、次の Application.Run がすぐ終わり、画面が一瞬で消えるので、取り除く。
+            Message quit;
+            while (PeekMessage(out quit, IntPtr.Zero, 0x12, 0x12, 1)) { }
+
+            // 初期画面の選択（ログインの後）。選んだ画面を、業務画面として表示する（業務の開始）
+            Application.Run(new StartContext());
+        }
+
+        /// <summary>
+        /// 初期画面の選択ダイアログを表示し、閉じたら、選ばれた画面に主画面を切り替える（閉じて何も選ばなければ終了）。
+        /// Application.Run を続けて呼ぶと、前の Run の WM_QUIT が次の Run に残って画面がすぐ消えるので、1 回の Run の中で切り替える。
+        /// </summary>
+        private sealed class StartContext : ApplicationContext
+        {
+            private readonly SelectScreenDialog dialog = new SelectScreenDialog();
+
+            public StartContext()
+            {
+                this.dialog.FormClosed += this.OnDialogClosed;
+                this.MainForm = this.dialog;
+            }
+
+            private void OnDialogClosed(object sender, FormClosedEventArgs e)
+            {
+                Form next = null;
+                if (this.dialog.Selected == SelectScreenDialog.Choice.OrdTfList) { next = new OrdTfList(); }
+                else if (this.dialog.Selected == SelectScreenDialog.Choice.Form1) { next = new Form1(); }
+
+                if (next == null) { this.ExitThread(); return; }
+                this.MainForm = next;   // 主画面を切り替えると、ダイアログが破棄されても終了しない
+                next.Show();
+            }
         }
 
         // .NET TIPS > 適切に処理されなかった例外をキャッチするには？

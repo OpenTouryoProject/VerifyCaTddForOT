@@ -1,0 +1,376 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
+using FlaUI.Core.Input;
+using FlaUI.Core.Tools;
+using NUnit.Framework;
+using FlaUI.Core.WindowsAPI;
+
+namespace WSClientWin_sample.E2ETests
+{
+    /// <summary>
+    /// UIA で画面を読む・操作する道具（テスト仕様 1.4。1.8 の実測の結果を反映したもの）。
+    /// 要素は AutomationId（= コントロールの Name）で探す。
+    /// </summary>
+    internal static class Ui
+    {
+        [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr h, ref Point p);
+        [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+        [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr h, ref Point p);
+        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint f);
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
+
+        private const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_LBUTTONDOWN = 0x0201, WM_LBUTTONUP = 0x0202;
+
+        // ---------------------------------------------------------------- 探す
+
+        /// <summary>AutomationId で探す（無ければ null）。窓の中が作り直されても読み直せるよう、毎回探す</summary>
+        public static AutomationElement Find(AutomationElement root, string id)
+        {
+            try { return root.FindFirstDescendant(cf => cf.ByAutomationId(id)); }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>AutomationId の前方一致で、子孫をすべて探す（読めない要素は飛ばす）</summary>
+        public static List<AutomationElement> FindByPrefix(AutomationElement root, string prefix)
+        {
+            List<AutomationElement> list = new List<AutomationElement>();
+            try
+            {
+                foreach (AutomationElement e in root.FindAllDescendants())
+                {
+                    try
+                    {
+                        string id = e.Properties.AutomationId.ValueOrDefault;
+                        if (id != null && id.StartsWith(prefix, StringComparison.Ordinal)) list.Add(e);
+                    }
+                    catch (Exception) { }
+                }
+            }
+            catch (Exception) { }
+            return list;
+        }
+
+        public static IntPtr Hwnd(AutomationElement e)
+        {
+            return (IntPtr)e.Properties.NativeWindowHandle.Value;
+        }
+
+        // ---------------------------------------------------------------- 読む
+
+        /// <summary>入力欄・ラベルの文字（Value パターンがあれば Value、無ければ Name）。読めなければ null</summary>
+        public static string Text(AutomationElement e)
+        {
+            if (e == null) return null;
+            try
+            {
+                if (e.Patterns.Value.IsSupported) return e.Patterns.Value.Pattern.Value.ValueOrDefault ?? "";
+                return e.Properties.Name.ValueOrDefault ?? "";
+            }
+            catch (Exception) { return null; }
+        }
+
+        public static bool? Enabled(AutomationElement e)
+        {
+            try { return e == null ? (bool?)null : e.IsEnabled; }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>
+        /// 活性を、短い待ち（既定 500 ms）で読む。UI スレッドが同期呼び出しで塞がっていると UIA の読み取りも
+        /// 塞がるので、読めなければ null（= 塞がっている）。
+        /// </summary>
+        public static bool? EnabledWithin(AutomationElement e, int ms = 500)
+        {
+            Task<bool?> t = Task.Run(() => Enabled(e));
+            return t.Wait(ms) ? t.Result : null;
+        }
+
+        /// <summary>ComboBox の選択項目の表示の文字（Name）</summary>
+        public static string ComboSelected(AutomationElement e) { return Text(e); }
+
+        private static readonly TimeSpan OpenTimeout = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
+
+        private static AutomationElement[] ListItems(AutomationElement e)
+        {
+            try { return e.FindAllDescendants(cf => cf.ByControlType(ControlType.ListItem)); }
+            catch (Exception) { return new AutomationElement[0]; }
+        }
+
+        /// <summary>ComboBox の選択肢の表示の文字（開いて読み、閉じる）。上限内に一覧が開かなければ失敗にする</summary>
+        public static List<string> ComboItems(AutomationElement e)
+        {
+            e.Patterns.ExpandCollapse.Pattern.Expand();
+            try
+            {
+                var r = Retry.WhileEmpty(() => ListItems(e), OpenTimeout, Poll);
+                Assert.That(r.Success, Is.True, "ドロップダウンの選択肢が出ない（" + e.Properties.AutomationId.ValueOrDefault + "）");
+                return r.Result.Select(li => li.Properties.Name.ValueOrDefault ?? "").ToList();
+            }
+            finally { try { e.Patterns.ExpandCollapse.Pattern.Collapse(); } catch (Exception) { } }
+        }
+
+        /// <summary>ComboBox を、表示の文字で選ぶ（開く → 目的の項目が出るのを待つ → 選ぶ。1.8 の実測：値の設定・キー・Select(text) は効かない）</summary>
+        public static void ComboSelect(AutomationElement e, string text)
+        {
+            e.Patterns.ExpandCollapse.Pattern.Expand();
+            try
+            {
+                var r = Retry.WhileNull(
+                    () => ListItems(e).FirstOrDefault(li => { try { return li.Properties.Name.ValueOrDefault == text; } catch (Exception) { return false; } }),
+                    OpenTimeout, Poll);
+                Assert.That(r.Success, Is.True, "選択肢が無い：" + text + "（" + e.Properties.AutomationId.ValueOrDefault + "）");
+                r.Result.Patterns.SelectionItem.Pattern.Select();
+            }
+            finally { try { e.Patterns.ExpandCollapse.Pattern.Collapse(); } catch (Exception) { } }
+        }
+
+        /// <summary>文字の入力（Value パターン。1.8 の実測：TextChanged が起きる）</summary>
+        public static void SetText(AutomationElement e, string value)
+        {
+            e.Patterns.Value.Pattern.SetValue(value ?? "");
+        }
+
+        // ---------------------------------------------------------------- DataGridView（1.8 の実測：Grid.GetItem は使えない。子の行の Legacy の Value を読む）
+
+        private const string Null = "(Null)";
+
+        private static string LegacyValue(AutomationElement e)
+        {
+            try
+            {
+                if (!e.Patterns.LegacyIAccessible.IsSupported) return null;
+                return e.Patterns.LegacyIAccessible.Pattern.Value.ValueOrDefault;
+            }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>列見出しの要素（左から）</summary>
+        public static List<AutomationElement> GridHeaderElements(AutomationElement grid)
+        {
+            try { return grid.Patterns.Table.Pattern.ColumnHeaders.Value.ToList(); }
+            catch (Exception) { return new List<AutomationElement>(); }
+        }
+
+        /// <summary>列見出しの表示名（左から）</summary>
+        public static List<string> GridHeaders(AutomationElement grid)
+        {
+            return GridHeaderElements(grid).Select(h => h.Properties.Name.ValueOrDefault ?? "").ToList();
+        }
+
+        private static bool IsDataRow(AutomationElement k)
+        {
+            try
+            {
+                if (!k.Patterns.LegacyIAccessible.IsSupported) return false;
+                if (k.Patterns.LegacyIAccessible.Pattern.Role.ValueOrDefault != AccessibilityRole.ROLE_SYSTEM_ROW) return false;
+                string n = k.Properties.Name.ValueOrDefault ?? "";
+                return System.Text.RegularExpressions.Regex.IsMatch(n, @"^(行|Row) \d+$");
+            }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>データの行の要素（上から。子の行〔役割が行・名前が「行 N」〕。値の ; の数が合わなければ失敗）</summary>
+        public static List<AutomationElement> GridRowElements(AutomationElement grid, int columnCount)
+        {
+            List<AutomationElement> rows = new List<AutomationElement>();
+            try
+            {
+                foreach (AutomationElement k in grid.FindAllChildren())
+                {
+                    // データの行＝役割が行で、名前が「行 N」（1.8 の実測）。見出しの行・新しい行の入力用の行は除く
+                    if (!IsDataRow(k)) continue;
+                    string v = LegacyValue(k);
+                    // セルの文字に ; が入る等で列数が合わない行は、黙って捨てず失敗にする
+                    // 値が読めない（一覧の作り直しの途中など）のは Assert にしない。読み直せるよう、Assert でない例外にする
+                    if (v == null) throw new InvalidOperationException("行の値が読めない：" + (k.Properties.Name.ValueOrDefault ?? ""));
+                    Assert.That(columnCount > 0 && v.Split(';').Length == columnCount, Is.True,
+                        "行の値の ; の数が列数 " + columnCount + " と合わない（行 = " + (k.Properties.Name.ValueOrDefault ?? "") + "、値 = " + v + "）");
+                    rows.Add(k);
+                }
+            }
+            catch (AssertionException) { throw; }
+            catch (InvalidOperationException) { throw; }   // 読めない行：呼び出し側（GridRows）が null にし、待ちの中で読み直す
+            catch (Exception) { }
+            return rows;
+        }
+
+        /// <summary>データの行（セルの文字。空・NULL は "" にそろえる）。読めなければ null</summary>
+        public static List<string[]> GridRows(AutomationElement grid)
+        {
+            if (grid == null) return null;
+            try
+            {
+                int cols = GridHeaderElements(grid).Count;
+                List<string[]> rows = new List<string[]>();
+                foreach (AutomationElement r in GridRowElements(grid, cols))
+                {
+                    rows.Add(LegacyValue(r).Split(';').Select(c => c == Null ? "" : c).ToArray());
+                }
+                return rows;
+            }
+            catch (AssertionException) { throw; }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>行の中のどれかのセルが読み取り専用でないか（false = すべて読み取り専用）</summary>
+        public static bool AnyCellEditable(AutomationElement row)
+        {
+            foreach (AutomationElement c in row.FindAllChildren())
+            {
+                try
+                {
+                    if (!c.Patterns.LegacyIAccessible.IsSupported) continue;
+                    string v = LegacyValue(c);
+                    if (c.Patterns.LegacyIAccessible.Pattern.Role.ValueOrDefault != AccessibilityRole.ROLE_SYSTEM_CELL) continue;
+                    if ((c.Patterns.LegacyIAccessible.Pattern.State.ValueOrDefault & AccessibilityState.STATE_SYSTEM_READONLY) == 0) return true;
+                }
+                catch (Exception) { }
+            }
+            return false;
+        }
+
+        /// <summary>行・セルのどれかが選択されているか（STATE_SYSTEM_SELECTED = 0x2）</summary>
+        public static bool AnySelected(AutomationElement row)
+        {
+            try
+            {
+                if ((row.Patterns.LegacyIAccessible.Pattern.State.ValueOrDefault & AccessibilityState.STATE_SYSTEM_SELECTED) != 0) return true;
+                foreach (AutomationElement c in row.FindAllChildren())
+                {
+                    if (c.Patterns.LegacyIAccessible.IsSupported &&
+                        (c.Patterns.LegacyIAccessible.Pattern.State.ValueOrDefault & AccessibilityState.STATE_SYSTEM_SELECTED) != 0) return true;
+                }
+            }
+            catch (Exception) { }
+            return false;
+        }
+
+        // ---------------------------------------------------------------- 押す（1.8 の実測）
+
+        /// <summary>
+        /// ボタンを押す（Invoke）。クライアントが同期呼び出しだと、呼び出しの間ブロックする（実測）。
+        /// 戻りを待たずに別のことをするときは <see cref="InvokeAsync"/>。
+        /// </summary>
+        public static void Invoke(AutomationElement e)
+        {
+            e.Patterns.Invoke.Pattern.Invoke();
+        }
+
+        /// <summary>別スレッドで押す（戻りを待たない）。例外は捕まえて返す</summary>
+        public static Task<Exception> InvokeAsync(AutomationElement e)
+        {
+            return Task.Run(() =>
+            {
+                try { e.Patterns.Invoke.Pattern.Invoke(); return (Exception)null; }
+                catch (Exception ex) { return ex; }
+            });
+        }
+
+        private static IntPtr MakeLParam(Point p) { return (IntPtr)((p.Y << 16) | (p.X & 0xFFFF)); }
+
+        /// <summary>
+        /// ウィンドウ メッセージで、ハンドルのあるコントロールの画面上の点をクリックする（1.8 の実測：
+        /// 見出しの Invoke は並べ替えを起こさない。マウスの模擬はほかの窓に隠れると届かないが、メッセージは届く。
+        /// UI スレッドが塞がっていてもキューに積まれ、非活性のボタンは反応しない）。
+        /// </summary>
+        public static void PostClick(IntPtr hwnd, Point screenPoint)
+        {
+            Point p = screenPoint;
+            ScreenToClient(hwnd, ref p);
+            IntPtr l = MakeLParam(p);
+            PostMessage(hwnd, WM_LBUTTONDOWN, (IntPtr)1, l);
+            PostMessage(hwnd, WM_LBUTTONUP, IntPtr.Zero, l);
+        }
+
+        /// <summary>要素の中心を押す（PostClick）</summary>
+        public static void PostClickCenter(AutomationElement hwndOwner, Rectangle rect)
+        {
+            PostClick(Hwnd(hwndOwner), new Point(rect.X + rect.Width / 2, rect.Y + rect.Height / 2));
+        }
+
+        /// <summary>
+        /// Enter を、ハンドルのあるコントロール（txtPageNo）へ送る（WM_KEYDOWN/UP。メッセージ ループを通るので
+        /// 既定ボタンの処理も起こる。フォーカス・前面に頼らない）。
+        /// </summary>
+        public static void PostEnter(IntPtr hwnd)
+        {
+            PostMessage(hwnd, WM_KEYDOWN, (IntPtr)0x0D, (IntPtr)0x001C0001);
+            PostMessage(hwnd, WM_KEYUP, (IntPtr)0x0D, (IntPtr)unchecked((int)0xC01C0001));
+        }
+
+        // ---------------------------------------------------------------- 描画（Q-10）
+
+        /// <summary>
+        /// コントロールの描画を、そのコントロール自身に描かせて写し取る（PrintWindow）。
+        /// ほかの窓に隠れていても、画面の一部が重なっていても、自分の描画だけが写る。
+        /// </summary>
+        public static Bitmap CaptureControl(AutomationElement control)
+        {
+            IntPtr h = Hwnd(control);
+            RECT cr;
+            GetClientRect(h, out cr);
+            Bitmap bmp = new Bitmap(cr.Right - cr.Left, cr.Bottom - cr.Top);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                IntPtr hdc = g.GetHdc();
+                try { PrintWindow(h, hdc, 0x1 | 0x2); }   // PW_CLIENTONLY | PW_RENDERFULLCONTENT
+                finally { g.ReleaseHdc(hdc); }
+            }
+            return bmp;
+        }
+
+        /// <summary>コントロールのクライアント領域の原点（画面座標）</summary>
+        public static Point ClientOrigin(AutomationElement control)
+        {
+            Point p = new Point(0, 0);
+            ClientToScreen(Hwnd(control), ref p);
+            return p;
+        }
+
+        /// <summary>範囲内で最も多い色（背景色を取る。文字の色に引きずられない）</summary>
+        public static Color MostCommonColor(Bitmap bmp, Rectangle area)
+        {
+            Dictionary<int, int> count = new Dictionary<int, int>();
+            Rectangle r = Rectangle.Intersect(area, new Rectangle(0, 0, bmp.Width, bmp.Height));
+            for (int y = r.Top; y < r.Bottom; y++)
+                for (int x = r.Left; x < r.Right; x++)
+                {
+                    int argb = bmp.GetPixel(x, y).ToArgb();
+                    int c;
+                    count.TryGetValue(argb, out c);
+                    count[argb] = c + 1;
+                }
+            if (count.Count == 0) throw new InvalidOperationException("写し取った範囲が空");
+            return Color.FromArgb(count.OrderByDescending(kv => kv.Value).First().Key);
+        }
+
+        // ---------------------------------------------------------------- 窓
+
+        /// <summary>窓を、最前面（最上位）にして前面に出す（best effort。Q-10 では PrintWindow なので隠れても写るが、見た目の確認のため）</summary>
+        public static void BringToFront(AutomationElement window)
+        {
+            try
+            {
+                IntPtr h = Hwnd(window);
+                SetWindowPos(h, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);   // TOPMOST, NOSIZE|NOMOVE|SHOWWINDOW
+                SetForegroundWindow(h);
+            }
+            catch (Exception) { }
+        }
+    }
+}
