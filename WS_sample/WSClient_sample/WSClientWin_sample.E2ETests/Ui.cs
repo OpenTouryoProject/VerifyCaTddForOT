@@ -29,6 +29,10 @@ namespace WSClientWin_sample.E2ETests
         [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr h, ref Point p);
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint f);
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point p);
+        [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr h);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
 
         [StructLayout(LayoutKind.Sequential)]
         private struct RECT { public int Left, Top, Right, Bottom; }
@@ -67,6 +71,32 @@ namespace WSClientWin_sample.E2ETests
         public static IntPtr Hwnd(AutomationElement e)
         {
             return (IntPtr)e.Properties.NativeWindowHandle.Value;
+        }
+
+        /// <summary>
+        /// 画面上の点にある窓が、指定のコントロール（grid）自身かその子で、かつクライアントのプロセスのものか
+        /// （ほかの窓に隠れていないか）。WindowFromPoint を、呼ぶ間だけスレッドの DPI の扱いを per-monitor にして呼ぶ
+        /// （実測：拡大率の違う 2 画面では、DPI を有効にしないと座標がずれて別プロセスの窓が返る。UIA の FromPoint は csrss を返す）。
+        /// </summary>
+        public static bool IsOwnControlAt(Point screenPoint, AutomationElement grid, int pid)
+        {
+            IntPtr old = IntPtr.Zero;
+            try
+            {
+                try { old = SetThreadDpiAwarenessContext((IntPtr)(-4)); } catch (Exception) { }   // PER_MONITOR_AWARE_V2
+                IntPtr h = WindowFromPoint(screenPoint);
+                if (h == IntPtr.Zero) return false;
+                uint owner;
+                GetWindowThreadProcessId(h, out owner);
+                if (owner != (uint)pid) return false;
+                IntPtr g = Hwnd(grid);
+                return h == g || IsChild(g, h);
+            }
+            catch (Exception) { return false; }
+            finally
+            {
+                try { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); } catch (Exception) { }
+            }
         }
 
         // ---------------------------------------------------------------- 読む

@@ -375,7 +375,7 @@ namespace WSClientWin_sample.E2ETests
                 Rectangle rr = rowEls[i].BoundingRectangle;
                 cell[rows[i][8]] = new Rectangle(hr.X, rr.Y, Math.Min(hr.Width, 60), rr.Height);
                 Point center = new Point(hr.X + Math.Min(hr.Width, 60) / 2, rr.Y + rr.Height / 2);
-                Assert.That(this.IsOwnGrid(center), Is.True, "（前提）状況のセルがほかの窓に隠れている（行 " + i + "）");
+                Assert.That(this.IsOwnGrid(center, grid), Is.True, "（前提）状況のセルがほかの窓に隠れている（行 " + i + "）");
             }
             Assert.That(cell.Keys.OrderBy(x => x).ToList(), Is.EqualTo(new List<string> { "出荷済", "未出荷", "納期遅延" }.OrderBy(x => x).ToList()), "（前提）状況の文言");
 
@@ -394,23 +394,10 @@ namespace WSClientWin_sample.E2ETests
             }
         }
 
-        /// <summary>画面上の点にある要素が、クライアントの dgvOrderList の配下か（ほかの窓に隠れていないか）</summary>
-        private bool IsOwnGrid(Point p)
+        /// <summary>画面上の点にある窓が、クライアントの dgvOrderList（かその子）か（ほかの窓に隠れていないか。WindowFromPoint。1.8）</summary>
+        private bool IsOwnGrid(Point p, AutomationElement grid)
         {
-            try
-            {
-                AutomationElement e = this.App.Auto.FromPoint(p);
-                for (int depth = 0; e != null && depth < 10; depth++)
-                {
-                    if (e.Properties.ProcessId.ValueOrDefault != this.App.Pid) return false;
-                    string id = null;
-                    try { id = e.Properties.AutomationId.ValueOrDefault; } catch (Exception) { }
-                    if (id == "dgvOrderList") return true;
-                    e = e.Parent;
-                }
-            }
-            catch (Exception) { }
-            return false;
+            return Ui.IsOwnControlAt(p, grid, this.App.Pid);
         }
 
         // ---------------------------------------------------------------- G：ページ移動のボタン
