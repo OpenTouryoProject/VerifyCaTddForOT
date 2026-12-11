@@ -141,6 +141,56 @@ namespace WSClientWin_sample.E2ETests
         }
 
         [Test]
+        [Basis("EV-ORD-203"), Basis("ERR-CONFLICT"), Basis("ERR-NOTFOUND"), Basis("DEC-ORD-105"), Basis("DEC-ORD-28"), Basis("DEC-ORD-81"), Basis("規約：画面共通")]
+        public void DEL14_削除_ERR_CONFLICTで止まり読み直しで受注が消えていたらERR_NOTFOUNDとERR_CONFLICTの2行で一覧へ戻る()
+        {
+            string k = this.NewCustomerK();
+            List<int> ids = this.data.NewOrdersSequence(k, 25, Start2197);
+            int t = ids[4];
+            this.OpenAndSearch(k);
+            this.NextPage();
+            this.ExpectView(Pg(2, 2), 2, null, TotalText(25));
+            this.ExpectHead(5, t);
+            this.OpenDetail(t);
+            TestData.BumpOrder(t, 99.00m);
+
+            this.DeleteThenRemoveWhileHeld(t);
+            this.ExpectListShown();
+
+            Assert.That(this.App.UsableWindow("OrdTfDetail"), Is.Null, "詳細の窓が残っている");
+            this.ExpectMessagesAnyOrder(Msg(Err, MsgNotFound), Msg(Err, MsgConflict));
+            this.ExpectCustomer(k);
+            this.ExpectView(Pg(2, 2), 2, null, TotalText(24));
+            this.ExpectRows(new[] { ids[3], ids[2], ids[1], ids[0] });
+            Assert.That(TestData.CountOrders(t), Is.EqualTo(0));
+        }
+
+        [Test]
+        [Basis("EV-ORD-203"), Basis("ERR-BIZ"), Basis("ERR-NOTFOUND"), Basis("DEC-ORD-105"), Basis("DEC-ORD-78"), Basis("DEC-ORD-81"), Basis("DEC-ORD-28"), Basis("規約：画面共通")]
+        public void DEL15_削除_出荷済のERR_BIZで止まり読み直しで受注が消えていたらERR_NOTFOUNDの1行で一覧へ戻る()
+        {
+            string k = this.NewCustomerK();
+            List<int> ids = this.data.NewOrdersSequence(k, 25, Start2197);
+            int t = ids[4];
+            this.OpenAndSearch(k);
+            this.NextPage();
+            this.ExpectView(Pg(2, 2), 2, null, TotalText(25));
+            this.ExpectHead(5, t);
+            this.OpenDetail(t);
+            TestData.SetShippedDate(t, new DateTime(2197, 3, 10));   // RowVersion は変えない（出荷済の ERR-BIZ の道）
+
+            this.DeleteThenRemoveWhileHeld(t);   // B層が削除の要求を処理し終えた後に受注を消す（Responded と完了件数の印）
+            this.ExpectListShown();
+
+            Assert.That(this.App.UsableWindow("OrdTfDetail"), Is.Null, "詳細の窓が残っている");
+            this.ExpectMessages(Msg(Err, MsgNotFound));   // 出荷済のエラーを出さない
+            this.ExpectCustomer(k);
+            this.ExpectView(Pg(2, 2), 2, null, TotalText(24));
+            this.ExpectRows(new[] { ids[3], ids[2], ids[1], ids[0] });
+            Assert.That(TestData.CountOrders(t), Is.EqualTo(0));
+        }
+
+        [Test]
         [Basis("EV-ORD-203"), Basis("ERR-BIZ"), Basis("DEC-ORD-78"), Basis("DEC-ORD-81"), Basis("DEC-ORD-80"), Basis("規約：画面共通"), Basis("EV-ORD-206")]
         public void DEL6_削除_表示の後に出荷されていたらERR_BIZで詳細に留まる()
         {

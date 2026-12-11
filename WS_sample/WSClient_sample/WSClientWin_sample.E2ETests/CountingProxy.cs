@@ -18,6 +18,7 @@ namespace WSClientWin_sample.E2ETests
         private readonly string target;
         private int received;
         private int completed;
+        private int responded;
         private volatile bool disposed;
 
         /// <summary>応答を止める時間（ミリ秒）。0 なら止めない</summary>
@@ -28,6 +29,8 @@ namespace WSClientWin_sample.E2ETests
 
         /// <summary>応答を返し終えた件数</summary>
         public int Completed { get { return Volatile.Read(ref completed); } }
+        /// <summary>B層（ホスト）の応答を受け取った件数（HoldMs で止める前に増える。要求の処理が終わった印。完了件数より先に増える）</summary>
+        public int Responded { get { return Volatile.Read(ref responded); } }
 
         public CountingProxy(int port, string targetBase)
         {
@@ -77,6 +80,7 @@ namespace WSClientWin_sample.E2ETests
                 }
                 HttpResponseMessage res = await this.http.SendAsync(req);
                 byte[] body = await res.Content.ReadAsByteArrayAsync();
+                Interlocked.Increment(ref this.responded);   // B層の応答を受け取った（HoldMs の待ちの前。テスト仕様 5.2）
 
                 int hold = this.HoldMs;
                 if (hold > 0) await Task.Delay(hold);

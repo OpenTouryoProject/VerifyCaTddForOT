@@ -148,6 +148,26 @@ namespace WSClientWin_sample.E2ETests
             }
         }
 
+        /// <summary>
+        /// 削除の要求と、詳細の読み直しの間に、受注を消す（DEL-14・DEL-15。決定 8。テスト仕様 1.4）。
+        /// 中継は、B層の応答を受けた後に HoldMs だけ止めて返す。確認の「はい」を押し、B層が削除の要求を処理し終えた印（Responded が +1）を
+        /// 条件で待ち、応答がまだ止まっている（完了件数が増えていない）ことを Assert にしてから、受注を消す。固定の時間は待たない。
+        /// </summary>
+        protected void DeleteThenRemoveWhileHeld(int orderId)
+        {
+            int responded = this.Proxy.Responded;
+            int completed = this.Proxy.Completed;
+            this.Proxy.HoldMs = 3500;
+            Ui.InvokeAsync(this.C("btnMain1"));
+            AutomationElement dlg = this.App.WaitDialog();
+            Assert.That(ClientApp.DialogText(dlg), Is.EqualTo(ConfirmText(orderId)), "確認ダイアログの本文");
+            System.Threading.Tasks.Task.Run(() => { try { ClientApp.PressDialogButton(dlg, "6"); } catch (Exception) { } });   // 「はい」
+            Assert.That(() => this.Proxy.Responded, Is.EqualTo(responded + 1).After(10000, 100), "B層が削除の要求を処理し終えない（Responded が増えない）");
+            Assert.That(this.Proxy.Completed, Is.EqualTo(completed), "（前提）応答が止まっていない（完了件数が先に増えた）");
+            TestData.DeleteOrder(orderId);
+            this.Proxy.HoldMs = 0;
+        }
+
         // ---------------------------------------------------------------- 読み取り
 
         protected List<string[]> DetailRows()
