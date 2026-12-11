@@ -405,8 +405,25 @@ namespace WSClientWin_sample
         private void dgvOrderList_MouseDown(object sender, MouseEventArgs e)
         {
             DataGridView.HitTestInfo h = this.dgvOrderList.HitTest(e.X, e.Y);
-            this.headerDownColumn = (e.Button == MouseButtons.Left && h.Type == DataGridViewHitTestType.ColumnHeader) ? h.ColumnIndex : -1;
+            // 列の幅の境界（SizeWE のカーソルの出る範囲）の上の押下は、見出しの選択にしない（ドラッグしない 1 回・ダブルクリックでも並べ替えない。段 4 の実測）
+            bool onDivider = this.IsOnColumnDivider(e.X);
+            this.headerDownColumn = (e.Button == MouseButtons.Left && !onDivider && h.Type == DataGridViewHitTestType.ColumnHeader) ? h.ColumnIndex : -1;
             this.headerDownWidth = this.headerDownColumn >= 0 ? this.dgvOrderList.Columns[this.headerDownColumn].Width : -1;
+        }
+
+        /// <summary>
+        /// 押した位置が、列の幅の境界の上か（実測：SizeWE のカーソルは、列の右端の 5 px 手前から 5 px 先まで出る。ここでは前後 6 px）。
+        /// DataGridView の HitTest は境界と見出しを区別しない。
+        /// </summary>
+        private bool IsOnColumnDivider(int x)
+        {
+            foreach (DataGridViewColumn c in this.dgvOrderList.Columns)
+            {
+                if (!c.Visible) continue;
+                Rectangle r = this.dgvOrderList.GetColumnDisplayRectangle(c.Index, false);
+                if (r.Width > 0 && x >= r.Right - 6 && x <= r.Right + 6) return true;
+            }
+            return false;
         }
 
         private void dgvOrderList_MouseUp(object sender, MouseEventArgs e)
@@ -650,6 +667,12 @@ namespace WSClientWin_sample
             {
                 this.dgvOrderList.Columns["col" + this.pSortColumn].HeaderCell.SortGlyphDirection =
                     this.pSortDescending ? SortOrder.Descending : SortOrder.Ascending;
+            }
+            else
+            {
+                // 並べ替えを指定していない既定の状態（初期表示・条件クリアの後）は、受注日の降順（EV-ORD-101 手順 3）。
+                // 表示だけの印で、pSortColumn・pSortDescending は変えない（見出しを押したときの最初の受注日は昇順のまま）
+                this.dgvOrderList.Columns["colOrderDate"].HeaderCell.SortGlyphDirection = SortOrder.Descending;
             }
         }
 
