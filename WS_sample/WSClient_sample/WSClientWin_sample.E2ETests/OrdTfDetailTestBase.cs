@@ -133,7 +133,7 @@ namespace WSClientWin_sample.E2ETests
             AutomationElement dlg = this.App.WaitDialog();
             Assert.That(ClientApp.DialogText(dlg), Is.EqualTo(ConfirmText(orderId)), "確認ダイアログの本文");
             List<string> buttons = dlg.FindAllDescendants(cf => cf.ByControlType(ControlType.Button))
-                .Select(b => b.Properties.AutomationId.ValueOrDefault ?? "").OrderBy(x => x).ToList();
+                .Select(b => b.Properties.AutomationId.ValueOrDefault ?? "").Where(x => x != "Close").OrderBy(x => x).ToList();   // タイトル バーの Close は数えない（実測：実クライアントの MessageBox の子孫に出る。テスト仕様 1.5）
             Assert.That(buttons, Is.EqualTo(new List<string> { "6", "7" }), "確認ダイアログのボタン（はい = 6・いいえ = 7）");
             ClientApp.PressDialogButton(dlg, yes ? "6" : "7");
             Assert.That(() => this.App.FindDialog() == null, Is.True.After(10000, 100), "確認ダイアログが閉じない");
