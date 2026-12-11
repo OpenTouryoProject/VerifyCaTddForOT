@@ -109,6 +109,7 @@ namespace WSClientWin_sample
             {
                 this.dialog.FormClosed += this.OnDialogClosed;
                 this.MainForm = this.dialog;
+                OrdTfNavigator.Context = this;   // 画面の切り替え（受注管理）に使う
             }
 
             private void OnDialogClosed(object sender, FormClosedEventArgs e)

@@ -106,6 +106,7 @@
     <Compile Include="OrdTfBaseForm.cs" />
     <Compile Include="OrdTfDetail.cs" />
     <Compile Include="OrdTfList.cs" />
+    <Compile Include="OrdTfState.cs" />
     <Compile Include="SelectScreenDialog.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />

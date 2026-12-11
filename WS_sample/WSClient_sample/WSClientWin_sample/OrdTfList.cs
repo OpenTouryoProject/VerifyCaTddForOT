@@ -25,6 +25,7 @@ using System.Numerics;
 using System.Windows.Forms;
 
 using WSIFType_sample;
+using WSServer_sample.Business;
 
 using Touryo.Infrastructure.Business.RichClient.Presentation;
 using Touryo.Infrastructure.Framework.RichClient.Presentation;
@@ -288,18 +289,18 @@ namespace WSClientWin_sample
         }
 
         /// <summary>
-        /// 受注 ID の選択（EV-ORD-106。段 2 の土台：空の受注詳細の窓を開くだけ。一覧状態の保持・復帰は段 4）
+        /// 受注 ID の選択（EV-ORD-106。決定 5：DataGridViewLinkColumn の文字のクリック）。標準の .NET イベント
         /// </summary>
         private void dgvOrderList_CellContentClick(object sender, DataGridViewCellEventArgs e)
         {
             if (e.RowIndex < 0 || e.ColumnIndex != 0) return;
-            OrdTfDetail detail = new OrdTfDetail();
-            detail.FormClosed += delegate { this.Close(); };
-            detail.Show();
-            this.Hide();
+            string text = Convert.ToString(this.dgvOrderList.Rows[e.RowIndex].Cells[e.ColumnIndex].Value, CultureInfo.InvariantCulture);
+            int orderId;
+            if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out orderId)) return;
+            this.RunGuarded(delegate { this.DoOpenDetail(orderId); });
         }
 
-        /// <summary>フォームの初期処理：画面ごとのボタン制御、選択肢の構築、初期表示（EV-ORD-101）</summary>
+        /// <summary>フォームの初期処理：画面ごとのボタン制御、選択肢の構築、保持した状態の復元、初期表示（EV-ORD-101）</summary>
         protected override void UOC_FormInit()
         {
             // 窓のタイトル（基盤が括弧で囲んだ題名を、画面の名前に戻す）
@@ -309,10 +310,8 @@ namespace WSClientWin_sample
             this.btnMains[0].Text = "検索";
             this.btnMains[0].Enabled = true;
 
-            // サービス論理名：既定の選択は、起動の構成 OrdTfDefaultTransmission（環境変数 → app.config → ordTfInProcess）
-            this.AddTransmission("InProcess呼出（受注一覧）", "ordTfInProcess");
-            this.AddTransmission("ASP.NET WebAPI呼出（E2E 中継）", "ordTfWebApi");
-            this.SelectTransmission(GetDefaultTransmission());
+            // サービス論理名：保持した選択（決定 7）、無ければ起動の構成 OrdTfDefaultTransmission（環境変数 → app.config → ordTfInProcess）
+            this.InitTransmission();
 
             // 選択肢（顧客・担当者は B層）
             OrdTfParameterValue pv = new OrdTfParameterValue(this.Name, "-", "OrdTfInit", "SQL", MyBaseControllerWin.UserInfo);
@@ -320,20 +319,87 @@ namespace WSClientWin_sample
             this.FillOptions(this.ddlCustomer, rv.CustomerOptions);
             this.FillOptions(this.ddlEmployee, rv.EmployeeOptions);
 
-            // 初期表示：条件なし・ページ 1・既定の並び
-            this.RunGuarded(delegate { this.DoSearchRetained(1); });
+            // 保持された一覧状態があれば復元して再検索する（復帰のとき。EV-ORD-101 手順 3・4、EV-ORD-206。無ければ既定の一覧）
+            int pageNo = 1;
+            if (OrdTfState.HasList)
+            {
+                this.RestoreState();
+                pageNo = OrdTfState.PageNo;
+            }
+            List<KeyValuePair<OrdTfMessageKind, string>> pending = OrdTfState.TakePending();
+            this.RunGuarded(delegate { this.DoSearchRetained(pageNo, pending); });
         }
 
-        /// <summary>起動の構成から、既定のサービス論理名を求める</summary>
-        private static string GetDefaultTransmission()
+        /// <summary>保持した一覧状態を、入力欄と保持する条件へ戻す（検索条件・並べ替え・ページ。DEC-ORD-04・19・EV-ORD-206）</summary>
+        private void RestoreState()
         {
-            string name = Environment.GetEnvironmentVariable("OrdTfDefaultTransmission");
-            if (string.IsNullOrEmpty(name))
+            this.pCustomerID = OrdTfState.CustomerID;
+            this.pEmployeeID = OrdTfState.EmployeeID;
+            this.pOrderDateFrom = OrdTfState.OrderDateFrom;
+            this.pOrderDateTo = OrdTfState.OrderDateTo;
+            this.pShippedStatus = OrdTfState.ShippedStatus;
+            this.pSortColumn = OrdTfState.SortColumn;
+            this.pSortDescending = OrdTfState.SortDescending;
+
+            SelectByValue(this.ddlCustomer, this.pCustomerID);
+            SelectByValue(this.ddlEmployee, this.pEmployeeID);
+            this.txtOrderDateFrom.Text = this.pOrderDateFrom;
+            this.txtOrderDateTo.Text = this.pOrderDateTo;
+            SelectByValue(this.ddlShippedStatus, this.pShippedStatus);
+        }
+
+        /// <summary>最後に実行した検索の状態を、画面遷移をまたいで保持する（EV-ORD-106 手順 1。入力欄の今の値でなく、実行した検索の条件）</summary>
+        private void SaveState()
+        {
+            OrdTfState.HasList = true;
+            OrdTfState.CustomerID = this.pCustomerID;
+            OrdTfState.EmployeeID = this.pEmployeeID;
+            OrdTfState.OrderDateFrom = this.pOrderDateFrom;
+            OrdTfState.OrderDateTo = this.pOrderDateTo;
+            OrdTfState.ShippedStatus = this.pShippedStatus;
+            OrdTfState.PageNo = this.pPageNo;
+            OrdTfState.SortColumn = this.pSortColumn;
+            OrdTfState.SortDescending = this.pSortDescending;
+        }
+
+        /// <summary>値が一致する項目を選ぶ（無ければ先頭）</summary>
+        private static void SelectByValue(ComboBox combo, string value)
+        {
+            int index = 0;
+            for (int i = 0; i < combo.Items.Count; i++)
             {
-                try { name = GetConfigParameter.GetConfigValue("OrdTfDefaultTransmission"); }
-                catch (Exception) { name = null; }
+                OrdTfComboItem item = combo.Items[i] as OrdTfComboItem;
+                if (item != null && item.Value == value) { index = i; break; }
             }
-            return string.IsNullOrEmpty(name) ? "ordTfInProcess" : name;
+            if (combo.Items.Count > 0) combo.SelectedIndex = index;
+        }
+
+        /// <summary>受注詳細へ遷移する（EV-ORD-106）：一覧状態を保持し、詳細を読み込んで、画面を切り替える。ERR-NOTFOUND は保持した状態の一覧へ戻る（F-4・DEC-ORD-28）</summary>
+        /// <param name="orderId">受注 ID</param>
+        private void DoOpenDetail(int orderId)
+        {
+            this.SaveState();
+
+            OrdTfParameterValue pv = new OrdTfParameterValue(this.Name, "-", "OrdTfDetail", "SQL", MyBaseControllerWin.UserInfo);
+            pv.OrderID = orderId;
+            OrdTfReturnValue rv = this.CallBusiness(pv);
+
+            if (!rv.ErrorFlag)
+            {
+                OrdTfNavigator.Switch(this, new OrdTfDetail(rv));
+                return;
+            }
+
+            if (rv.ErrorMessageID == OrdTfBusiness.MsgIdNotFound)
+            {
+                OrdTfState.Pending.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Error, rv.ErrorMessage));
+                OrdTfNavigator.Switch(this, new OrdTfList());
+                return;
+            }
+
+            List<KeyValuePair<OrdTfMessageKind, string>> messages = new List<KeyValuePair<OrdTfMessageKind, string>>();
+            messages.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Error, rv.ErrorMessage));
+            this.SetMessages(messages);
         }
 
         /// <summary>選択肢（先頭は空白＝すべて）を入れる</summary>
@@ -532,9 +598,10 @@ namespace WSClientWin_sample
 
         /// <summary>保持された条件で検索して表示する（初期表示・ページ移動・並べ替えで共通）</summary>
         /// <param name="pageNo">表示するページ</param>
-        private void DoSearchRetained(int pageNo)
+        /// <param name="prefix">一覧に先に出す知らせ（詳細から運ばれた削除の完了・ERR-NOTFOUND。無ければ null）</param>
+        private void DoSearchRetained(int pageNo, List<KeyValuePair<OrdTfMessageKind, string>> prefix = null)
         {
-            List<KeyValuePair<OrdTfMessageKind, string>> messages = new List<KeyValuePair<OrdTfMessageKind, string>>();
+            List<KeyValuePair<OrdTfMessageKind, string>> messages = prefix != null ? new List<KeyValuePair<OrdTfMessageKind, string>>(prefix) : new List<KeyValuePair<OrdTfMessageKind, string>>();
             this.ClearFieldErrors();   // 前の検索のエラーは、次の操作の後に消す（DEC-CMN-12）
 
             OrdTfReturnValue rv = this.CallSearch(this.pCustomerID, this.pEmployeeID,
@@ -615,15 +682,6 @@ namespace WSClientWin_sample
         #endregion
 
         #region B層の呼び出し
-
-        /// <summary>B層（OrdTfBusiness）を、選択中のサービス論理名で同期的に呼ぶ（3 層 C/S。分離レベルはサーバ側で決まる）</summary>
-        private OrdTfReturnValue CallBusiness(OrdTfParameterValue pv)
-        {
-            CallController callCtrl = string.IsNullOrEmpty(Program.AccessToken)
-                ? new CallController(MyBaseControllerWin.UserInfo)
-                : new CallController(Program.AccessToken);
-            return (OrdTfReturnValue)callCtrl.Invoke(this.LogicalName, pv);
-        }
 
         /// <summary>B層（OrdTfSearch）を呼ぶ</summary>
         private OrdTfReturnValue CallSearch(string customerId, string employeeId,

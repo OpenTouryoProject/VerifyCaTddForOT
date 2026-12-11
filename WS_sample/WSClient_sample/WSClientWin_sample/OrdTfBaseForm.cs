@@ -19,9 +19,14 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
+using WSIFType_sample;
+
 using Touryo.Infrastructure.Business.RichClient.Presentation;
+using Touryo.Infrastructure.Framework.Transmission;
+using Touryo.Infrastructure.Public.Util;
 
 namespace WSClientWin_sample
 {
@@ -89,6 +94,9 @@ namespace WSClientWin_sample
 
         /// <summary>サーバの呼び出しの最中か（多重クリックの抑止）</summary>
         private bool busy = false;
+
+        /// <summary>サーバの呼び出しの最中か（呼び出しの間に積まれた操作を、ハンドラの入口で捨てるときに読む）</summary>
+        protected bool IsBusy { get { return this.busy; } }
 
         /// <summary>共通メッセージ領域の高さ（3 行分）</summary>
         private const int MessageAreaHeight = 64;
@@ -183,6 +191,41 @@ namespace WSClientWin_sample
             if (this.ddlTransmission.Items.Count > 0) this.ddlTransmission.SelectedIndex = index;
         }
 
+        /// <summary>
+        /// サービス論理名のドロップダウンを初期化する：項目を足し、保持した選択（決定 7。無ければ起動の構成の既定）を選び、
+        /// 選択が変わったら保持する（画面を替えても同じ論理名で呼ぶ）。
+        /// </summary>
+        protected void InitTransmission()
+        {
+            this.AddTransmission("InProcess呼出（受注一覧）", "ordTfInProcess");
+            this.AddTransmission("ASP.NET WebAPI呼出（E2E 中継）", "ordTfWebApi");
+            this.SelectTransmission(OrdTfState.Transmission ?? GetDefaultTransmission());
+            this.ddlTransmission.SelectedIndexChanged += delegate { OrdTfState.Transmission = this.LogicalName; };
+        }
+
+        /// <summary>起動の構成から、既定のサービス論理名を求める（環境変数 OrdTfDefaultTransmission → app.config → ordTfInProcess）</summary>
+        private static string GetDefaultTransmission()
+        {
+            string name = Environment.GetEnvironmentVariable("OrdTfDefaultTransmission");
+            if (string.IsNullOrEmpty(name))
+            {
+                try { name = GetConfigParameter.GetConfigValue("OrdTfDefaultTransmission"); }
+                catch (Exception) { name = null; }
+            }
+            return string.IsNullOrEmpty(name) ? "ordTfInProcess" : name;
+        }
+
+        /// <summary>B層（OrdTfBusiness）を、選択中のサービス論理名で同期的に呼ぶ（3 層 C/S。分離レベルはサーバ側で決まる）</summary>
+        /// <param name="pv">引数クラス</param>
+        /// <returns>戻り値クラス</returns>
+        protected OrdTfReturnValue CallBusiness(OrdTfParameterValue pv)
+        {
+            CallController callCtrl = string.IsNullOrEmpty(Program.AccessToken)
+                ? new CallController(MyBaseControllerWin.UserInfo)
+                : new CallController(Program.AccessToken);
+            return (OrdTfReturnValue)callCtrl.Invoke(this.LogicalName, pv);
+        }
+
         #endregion
 
         #region 共通メッセージ領域
@@ -197,6 +240,9 @@ namespace WSClientWin_sample
             List<Control> old = new List<Control>();
             foreach (Control c in this.pnlMessageArea.Controls) old.Add(c);
             foreach (Control c in old) { this.pnlMessageArea.Controls.Remove(c); c.Dispose(); }
+
+            // エラー → 警告 → 情報の順に並べる（同じ種類の中は、渡された順のまま）
+            messages = messages.OrderBy(m => (int)m.Key).ToList();
 
             for (int i = 0; i < messages.Count; i++)
             {
