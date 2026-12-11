@@ -183,6 +183,13 @@ namespace WSClientWin_sample.E2ETests
         {
             // 開閉で選択が変わらないことも確かめる（マウスの下の項目が、閉じたときに選択として確定することがある疑い。1 回の揺れ）
             string before = Text(e);
+            if (before == null)
+            {
+                // 開く前の選択が読めない（UIA の一時的な失敗）。短い上限で読み直し、読めなければ「選択が変わった」と区別して落とす
+                var again = Retry.WhileNull(() => Text(e), TimeSpan.FromSeconds(2), Poll);
+                if (!again.Success) Assert.Fail("開く前の選択が読めない：" + SafeId(e));
+                before = again.Result;
+            }
             string state;
             int calls = ExpandRetry(e, out state);
             List<string> items;
