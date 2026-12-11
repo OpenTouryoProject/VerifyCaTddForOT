@@ -17,6 +17,7 @@
 | SQL Server（`.\SQLEXPRESS`。人が管理者で実施） | 認証・TCP | `LoginMode` 2（SQL 認証も使える）、TCP/IP を有効にし `IPAll` を固定ポート 1433、`sa` を有効にしてパスワードを接続文字列の値に | 2026-11-24 | `LoginMode` を 1・`Tcp\Enabled` を 0 に戻してサービスを再起動、`ALTER LOGIN sa DISABLE` |
 | データベース | `Northwind2` | NorthwindDbSampleSpec@d65135e の 01〜03 を、DB 名を置き換えた写しで流した（14 表・RowVersion 9 表・FK 0・受注 830） | 2026-11-24 | `DROP DATABASE [Northwind2]` |
 | ユーザーのフォルダ | `%LOCALAPPDATA%\ms-playwright\`（chromium・winldd） | `playwright.ps1 install chromium` で入れた。E2E は Edge のチャネル（`msedge`）を使うので、使っていない | 2026-11-24 | `Remove-Item $env:LOCALAPPDATA\ms-playwright -Recurse -Force` |
+| Windows サービスの登録と起動（人の了承を得て司令役が管理者で実施） | `aspnet_state`（ASP.NET State Service。`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\aspnet_state.exe`） | Windows Server 2025 の VM に登録されていなかった（`sc query` が 1060）。`MVC_Sample`・`WebForms_Sample` の `sessionState mode="StateServer"`（127.0.0.1:42424）に要る。`sc.exe create aspnet_state ... start= demand` → `Start-Service aspnet_state`（起動の種類は手動。VM を再起動したら起こし直す）。#22 の 33 回目 | 2026-12-12 | `Stop-Service aspnet_state; sc.exe delete aspnet_state` |
 
 確かめ（2026-11-24。基盤は develop の ZIP 748ACF6F47E4）：B層 82 件 net10.0・net48、E2E Core 36 件がすべて通った。受注は 830 件のまま。
 - `OT_RESOURCE_ROOT` を User に設定する前から動いていたシェル・セッションには、値が届かない（B層 82 件が `%OT_RESOURCE_ROOT%\Log\SampleLogConf.xml` が無いで落ちた）。設定の後に開いた端末で始める。
