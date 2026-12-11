@@ -71,7 +71,7 @@
 | --- | --- |
 | `BeginAsync(orderId, Mode)`（`Mode` = `Conflict`／`Shipped`） | RCSI が off であることを `sys.databases` で確かめる（on なら `Assert.Fail`）。T0 を開き、トランザクションを始め、受注の行を更新する（`Conflict`：`UPDATE Orders SET Freight = 99.00, RowVersion = RowVersion + 1 WHERE OrderID = @o`。`Shipped`：`UPDATE Orders SET ShippedDate = '2198-03-10' WHERE OrderID = @o`＝`RowVersion` は変えない）。書き込みロックが T0 に付いたまま |
 | `WaitForDeleteRequestAsync()` | `sys.dm_exec_requests` と `sys.dm_exec_sql_text` で、`blocking_session_id` = T0 の接続・`wait_type` = `LCK_M_U`・SQL の文に `UPDLOCK` を含み、**接続元がアプリの IIS Express のプロセス（`sys.dm_exec_sessions.host_process_id` = `AppHost` が起こしたプロセスの ID）**である要求が**ちょうど 1 つ**になるまで待つ（50 ms ごと・最大 5 秒）。その接続の `session_id` を覚える。5 秒で崩れたら `Assert.Fail("B層の削除の要求が受注の行ロックの更新ロックで待っていない（…）")` |
-| `QueueRemovalAsync()` | T2 を開き、`DELETE FROM Orders WHERE OrderID = @o` を非同期で送る。その要求が、待ちの種類 **`LCK_M_X`（Orders に対する実測値を 1.5 の探りで確かめて、ここに書き直す。`LCK_M_U` と実測したら `LCK_M_U` にする）**で待ち、`blocking_session_id` が B層の接続になるまで待つ（最大 5 秒。待ちの種類が違うときは、種類の不一致が分かる文言で `Assert.Fail`。**`blocking_session_id` が B層の接続であることは必須**＝後ろに並んでいない T2 では、読み直しが先にロックを取る別の道に入る。崩れたら `Assert.Fail`） |
+| `QueueRemovalAsync()` | T2 を開き、`DELETE FROM Orders WHERE OrderID = @o` を非同期で送る。その要求が、待ちの種類 **`LCK_M_X`（Orders に対する実測値。段 2 の探りで確かめた。1.5・9.1）**で待ち、`blocking_session_id` が B層の接続になるまで待つ（最大 5 秒。待ちの種類が違うときは、種類の不一致が分かる文言で `Assert.Fail`。**`blocking_session_id` が B層の接続であることは必須**＝後ろに並んでいない T2 では、読み直しが先にロックを取る別の道に入る。崩れたら `Assert.Fail`） |
 | `ReleaseAsync()` | T0 で `DELETE FROM [Order Details] WHERE OrderID = @o` を実行して**コミット**する。T2 の完了を待つ（最大 5 秒）。T2 が **1 行**を消したことを `Assert`（B層がロックを手放した後に受注が残っていた印。受注が消えたことの保証はこれで足りるので、CU-3・CU-4 の期待に `CountOrders`・`CountDetails` は書かない） |
 | `Dispose()` | T0 が開いたままならロールバックする。T2 が残っていれば完了を待って閉じる（`TearDown` の `CleanUp` の前に、ロックを手放す） |
 
@@ -80,7 +80,7 @@
 
 ### 1.5 段 2 の探り（流すのは段 2。段 1 ではアプリを起動していない）
 
-段 2 の最初に、実アプリで次を確かめて報告する：(1) 削除の要求が `LCK_M_U` で待つ（SQL の文に `UPDLOCK`）、(2) T2 が B層の接続の後ろに並ぶ（**待ちの種類を Orders〔クラスタ化された主キーと非クラスタ化の索引 6 つ〕に対して実測し、1.4 の表に書く**。tempdb の一時表の実測は索引が違う。`LCK_M_U` なら `LCK_M_U` に直す）、(3) T0 のコミットの後、画面が一覧を出し、`ERR-CONFLICT`・出荷済の行の有無が期待と同じ形で観測できる。崩れたら、1.2 の前提の (1)〜(4) のどれかを書いて止まる。
+段 2 の最初に、実アプリで次を確かめて報告する：(1) 削除の要求が `LCK_M_U` で待つ（SQL の文に `UPDLOCK`）、(2) T2 が B層の接続の後ろに並ぶ（**待ちの種類を Orders〔クラスタ化された主キーと非クラスタ化の索引 6 つ〕に対して実測し、1.4 の表に書く**。tempdb の一時表の実測は索引が違う。`LCK_M_U` なら `LCK_M_U` に直す）、(3) T0 のコミットの後、画面が一覧を出し、`ERR-CONFLICT`・出荷済の行の有無が期待と同じ形で観測できる。崩れたら、1.2 の前提の (1)〜(4) のどれかを書いて止まる。**結果は 9.1（3 点とも仕様のとおり。T2 の待ちは Orders で `LCK_M_X`、待たせている接続は B層）**。
 
 ## 2. 前の回のケースの変更（期待値の変更）：なし（確かめた）
 
@@ -106,7 +106,7 @@
 
 | # | ケース | 根拠 | 前提 | 操作 | 期待 | 写し元との違い |
 | --- | --- | --- | --- | --- | --- | --- |
-| CU-1 | 詳細_読み込みのERR_NOTFOUNDでページが無くなっていたら最終ページ（TestCase：確認＝前へ／復帰） | EV-ORD-201 手順 1, ERR-NOTFOUND, 画面遷移 F-4, DEC-ORD-28, DEC-ORD-104（DEC-ORD-23・96 と同じ最終ページ・保持するページ番号も最終ページ）, DEC-ORD-06, DEC-CMN-08（入力欄に今のページ番号を出す）, DEC-CMN-17 | K の受注 41 件（i = 1〜41。**3 ページ**：「3 / 3 ページ」の 1 行 = i = 1。最終ページと 1 ページ目が違う表示になる） | `OpenAndSearchAsync(k)` → `#btnPageLast`（「3 / 3 ページ」・「全 41 件」。1 行 = i = 1）→ **テストが i = 1 の受注を `DeleteOrder` で消す** → その行の受注 ID を選ぶ（`ClickOrderIdAsync(0)`。詳細の読み込みが `ERR-NOTFOUND`）→ 戻った一覧で、**TestCase「前へ」なら `#btnPagePrev`／「復帰」なら下の手順 R** | 戻った一覧：`#messageArea` が `ExpectRowsAsync((エラー, MsgNotFound))` の 1 行（`text-danger`。ほかの行・種類が無い）。`#CustomerID` = K、**`#pageInfo` = 「2 / 2 ページ」**、`#totalCount` = 「全 40 件」、一覧 20 行（i = 21 から i = 2）、`#pageNo` = `2`（**1 ページ目に戻す実装は「1 / 2 ページ」になり落ちる**）。**TestCase「前へ」：続けて `#btnPagePrev`**：`#pageInfo` = 「1 / 2 ページ」、一覧 20 行（i = 41 から i = 22）、`#messageArea` が空（**画面が保持するページ番号〔hidden の `PPageNo`〕が最終ページ〔2〕に直っていること**を見る。「3」のまま残ると「前へ」で 2 ページ目になる。DEC-CMN-17 で、知らせは次の操作で消える）。**TestCase「復帰」（手順 R。Session に保持したページを見る。「前へ」は hidden しか読まず、Session の値は復帰でしか使われないので、別の TestCase にする）**：戻った一覧の確かめの後、**テストが K の受注を 20 件足す**（受注日 `2198/03/01` + j 日〔j = 1〜20。i = 41 の `2198/02/11` より新しく、一覧の先頭に来る。2198 年の中〕。総件数 60・3 ページ）→ **一覧の行の受注 ID を選ぶ**（`ClickOrderIdAsync(0)`。画面は 2 ページ目のままで先頭行 = i = 21。リンクは GET で Session を書き換えない）→ `#btnBack` → `#pageInfo` = 「2 / 3 ページ」、`#totalCount` = 「全 60 件」、一覧 20 行（i = 41 から i = 22）、`#pageNo` = `2`、`#messageArea` が空（**Session に保持したページが最終ページ〔2〕に直っていること**。「3」のままの実装は「3 / 3 ページ」〔3 ページ目 = i = 21〜2〕になり、ここで落ちる） | 17（詳細から復帰して消えた最後の 1 件）は復帰（`#btnBack`）の側。ここは**詳細の読み込みの失敗**で戻る道。ケース 5 の T-4 と同じ考え（`#pageInfo`・`#pageNo` で見る）。「前へ」の確かめを足したのは DEC-ORD-104 の「保持するページ番号も最終ページ」から。ケース 1 は保持するページ番号が 2 か所（hidden と Session）あるので、TestCase で別々に確かめる |
+| CU-1 | 詳細_読み込みのERR_NOTFOUNDでページが無くなっていたら最終ページ（TestCase：確認＝前へ／復帰） | EV-ORD-201 手順 1, ERR-NOTFOUND, 画面遷移 F-4, DEC-ORD-28, DEC-ORD-104（DEC-ORD-23・96 と同じ最終ページ・保持するページ番号も最終ページ）, DEC-ORD-06, DEC-CMN-08（入力欄に今のページ番号を出す）, DEC-CMN-17 | K の受注 41 件（i = 1〜41。**3 ページ**：「3 / 3 ページ」の 1 行 = i = 1。最終ページと 1 ページ目が違う表示になる） | `OpenAndSearchAsync(k)` → `#btnPageLast`（「3 / 3 ページ」・「全 41 件」。1 行 = i = 1）→ **テストが i = 1 の受注を `DeleteOrder` で消す** → その行の受注 ID を選ぶ（`ClickOrderIdAsync(0)`。詳細の読み込みが `ERR-NOTFOUND`）→ 戻った一覧で、**TestCase「前へ」なら `#btnPagePrev`／「復帰」なら下の手順 R** | 戻った一覧：`#messageArea` が `ExpectRowsAsync((エラー, MsgNotFound))` の 1 行（`text-danger`。ほかの行・種類が無い）。`#CustomerID` = K、**`#pageInfo` = 「2 / 2 ページ」**、`#totalCount` = 「全 40 件」、一覧 20 行（i = 21 から i = 2）、`#pageNo` = `2`（**1 ページ目に戻す実装は「1 / 2 ページ」になり落ちる**）。**TestCase「前へ」：続けて `#btnPagePrev`**：`#pageInfo` = 「1 / 2 ページ」、`#totalCount` = 「全 40 件」、一覧 20 行（i = 41 から i = 22）、`#messageArea` が空（**画面が保持するページ番号〔hidden の `PPageNo`〕が最終ページ〔2〕に直っていること**を見る。「3」のまま残ると「前へ」で 2 ページ目になる。DEC-CMN-17 で、知らせは次の操作で消える）。**TestCase「復帰」（手順 R。Session に保持したページを見る。「前へ」は hidden しか読まず、Session の値は復帰でしか使われないので、別の TestCase にする）**：戻った一覧の確かめの後、**テストが K の受注を 20 件足す**（受注日 `2198/03/01` + j 日〔j = 1〜20。i = 41 の `2198/02/11` より新しく、一覧の先頭に来る。2198 年の中〕。総件数 60・3 ページ）→ **一覧の行の受注 ID を選ぶ**（`ClickOrderIdAsync(0)`。画面は 2 ページ目のままで先頭行 = i = 21。リンクは GET で Session を書き換えない）→ `#btnBack` → `#pageInfo` = 「2 / 3 ページ」、`#totalCount` = 「全 60 件」、一覧 20 行（i = 41 から i = 22）、`#pageNo` = `2`、`#messageArea` が空（**Session に保持したページが最終ページ〔2〕に直っていること**。「3」のままの実装は「3 / 3 ページ」〔3 ページ目 = i = 21〜2〕になり、ここで落ちる） | 17（詳細から復帰して消えた最後の 1 件）は復帰（`#btnBack`）の側。ここは**詳細の読み込みの失敗**で戻る道。ケース 5 の T-4 と同じ考え（`#pageInfo`・`#pageNo` で見る）。「前へ」の確かめを足したのは DEC-ORD-104 の「保持するページ番号も最終ページ」から。ケース 1 は保持するページ番号が 2 か所（hidden と Session）あるので、TestCase で別々に確かめる |
 | CU-2 | 削除_ERR_NOTFOUNDでページが無くなっていたら最終ページ（TestCase：確認＝前へ／復帰） | EV-ORD-203 手順 4, ERR-NOTFOUND, 画面遷移 F-4, DEC-ORD-28, DEC-ORD-104, DEC-ORD-06, DEC-CMN-08, DEC-CMN-17 | CU-1 と同じ（K の受注 41 件） | `OpenAndSearchAsync(k)` → `#btnPageLast`（「3 / 3 ページ」。1 行 = i = 1）→ その行の受注 ID を選ぶ（詳細。`#orderId` = その受注 ID）→ **テストがその受注を `DeleteOrder` で消す** → `#btnMain1`（削除）→ 確認を承認 → 戻った一覧で、**TestCase「前へ」なら `#btnPagePrev`／「復帰」なら CU-1 の手順 R** | CU-1 と同じ（一覧が戻る・`#messageArea` が (エラー, MsgNotFound) の 1 行だけ〔`MsgConflict`・`MsgShipped` を含まない〕・「2 / 2 ページ」・「全 40 件」・20 行〔i = 21〜2〕・`#pageNo` = `2`。TestCase「前へ」は続けて「1 / 2 ページ」・i = 41〜22・`#messageArea` が空。TestCase「復帰」は CU-1 の手順 R と同じ期待） | 22（既存。2 ページ目の途中の 1 件が消える。ページは減らない）と違い、**最後のページの最後の 1 件**を消してページを減らす。20（削除の完了のページ消滅）と同じ形の `ERR-NOTFOUND` 版。ケース 5 の DEL-12 と同じ考え |
 | CU-3 | 削除_ERR_CONFLICTで止まり読み直しで受注が消えていたらERR_NOTFOUNDとERR_CONFLICTの2行で一覧へ戻る | EV-ORD-203 手順 4, ERR-CONFLICT, ERR-NOTFOUND, DEC-ORD-105（(i)）, DEC-ORD-28, DEC-ORD-81, DEC-CMN-17, 規約：画面共通（同時に当たるメッセージ） | K の受注 25 件（i = 1〜25。i = 5 の受注 `t` に**明細 1 行**。一覧状態が観測できるよう 2 ページ目を使う。`t` は未出荷・`RowVersion` は作ったまま） | `OpenAndSearchAsync(k)` → `#btnPageNext`（「2 / 2 ページ」・「全 25 件」）→ 先頭行（`t`）の受注 ID を選ぶ（詳細。`#orderId` = `t`）→ **仕掛け（1.2・1.4）**：`DeleteRace.BeginAsync(t, Conflict)`（T0 が受注の行を更新して書き込みロックを持つ）→ `#btnMain1` を押して確認を承認（**応答を待たない**）→ `WaitForDeleteRequestAsync()` → `QueueRemovalAsync()` → `ReleaseAsync()` → 結果を待つ。**続けて**、残った受注の詳細を直接開く（`/OrdTf/Detail?id=` に i = 4 の受注 ID）→ `#btnBack` | 仕掛けの 3 つの確かめ（1.2）が通る。**一覧が表示される**（`#orderList` が見える・`#orderId` が無い）。`#messageArea` が `ExpectRowsAsync((エラー, MsgNotFound), (エラー, MsgConflict))`（**2 行**。同じ種類の中の順は問わない。**`ExpectRowsAsync` の 1 対 1 の対応で、行が足りなくても多くても落ちる**）。保持された一覧状態で戻る：`#CustomerID` = K、`#pageInfo` = 「2 / 2 ページ」、`#totalCount` = 「全 24 件」、一覧 4 行（i = 4 から i = 1）。**続けて**：開いた詳細は `#orderId` = i = 4 の受注 ID で、`#messageArea` が空（`ExpectNoRowsAsync`。**運んだエラーが次の詳細に残らない**）。`#btnBack` の後の一覧は、`#messageArea` が空・`#CustomerID` = K・「2 / 2 ページ」・「全 24 件」・4 行（**古い 2 行が戻った一覧にも残らない**） | **新しい**（22・21 は ERR-NOTFOUND だけ・ERR-CONFLICT だけ。ここは**同時に当たる 2 つ**）。**21（`BumpOrder` の後に削除。詳細に留まる）と違い、B層の後で・読み直しの前に受注が消える**。ケース 5 の DEL-14 と同じ考えだが、仕掛けはロック（1.2）。続けての確かめは、対象の仕様 1 章の「その後に開いた詳細・一覧に古い行が残らない」から |
 | CU-4 | 削除_出荷済のERR_BIZで止まり読み直しで受注が消えていたらERR_NOTFOUNDの1行で一覧へ戻る | EV-ORD-203 手順 4, ERR-BIZ, ERR-NOTFOUND, DEC-ORD-105（(ii)）, DEC-ORD-78, DEC-ORD-81, DEC-ORD-28, DEC-CMN-17, 規約：画面共通 | CU-3 と同じ（K の受注 25 件。`t` は未出荷で明細 1 行） | CU-3 と同じ手順で、**仕掛けを `DeleteRace.BeginAsync(t, Shipped)`**（T0 が受注の出荷日だけを設定して書き込みロックを持つ。`RowVersion` は変えない）にする。続けての詳細・`#btnBack` も同じ | 仕掛けの 3 つの確かめ（1.2）が通る。**`#messageArea` が `ExpectRowsAsync((エラー, MsgNotFound))` の 1 行だけ**（**出荷済のエラー `MsgShipped` を出さない**。`ExpectRowsAsync` の 1 対 1 の対応で、足りなくても多くても落ちる）。保持された一覧状態で戻る：`#CustomerID` = K、「2 / 2 ページ」、「全 24 件」、一覧 4 行（i = 4 から i = 1）。続けての詳細・一覧は CU-3 と同じ（`#messageArea` が空） | **新しい**。**23（出荷済で止まり詳細に留まる。受注はある）と違い、読み直しの前に受注が消える**。期待が 1 行で、早く消した道（22 と同じ）でも同じ表示になるので、**仕掛けの確かめ（1.2 の 3 点）が必須**（ケース 5 の DEL-15 と同じ注意）。CU-3 から写した所は、`Shipped` の仕掛けと、期待の行（2 行 → 1 行）だけが違う。ほかは 1 件ずつ突き合わせた |
@@ -153,3 +153,41 @@
 - **既存のケース**：足した後に、`OrdTfDetailScreenTests` と `OrdTfScreenTests` の既存のケースを全件流す（2 章の結論の実測）。
 - **B層のテストは流さない**（B層・SQL・`Shared\` を変えない）。
 - テストのファイル：`MVC_Sample\MVC_Sample.E2ETests\OrdTfDetailScreenTests.cs`（CU-1〜CU-4 を足す）・`DeleteRace.cs`（新規）・`TestData.cs`（`OpenConnection` を足す）・`AppHost.cs`（`AppProcessId` を足す。1.3）。`MessageRows.cs`・`SubmitGuard.cs` は変えない。
+
+## 9. 段 2（Red）の結果（実装役。2026-12-12）
+
+### 9.1 1.5 の探り（実アプリ。仕掛けは仕様のとおり働いた）
+
+- 流し方：アプリは `AppHost` が起こした IIS Express。テストは `DeleteRace`（`MVC_Sample.E2ETests\DeleteRace.cs`）。
+- (1) 削除の要求が、T0 の書き込みロックを `LCK_M_U` で待つ（`blocking_session_id` = T0・SQL の文に `UPDLOCK`・接続元が起こしたアプリのプロセス）：**CU-3・CU-4 で成立**（`WaitForDeleteRequestAsync` の確かめが通った。要求はちょうど 1 件）。
+- (2) T2 の `DELETE FROM Orders` が B層の接続の後ろに並ぶ：**待ちの種類は Orders に対して `LCK_M_X`、`blocking_session_id` は B層の接続**（`QueueRemovalAsync` の確かめが通った。`LCK_M_U` ではなかった）。1.4 の表に書いた。
+- (3) T0 のコミットの後、画面が一覧を出す：CU-3 は戻った一覧で `ERR-NOTFOUND` の 1 行（`ERR-CONFLICT` が無い）、CU-4 は 1 行。`ReleaseAsync` の「T2 が 1 行を消した」も通った。
+- 前の流し（00:49〜00:52）は、ASP.NET State Service が無く、ログインが残らず、すべてのケースがログインの先で落ちた**無効な回**（環境の欠落）。人が登録・起動した後（01:12）にやり直した。
+
+### 9.2 Red の落ち方（足した 6 テストケース）
+
+| ケース | 結果 | 失敗の行と実際の値 |
+| --- | --- | --- |
+| CU-3 | **失敗（Red）** | `ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound), ErrorRow(MsgConflict))`：`行の数が違う（期待 2：Error:対象のデータは存在しません。, Error:他の利用者によって更新されています。最新の内容を読み込み直してください。／実際 1：[(text-danger) 対象のデータは存在しません。]）`。仕掛けの確かめ（1.2 の 3 点）は通ってからの、意図した行 |
+| CU-4 | **最初から通った**（見込みどおり） | 9.3 で壊して確かめた |
+| CU-1「前へ」「復帰」・CU-2「前へ」「復帰」 | **最初から通った**（見込みどおり。今の `Back` が B層で最終ページにする） | 9.3 で壊して確かめた |
+
+### 9.3 壊す確かめ（`Controllers\OrdTfController.cs` を 1 か所ずつ一時的に壊し、Web を組み直して流し、戻した）
+
+| 壊した箇所 | 流したケース | 結果と落ち方の例 |
+| --- | --- | --- |
+| `Delete` の読み直しが失敗したとき、止まった理由のエラーも常に運ぶ（`BackWithErrors(new[] { latest.ErrorMessage, rv.ErrorMessage })`） | CU-4 | 失敗：`行の数が違う（期待 1：Error:対象のデータは存在しません。／実際 2：[(text-danger) 対象のデータは存在しません。 \| (text-danger) 出荷済の受注は削除できません。]）` |
+| `Back` の `TempData.Keep(TempError)`・`Keep(TempInfo)`（運んだエラーを次の要求まで残す） | CU-4 | 失敗：`行の数が違う（期待 0：／実際 1：[(text-danger) 対象のデータは存在しません。]）`（スタックの呼び出し元は `OrdTfDetailScreenTests.cs` の `DeleteVanishedAsync` の**行 1322**＝復帰した一覧の `#messageArea` が空の期待。戻った一覧の行の数と、詳細の期待〔行 1319〕は通る。2 回目の確かめ：01:55） |
+| `Delete` で運んだ行を詳細向けの入れ物（`TempDetailMessage`）にも積む（`PushRow`） | CU-4 | 失敗：同じ文言（`期待 0：／実際 1：[(text-danger) 対象のデータは存在しません。]`）。スタックの呼び出し元は `OrdTfDetailScreenTests.cs` の `DeleteVanishedAsync` の**行 1319**＝次の詳細（`ids[3]`）の `#messageArea` が空の期待（`Keep` の壊し方の行 1322 とは別の行）。2 回目の確かめ：01:54 |
+| `Back` が復元したページを使わず 1 ページ目にする（`ExecuteSearch(model, 1)`） | CU-1 ×2・CU-2 ×2（4 件） | 全件失敗：`Locator expected to have text '2 / 2 ページ'／But was: '1 / 2 ページ'`（`#pageInfo`） |
+| `Back` の後に hidden だけ元のページ（3）を残す（`model.PPageNo = st.PageNo;` を `SaveState` の後に） | CU-1 ×2・CU-2 ×2 | 「前へ」の 2 件が失敗：`Locator expected to have text '1 / 2 ページ'／But was: '2 / 2 ページ'`。「復帰」の 2 件は通った（Session は別）。仕様のとおり |
+| `Back` が Session にだけ元のページ（3）を保持する（`SaveState` の間だけ `model.PPageNo = st.PageNo`） | CU-1 ×2・CU-2 ×2 | 「復帰」の 2 件が失敗：`Locator expected to have text '2 / 3 ページ'／But was: '3 / 3 ページ'`。「前へ」の 2 件は通った。仕様のとおり |
+
+- 戻した後：`OrdTfController.cs` は壊す前と同じ（md5 `41185c96a63a822bc977831f491eb85b`。`git status` の差なし）。更新時刻を今にして Web を組み直した。
+- **CU-3 の「続けて」の確かめを落とす壊し方**は、CU-3 が段 4 の前で Red のため、段 4 の後に同じ壊し方（`Keep`・`PushRow`）で確かめる（8 章のとおり）。
+
+### 9.4 全件の流し（`MVC_Sample.E2ETests` の全体。`--list-tests` は 334 件＝既存 328 件＋足した 6 件）
+
+- 2026-12-12 01:24:12〜01:49:24。32 回（`OrdTfScreenTests` 94 件を 9 回・`OrdTfDetailScreenTests` 50 件を 5 回・`OrdTfEditScreenTests` 100 件を 9 回・`OrdTfReportScreenTests` 27 件を 3 回・`OrdTfShipScreenTests` 63 件を 6 回）。回ごとの件数の合計は 334 で、各回の `--list-tests` の件数は計画と一致し、重なりは無い。
+- 結果：**334 件中 333 件合格・失敗 1 件（CU-3。意図した Red）**。揺れ（TimeoutException など期待以外の落ち方）は 0 件。外の E2E・外の組み立ては、各回の後に 0 件（途中に始まったもの無し）。メモリの空きは 10 GB 前後。
+- 件数の前後：始めの値どおり（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21・受注 ID の最大 11077。流しの前〔01:23〕・後〔01:49〕）。残ったテストのデータは無い。

@@ -15,6 +15,7 @@
 //*  2026/12/04  実装役            新規作成
 //*  2026/12/07  実装役            詳細の「納品書」「請求書」のケース（RC-12・RC-13。OrdTfReportCase13）を足した
 //*  2026/12/09  実装役            CL-8・次の操作の後に削除の完了の知らせが消えるケースを足し、コメントの仕様の版を消した（OrdTfTidy。DEC-CMN-17）
+//*  2026/12/12  実装役            CU-1〜CU-4（詳細・削除の ERR-NOTFOUND でページが無くなる道〔DEC-ORD-104〕と、削除が止まり読み直しの前に受注が消える道〔DEC-ORD-105〕。OrdTfDetailCatchup）を足した
 //**********************************************************************************
 
 using System;
@@ -1202,6 +1203,138 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
             await Expect(Loc("#totalCount")).ToHaveTextAsync("全 21 件");
             await ExpectNoRowsAsync(Loc("#messageArea"));
+        }
+
+        // ================================================================ 詳細を DEC-ORD-104・105 に合わせる（OrdTfDetailCatchup。CU-1〜CU-4）
+        // 仕様：docs/spec/test3-testfirst-OrdTfDetailCatchup-mvc-tests.md の 4 章。受注を消す仕掛けは DeleteRace（1.2・1.4）。
+
+        /// <summary>
+        /// 41 件の最終ページ（1 件）の受注が消えて、ERR-NOTFOUND で一覧へ戻った後の確かめ（CU-1・CU-2 共通）。
+        /// check＝前へ：画面が保持するページ番号（hidden）を「前へ」で見る。復帰：Session に保持したページを、受注を足して詳細から復帰して見る
+        /// </summary>
+        private async Task ExpectLastPageReturnAsync(string k, List<int> ids, string check)
+        {
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await ExpectPageAsync("2 / 2 ページ", "全 40 件");
+            await ExpectListAsync(Range(ids, 21, 2));
+            await Expect(Loc("#pageNo")).ToHaveValueAsync("2");
+
+            if (check == "前へ")
+            {
+                await ClickAsync("#btnPagePrev");
+                await ExpectPageAsync("1 / 2 ページ", "全 40 件");
+                await ExpectListAsync(Range(ids, 41, 22));
+                await ExpectNoRowsAsync(Loc("#messageArea"));
+            }
+            else
+            {
+                // 手順 R：受注を 20 件足して（一覧の先頭に来る。総件数 60・3 ページ）、画面は 2 ページ目のまま詳細へ（GET。Session は書き換わらない）→ 復帰
+                for (int j = 1; j <= 20; j++) data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 1).AddDays(j));
+                await ClickOrderIdAsync(0);
+                await Expect(Loc("#orderId")).ToHaveTextAsync(ids[20].ToString());
+                await ClickAsync("#btnBack");
+                await ExpectPageAsync("2 / 3 ページ", "全 60 件");
+                await ExpectListAsync(Range(ids, 41, 22));
+                await Expect(Loc("#pageNo")).ToHaveValueAsync("2");
+                await ExpectNoRowsAsync(Loc("#messageArea"));
+            }
+        }
+
+        [Test, Basis("EV-ORD-201"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28"), Basis("DEC-ORD-104"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
+        [TestCase("前へ")]
+        [TestCase("復帰")]
+        public async Task 詳細_読み込みのERR_NOTFOUNDでページが無くなっていたら最終ページ(string check)
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await ClickAsync("#btnPageLast");
+            await ExpectPageAsync("3 / 3 ページ", "全 41 件");
+            await ExpectListAsync(new List<int> { ids[0] });
+            TestData.DeleteOrder(ids[0]);
+            await ClickOrderIdAsync(0);   // 詳細の読み込みが ERR-NOTFOUND
+
+            await ExpectLastPageReturnAsync(k, ids, check);
+        }
+
+        [Test, Basis("EV-ORD-203"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28"), Basis("DEC-ORD-104"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
+        [TestCase("前へ")]
+        [TestCase("復帰")]
+        public async Task 削除_ERR_NOTFOUNDでページが無くなっていたら最終ページ(string check)
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
+
+            await OpenAndSearchAsync(k);
+            await ClickAsync("#btnPageLast");
+            await ExpectPageAsync("3 / 3 ページ", "全 41 件");
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[0].ToString());
+            TestData.DeleteOrder(ids[0]);
+            await ClickAsync("#btnMain1");   // 確認は承認する
+
+            await ExpectLastPageReturnAsync(k, ids, check);
+        }
+
+        /// <summary>
+        /// 削除が B層で止まった後・詳細の読み直しの前に、受注が消えたときの一覧（CU-3・CU-4 共通）。
+        /// K の受注 25 件の 2 ページ目の先頭（i = 5。明細 1 行）で、DeleteRace の仕掛けを組んで削除し、戻った一覧と、続けて開く詳細・一覧を確かめる
+        /// </summary>
+        private async Task DeleteVanishedAsync(DeleteRace.Mode mode, params MsgRow[] expected)
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 25, Start2198);
+            int p = data.NewProduct();
+            data.NewDetail(ids[4], p, 10.00m, 1, 0f);
+
+            await OpenAndSearchAsync(k);
+            await ClickAsync("#btnPageNext");
+            await ExpectPageAsync("2 / 2 ページ", "全 25 件");
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[4].ToString());
+            await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+
+            using (DeleteRace race = await DeleteRace.BeginAsync(ids[4], mode))
+            {
+                await page.ClickAsync("#btnMain1", new PageClickOptions { NoWaitAfter = true });   // 確認は承認する。応答は待たない
+                await race.WaitForDeleteRequestAsync();
+                await race.QueueRemovalAsync();
+                await race.ReleaseAsync();
+            }
+
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+            await ExpectRowsAsync(Loc("#messageArea"), expected);
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await ExpectPageAsync("2 / 2 ページ", "全 24 件");
+            await ExpectListAsync(Range(ids, 4, 1));
+
+            // 続けて：運んだ行が、次の詳細・戻った一覧に残らない（DEC-CMN-17）
+            await OpenDetailAsync(ids[3]);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[3].ToString());
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+            await ClickAsync("#btnBack");
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await ExpectNoRowsAsync(Loc("#messageArea"));
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await ExpectPageAsync("2 / 2 ページ", "全 24 件");
+            await ExpectListAsync(Range(ids, 4, 1));
+        }
+
+        [Test, Basis("EV-ORD-203"), Basis("ERR-CONFLICT"), Basis("ERR-NOTFOUND"), Basis("DEC-ORD-105"), Basis("DEC-ORD-28"), Basis("DEC-ORD-81"), Basis("DEC-CMN-17"), Basis("規約：同時に当たるメッセージ")]
+        public async Task 削除_ERR_CONFLICTで止まり読み直しで受注が消えていたらERR_NOTFOUNDとERR_CONFLICTの2行で一覧へ戻る()
+        {
+            await DeleteVanishedAsync(DeleteRace.Mode.Conflict, ErrorRow(MsgNotFound), ErrorRow(MsgConflict));
+        }
+
+        [Test, Basis("EV-ORD-203"), Basis("ERR-BIZ"), Basis("ERR-NOTFOUND"), Basis("DEC-ORD-105"), Basis("DEC-ORD-78"), Basis("DEC-ORD-81"), Basis("DEC-ORD-28"), Basis("DEC-CMN-17"), Basis("規約：同時に当たるメッセージ")]
+        public async Task 削除_出荷済のERR_BIZで止まり読み直しで受注が消えていたらERR_NOTFOUNDの1行で一覧へ戻る()
+        {
+            await DeleteVanishedAsync(DeleteRace.Mode.Shipped, ErrorRow(MsgNotFound));
         }
     }
 }

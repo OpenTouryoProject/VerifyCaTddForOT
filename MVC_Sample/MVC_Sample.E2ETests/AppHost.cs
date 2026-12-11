@@ -31,6 +31,9 @@ namespace MVC_Sample.E2ETests
             }
         }
 
+        /// <summary>起こしたアプリ（iisexpress）のプロセス ID（起こしていなければ 0。DB の接続元の確かめに使う）</summary>
+        public static int AppProcessId { get { return app == null ? 0 : app.Id; } }
+
         private static Process app;
         private static IPlaywright playwright;
 
