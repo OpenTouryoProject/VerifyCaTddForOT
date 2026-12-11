@@ -122,24 +122,87 @@ namespace WSClientWin_sample.E2ETests
                 "（出ている窓：" + this.WindowNames() + "）";
         }
 
-        /// <summary>自分のプロセスの予期しないダイアログ（MessageBox。クラス #32770）の本文。無ければ null</summary>
-        public string UnexpectedDialog()
+        /// <summary>
+        /// 自分のプロセスの MessageBox（クラス #32770）の要素。無ければ null。
+        /// 実測（テスト仕様 1.5）：MessageBox はデスクトップ直下の子に出ず、所有する窓（その時の主窓）の子孫に出る。
+        /// そのため、プロセスの最上位の窓ごとに子孫から探す（デスクトップ直下だけを探すと 0 件になる）。
+        /// </summary>
+        public AutomationElement FindDialog()
         {
             try
             {
-                foreach (AutomationElement w in this.Auto.GetDesktop().FindAllChildren(
-                    cf => cf.ByProcessId(this.Pid).And(cf.ByClassName("#32770"))))
+                foreach (AutomationElement top in this.Auto.GetDesktop().FindAllChildren(cf => cf.ByProcessId(this.Pid)))
                 {
-                    string text = string.Join(" ", w.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Text))
-                        .Select(t => t.Properties.Name.ValueOrDefault));
-                    return (w.Name ?? "") + "：" + text;
+                    try
+                    {
+                        string cls = top.Properties.ClassName.ValueOrDefault;
+                        if (cls == "#32770") return top;
+                        AutomationElement d = top.FindFirstDescendant(cf => cf.ByClassName("#32770"));
+                        if (d != null) return d;
+                    }
+                    catch (Exception) { }
                 }
             }
             catch (Exception) { }
             return null;
         }
 
-        /// <summary>予期しないダイアログが出ていたら、本文を読んで失敗にする（画面は確認・知らせのダイアログを出さない。テスト仕様 1.6）</summary>
+        /// <summary>ダイアログの本文（ControlType.Text の Name。AutomationId 65535）</summary>
+        public static string DialogText(AutomationElement dlg)
+        {
+            try
+            {
+                return string.Join(" ", dlg.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Text))
+                    .Select(t => t.Properties.Name.ValueOrDefault));
+            }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>自分のプロセスの予期しないダイアログ（MessageBox。クラス #32770）の本文。無ければ null</summary>
+        public string UnexpectedDialog()
+        {
+            AutomationElement d = this.FindDialog();
+            if (d == null) return null;
+            return (d.Name ?? "") + "：" + DialogText(d);
+        }
+
+        /// <summary>期待するダイアログ（削除の確認）が出るのを待つ（上限 10 秒）。出なければ失敗</summary>
+        public AutomationElement WaitDialog(int ms = 10000)
+        {
+            AutomationElement d = null;
+            Assert.That(() => (d = this.FindDialog()) != null, Is.True.After(ms, 100), "期待するダイアログが出ない");
+            return d;
+        }
+
+        /// <summary>ダイアログのボタンを押す（AutomationId：はい = 6、いいえ = 7、OK = 1、キャンセル = 2）</summary>
+        public static void PressDialogButton(AutomationElement dlg, string buttonId)
+        {
+            AutomationElement b = dlg.FindFirstDescendant(cf => cf.ByAutomationId(buttonId));
+            Assert.That(b, Is.Not.Null, "要素が無い：ダイアログのボタン " + buttonId);
+            b.Patterns.Invoke.Pattern.Invoke();
+        }
+
+        /// <summary>操作できる窓（AutomationId が一致し、IsOffscreen でなく IsEnabled のもの）。無ければ null（テスト仕様 1.2）</summary>
+        public Window UsableWindow(string automationId)
+        {
+            try
+            {
+                foreach (AutomationElement e in this.Auto.GetDesktop().FindAllChildren(cf => cf.ByProcessId(this.Pid).And(cf.ByAutomationId(automationId))))
+                {
+                    try
+                    {
+                        if (e.Properties.IsOffscreen.ValueOrDefault) continue;
+                        if (!e.IsEnabled) continue;
+                        return e.AsWindow();
+                    }
+                    catch (Exception) { }
+                }
+            }
+            catch (Exception) { }
+            return null;
+        }
+
+        /// <summary>予期しないダイアログが出ていたら、本文を読んで失敗にする（期待するダイアログは Delete の補助の中だけ。テスト仕様 1.3）</summary>
         public void AssertNoDialog()
         {
             string d = this.UnexpectedDialog();
@@ -153,6 +216,7 @@ namespace WSClientWin_sample.E2ETests
             {
                 if (!this.process.HasExited)
                 {
+                    try { AutomationElement dlg = this.FindDialog(); if (dlg != null) PressDialogButton(dlg, "7"); } catch (Exception) { }
                     try
                     {
                         foreach (AutomationElement w in this.Auto.GetDesktop().FindAllChildren(cf => cf.ByProcessId(this.Pid)))

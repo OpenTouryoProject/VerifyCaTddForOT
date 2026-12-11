@@ -49,6 +49,7 @@ namespace WSClientWin_sample.E2ETests
             {
                 this.app = null;
                 this.win = null;
+                this.winId = null;
                 // クライアントを終えてからデータを消す
                 if (this.data != null) { TestData d = this.data; this.data = null; d.CleanUp(); }
             }
@@ -79,7 +80,14 @@ namespace WSClientWin_sample.E2ETests
         }
 
         protected ClientApp App { get { return this.app; } }
-        protected FlaUI.Core.AutomationElements.Window Win { get { return this.win; } }
+        private string winId;   // null のとき、OpenOrdTf で取った窓（31 回目の既定）。遷移を含むケースは UseWindow で窓の AutomationId を決め、毎回取り直す（テスト仕様 1.2）
+        protected FlaUI.Core.AutomationElements.Window Win
+        {
+            get { return this.winId == null ? this.win : this.app.UsableWindow(this.winId); }
+        }
+
+        /// <summary>以後の要素の探しを、この AutomationId の操作できる窓から行う（遷移の後に切り替える。窓は読むたびに取り直す）</summary>
+        protected void UseWindow(string automationId) { this.winId = automationId; }
 
         /// <summary>クライアントだけを起動し、ログインして選択ダイアログまで進める（E-1）</summary>
         protected FlaUI.Core.AutomationElements.Window StartToSelectDialog()
@@ -94,8 +102,14 @@ namespace WSClientWin_sample.E2ETests
         protected AutomationElement C(string id)
         {
             // 子の要素は上限つき（10 秒・100 ms）で探し直す（窓が出た直後・再束縛の直後に UIA が見つけない揺れがある。テスト仕様 4 章）。見つかれば直ちに返る
-            AutomationElement e = FlaUI.Core.Tools.Retry.WhileNull(() => Ui.Find(this.win, id),
+            AutomationElement e = FlaUI.Core.Tools.Retry.WhileNull(() => Ui.Find(this.Win, id),
                 TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(100)).Result;
+            if (e == null && this.app != null)
+            {
+                // MessageBox が出ている間は主窓が無効で UsableWindow が null になる。要素が無いと見せずに、ダイアログの本文で失敗にする（テスト仕様 1.3）
+                string dlg = this.app.UnexpectedDialog();
+                if (dlg != null) Assert.Fail("予期しないダイアログが出ている：" + dlg + "（探した要素：" + id + "）");
+            }
             Assert.That(e, Is.Not.Null, "要素が無い：" + id);
             return e;
         }

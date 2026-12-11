@@ -268,7 +268,8 @@ namespace WSClientWin_sample
 
             foreach (object[] c in Columns)
             {
-                DataGridViewTextBoxColumn col = new DataGridViewTextBoxColumn();
+                // 受注 ID の列はリンク列（EV-ORD-106。決定 5：CellContentClick で受注詳細へ遷移）
+                DataGridViewColumn col = ((string)c[0] == "OrderID") ? (DataGridViewColumn)new DataGridViewLinkColumn() : new DataGridViewTextBoxColumn();
                 col.Name = "col" + (string)c[0];
                 col.DataPropertyName = (string)c[0];
                 col.HeaderText = (string)c[1];
@@ -283,6 +284,19 @@ namespace WSClientWin_sample
             // （ColumnHeaderMouseClick は、再束縛の直後などに MouseDown・MouseUp が届いても起きないことがあった：段 4 の実測）
             this.dgvOrderList.MouseDown += this.dgvOrderList_MouseDown;
             this.dgvOrderList.MouseUp += this.dgvOrderList_MouseUp;
+            this.dgvOrderList.CellContentClick += this.dgvOrderList_CellContentClick;
+        }
+
+        /// <summary>
+        /// 受注 ID の選択（EV-ORD-106。段 2 の土台：空の受注詳細の窓を開くだけ。一覧状態の保持・復帰は段 4）
+        /// </summary>
+        private void dgvOrderList_CellContentClick(object sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex != 0) return;
+            OrdTfDetail detail = new OrdTfDetail();
+            detail.FormClosed += delegate { this.Close(); };
+            detail.Show();
+            this.Hide();
         }
 
         /// <summary>フォームの初期処理：画面ごとのボタン制御、選択肢の構築、初期表示（EV-ORD-101）</summary>
