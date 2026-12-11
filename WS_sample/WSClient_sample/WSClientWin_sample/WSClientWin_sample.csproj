@@ -103,6 +103,7 @@
     <Compile Include="Login.Designer.cs">
       <DependentUpon>Login.cs</DependentUpon>
     </Compile>
+    <Compile Include="OrdTfBaseForm.cs" />
     <Compile Include="OrdTfList.cs" />
     <Compile Include="SelectScreenDialog.cs" />
     <Compile Include="Program.cs" />

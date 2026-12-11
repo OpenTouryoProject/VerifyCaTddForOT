@@ -141,24 +141,70 @@ namespace WSClientWin_sample.E2ETests
             catch (Exception) { return new AutomationElement[0]; }
         }
 
+        private static string ExpandState(AutomationElement e)
+        {
+            try { return e.Patterns.ExpandCollapse.Pattern.ExpandCollapseState.Value.ToString(); }
+            catch (Exception) { return "?"; }
+        }
+
+        /// <summary>
+        /// ComboBox を開く。UIA の Expand は間欠的に無視される（呼んでも Collapsed のまま・ListItem 0 件。2 回目で開く。1.8・6 章の実測）ので、
+        /// Expand を呼んだら最大 1.5 秒（100 ms おき）、Expanded か ListItem が 1 件以上になるのを待ち、ならなければ呼び直す（上限 <see cref="OpenTimeout"/>）。
+        /// 開いているときの Expand は何もしない。呼んだ回数と最後の状態を返す（失敗の文に使う）
+        /// </summary>
+        private static int ExpandRetry(AutomationElement e, out string lastState)
+        {
+            var total = System.Diagnostics.Stopwatch.StartNew();
+            int calls = 0;
+            string state = "";
+            while (true)
+            {
+                e.Patterns.ExpandCollapse.Pattern.Expand();
+                calls++;
+                // 1.5 秒（100 ms おき）の間に Expanded か ListItem が 1 件以上になるのを待つ（なければ Expand を呼び直す）
+                bool opened = Retry.WhileFalse(
+                    () => { state = ExpandState(e); return state == "Expanded" || ListItems(e).Length > 0; },
+                    TimeSpan.FromMilliseconds(1500), TimeSpan.FromMilliseconds(100)).Success;
+                if (opened || total.Elapsed >= OpenTimeout) break;
+            }
+            lastState = state;
+            // 呼び直しが効いたかを見るため、合格のときも回数を出す
+            TestContext.Progress.WriteLine("Expand " + calls + " 回：" + SafeId(e));
+            return calls;
+        }
+
+        private static string SafeId(AutomationElement e)
+        {
+            try { return e.Properties.AutomationId.ValueOrDefault; } catch (Exception) { return "?"; }
+        }
+
         /// <summary>ComboBox の選択肢の表示の文字（開いて読み、閉じる）。上限内に一覧が開かなければ失敗にする</summary>
         public static List<string> ComboItems(AutomationElement e)
         {
-            e.Patterns.ExpandCollapse.Pattern.Expand();
+            // 開閉で選択が変わらないことも確かめる（マウスの下の項目が、閉じたときに選択として確定することがある疑い。1 回の揺れ）
+            string before = Text(e);
+            string state;
+            int calls = ExpandRetry(e, out state);
+            List<string> items;
             try
             {
                 var r = Retry.WhileEmpty(() => ListItems(e), OpenTimeout, Poll);
-                Assert.That(r.Success, Is.True, "ドロップダウンの選択肢が出ない（" + e.Properties.AutomationId.ValueOrDefault + "）");
-                return r.Result.Select(li => li.Properties.Name.ValueOrDefault ?? "").ToList();
+                Assert.That(r.Success, Is.True, "ドロップダウンの選択肢が出ない（" + e.Properties.AutomationId.ValueOrDefault + "）。Expand を " + calls + " 回呼んだ・最後の状態 " + state + "→" + ExpandState(e));
+                items = r.Result.Select(li => li.Properties.Name.ValueOrDefault ?? "").ToList();
             }
             finally { try { e.Patterns.ExpandCollapse.Pattern.Collapse(); } catch (Exception) { } }
+            var same = Retry.WhileFalse(() => string.Equals(Text(e), before), TimeSpan.FromSeconds(2), Poll);
+            if (!same.Success)
+                Assert.Fail("ドロップダウンを開閉したら選択が変わった（前 " + before + "・後 " + Text(e) + "）：" + SafeId(e));
+            return items;
         }
 
         /// <summary>ComboBox を、表示の文字で選ぶ（開く → 目的の項目が出るのを待つ → 選ぶ。1.8 の実測：値の設定・キー・Select(text) は効かない）</summary>
         public static void ComboSelect(AutomationElement e, string text)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            e.Patterns.ExpandCollapse.Pattern.Expand();
+            string state;
+            int calls = ExpandRetry(e, out state);
             try
             {
                 var r = Retry.WhileNull(
@@ -168,7 +214,7 @@ namespace WSClientWin_sample.E2ETests
                 if (!r.Success)
                 {
                     AutomationElement[] items = ListItems(e);
-                    detail = "。待った時間 " + sw.ElapsedMilliseconds + " ms・見えた ListItem " + items.Length + " 件・先頭 "
+                    detail = "。待った時間 " + sw.ElapsedMilliseconds + " ms・Expand を " + calls + " 回呼んだ・最後の状態 " + state + "→" + ExpandState(e) + "・見えた ListItem " + items.Length + " 件・先頭 "
                         + string.Join(" / ", items.Take(5).Select(li => { try { return li.Properties.Name.ValueOrDefault ?? ""; } catch (Exception) { return "?"; } }));
                 }
                 Assert.That(r.Success, Is.True, "選択肢が無い：" + text + "（" + e.Properties.AutomationId.ValueOrDefault + "）" + detail);

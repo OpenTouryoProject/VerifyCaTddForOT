@@ -11,4 +11,6 @@
   <Transmission id="testWebService2" assemblyName="WSServer_sample" className="WSServer_sample.Business.LayerB" />
   <Transmission id="testWebService3" assemblyName="WSServer_sample" className="WSServer_sample.Business.LayerB" />
   <Transmission id="testWebService4" assemblyName="WSServer_sample" className="WSServer_sample.Business.LayerB" />
+  <!-- 受注一覧（OrdTf）：クライアントの ordTfWebApi（ASP.NET WebAPI）が、サーバ側で OrdTfBusiness に解決される -->
+  <Transmission id="ordTfWebApi" assemblyName="WSServer_sample" className="WSServer_sample.Business.OrdTfBusiness" />
 </TMD>

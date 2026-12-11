@@ -30,12 +30,16 @@
 
     <!-- インプロセス -->
     <Transmission id="testInProcess" protocol="1"/>
+    <!-- 受注一覧（OrdTf。InProcess 用。クライアントの TMInProcessDefinition.xml で OrdTfBusiness に解決する） -->
+    <Transmission id="ordTfInProcess" protocol="1"/>
 
     <!-- サービス -->
     <!--Transmission id="testWebService" protocol="2" url="http://localhost/ASPNETWebService/ServiceForFx.asmx" timeout="60" /-->
     <!--Transmission id="testWebService2" protocol="3" url="http://localhost/ASPNETWebService/WCFHTTPSvcForFx.svc" /-->
     <Transmission id="testWebService3" protocol="4" url="net.tcp://localhost:7777/WCFService/WCFTCPSvcForFx/" />
     <Transmission id="testWebService4" protocol="5" url="https://localhost:44349/WebAPIControllerForFx" />
+    <!-- 受注一覧（OrdTf）の E2E 用：ASP.NET WebAPI。接続先は、E2E が持つ中継（8096。ホストの 8095 へ転送する）。通常の論理名の URL は変えない -->
+    <Transmission id="ordTfWebApi" protocol="5" url="http://localhost:8096/WebAPIControllerForFx" />
     
     <!-- サービス（マスタ データを活用）-->
     <!--Transmission id="_testWebService" protocol="2" url_ref="url_a" timeout="60" prop_ref="prop_a" /-->

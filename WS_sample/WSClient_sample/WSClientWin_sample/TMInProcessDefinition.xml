@@ -11,6 +11,8 @@
   <Transmission id="testWebService2" assemblyName="WSServer_sample" className="WSServer_sample.Business.LayerB" />
   <Transmission id="testWebService3" assemblyName="WSServer_sample" className="WSServer_sample.Business.LayerB" />
   <Transmission id="testWebService4" assemblyName="WSServer_sample" className="WSServer_sample.Business.LayerB" />
+  <!-- 受注一覧（OrdTf。インプロセス呼出用） -->
+  <Transmission id="ordTfInProcess" assemblyName="WSServer_sample" className="WSServer_sample.Business.OrdTfBusiness" />
   
   <Transmission id="dtoWebService" assemblyName="dummy" className="WSServer_sample.Business.LayerB_dto" />
   <Transmission id="sbWebService" assemblyName="dummy" className="WSServer_sample.Web.Business.LayerB_mu" />

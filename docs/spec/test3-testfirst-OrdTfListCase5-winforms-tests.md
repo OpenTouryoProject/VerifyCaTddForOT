@@ -233,7 +233,7 @@
 
 ## 4. ケース（E2E）
 
-共通の前提：`[SetUp]` でホストは起動済み（`OneTimeSetUp`）。クライアントを起動し、ログイン → 選択ダイアログで「受注一覧」（環境変数 `OrdTfDefaultTransmission=ordTfWebApi` で起動。初期表示が `ordTfWebApi` で走る）。`OpenOrdTfAsync()` は、**起動から初期表示までに中継の完了件数が 1 以上増えた**ことと、初期表示の一覧が出たこと（`lblTotalCount` が `^全 \d+ 件$`・`lblPageInfo` が `^\d+ / \d+ ページ$` になること。待つだけで期待は足さない）を確かめて返す（CL-* の基準 b もこの読み）。**選択ダイアログ・受注一覧の窓が出た後、子の要素（`btnSelectOrdTf`・`btnSelectForm1` など）は上限つき（10 秒）で探し直す**（窓が出てから子が UIA に出るまでに遅れがある。待つだけで期待は変えない）。**受注一覧の窓の子を探す共通の補助 `C(id)` は、全体が上限つき（10 秒・100 ms 間隔。見つかれば直ちに返り、無ければ `要素が無い：<名前>` で落ちる）**（`ddlEmployee` など、初めに探さない子でも同じ揺れが出た・実測）。**完了件数の確かめは `Assert.That(() => proxy.Completed, Is.GreaterThan(n).After(<上限ミリ秒>, 100))` のように Assert で書く**（`Retry.WhileFalse` の時間切れの例外にしない。落ち方が期待の失敗になり、Red の落ち方が読める）。操作の前に、これから使う要素が在ることを確かめる（1.3）。テストが入れたデータだけが出る条件（顧客 K を選ぶ）で操作する。`Start2197` = 2197/01/01。顧客 K は `data.NewCustomer('K')`、顧客 L は `data.NewCustomer('L')`、担当者 E は `data.NewEmployee(NewLastName('E'), NewFirstName('E'))`。
+共通の前提：`[SetUp]` でホストは起動済み（`OneTimeSetUp`）。クライアントを起動し、ログイン → 選択ダイアログで「受注一覧」（環境変数 `OrdTfDefaultTransmission=ordTfWebApi` で起動。初期表示が `ordTfWebApi` で走る）。`OpenOrdTfAsync()` は、**起動から初期表示までに中継の完了件数が 1 以上増えた**ことと、初期表示の一覧が出たこと（`lblTotalCount` が `^全 \d+ 件$`・`lblPageInfo` が `^\d+ / \d+ ページ$` になること。待つだけで期待は足さない）を確かめて返す（CL-* の基準 b もこの読み）。**選択ダイアログ・受注一覧の窓が出た後、子の要素（`btnSelectOrdTf`・`btnSelectForm1` など）は上限つき（10 秒）で探し直す**（窓が出てから子が UIA に出るまでに遅れがある。待つだけで期待は変えない）。**受注一覧の窓の子を探す共通の補助 `C(id)` は、全体が上限つき（10 秒・100 ms 間隔。見つかれば直ちに返り、無ければ `要素が無い：<名前>` で落ちる）**（`ddlEmployee` など、初めに探さない子でも同じ揺れが出た・実測）。**ドロップダウンを開く `Expand` は間欠的に無視される**（呼んでも `ExpandCollapseState` が Collapsed のまま・ListItem 0 件。アプリは idle で、コンボは `IsEnabled` のまま。**2 回目の `Expand` で直ちに開く**。開いた後の `Expand` は効く。実測は 6.2 の末尾）ので、`Ui.ComboSelect`・`Ui.ComboItems` は、`Expand` を呼んだら最大 1.5 秒（100 ms 間隔）で Expanded か ListItem 1 件以上になるのを確かめ、ならなければ `Expand` を呼び直す（上限 10 秒。開いているときの `Expand` は何もしない）。失敗の文に `Expand` を呼んだ回数と最後の状態を足した（期待・Assert の行・メッセージの先頭は変えない）。**完了件数の確かめは `Assert.That(() => proxy.Completed, Is.GreaterThan(n).After(<上限ミリ秒>, 100))` のように Assert で書く**（`Retry.WhileFalse` の時間切れの例外にしない。落ち方が期待の失敗になり、Red の落ち方が読める）。操作の前に、これから使う要素が在ることを確かめる（1.3）。テストが入れたデータだけが出る条件（顧客 K を選ぶ）で操作する。`Start2197` = 2197/01/01。顧客 K は `data.NewCustomer('K')`、顧客 L は `data.NewCustomer('L')`、担当者 E は `data.NewEmployee(NewLastName('E'), NewFirstName('E'))`。初期表示の終わりの待ち（`OpenOrdTf`）で `Ui.Text` が null を返したときは、空文字として読み、待ちを続ける（`Does.Match` が null で例外を投げて待ちを抜けないように。上限 30 秒・期待は同じ）。ドロップダウンを開いて閉じる道具（`Ui.ComboItems`）は、開く前の選択と閉じた後の選択が同じことを確かめる（違えば「ドロップダウンを開閉したら選択が変わった（前 …・後 …）」で落とす。最大 2 秒待つ）。I-1 は、3 つの `ComboSelected` の読みを、`ComboItems` で開く前に行う。
 
 **読み取りの補助（テストのコード。仕様ではない）**：`Rows()`（`dgvOrderList` の行ごとの 9 つのセルの文字）、`OrderIds()`（先頭列の並び）、`Messages()`（`pnlMessageArea` の行の (種類, 文言) の並び。**種類は決定 1：子の `Label` の `Name` の接頭辞（`msgError`・`msgWarning`・`msgInfo`）から読む**。色は読まない）、`FieldError(from|to)`（`lblOrderDateFromError`・`lblOrderDateToError` の文字）、`CellBackColor(row, 状況)`（写し取ったセルの最頻の色。Q-10）、`Pager()`（4 つのボタンの活性）、`PageNo()`。
 
@@ -473,7 +473,65 @@ B層で確かめることは繰り返さない（列ごとの並び・同値・N
 - 各行は、流す前に壊す箇所をその場で決める（上は方針）。落ちた行が「意図した期待の行」かは、流した結果の欄に「落ちた Assert の行（メッセージ）」で書く。落ちるはずが通った壊し方は、壊し方の弱さ（二重の守りなど）か、テストの穴かを書く。
 - 戻した後は、戻したファイルの更新時刻を今にして組み直し、該当のケースを流して通ることを確かめる。
 
-- **未実施の壊し方**：N-3（前の検索のエラーの持ち越し）・P-2/P-5 の Enter の既定ボタン・P-1 の並び・P-7（総ページ数の取り違え）・CL-1/2/4・E-1 の振り分け・I-2・メッセージの種類の入れ替え（関連チェックを情報の印で出す）・0 件の知らせを消す壊し方（N-2・N-4・P-9・P-11）・見出しの列の取り違えの残り 6 通り・並べ替えを `DataGridView` の既定にする壊し方・並べ替えで保持した条件でなく入力欄を使う壊し方・`txtPageNo`/ボタンの活性の更新を止める壊し方の一部。全件の流しの前の返しに間に合わせず、残した（全件の流しの結果と合わせて、司令役の判断で足す）。
+- **未実施の壊し方**：残りは上の一覧（R1〜R29）で行う。
+
+**6.2 の結果（段 4 の続き。2026-12-11 05:26〜06:47。クライアントを 1 か所ずつ壊して組み直し、該当ケースを流し、戻して更新時刻を今にして組み直した）**。落ちた行は `OrdTf*Tests.cs:行`（根拠の期待の行）。`選択肢が無い` は UIA の揺れ（下の注）で、**意図した期待の行ではない落ち方**。
+
+| # | 壊した箇所（実際） | 流したケース（落ち／通り） | 落ちた Assert の行と実際の値 | 意図した期待の行か |
+| --- | --- | --- | --- | --- |
+| R1 | `DoSort`：`OrderID` を `OrderDate` に替える | W-1 `OrderID`（1／0） | OrdTfSortTests.cs:83 一覧の受注 ID の並び：期待 168135,168136,168137・実際 168137,168136,168135 | はい |
+| R2 | 同：`EmployeeName` → `CustomerName` | W-1 `EmployeeName`（1／0） | :83 並び：期待 168140,168138,168139・実際 168140,168139,168138 | はい |
+| R3 | 同：`OrderDate` → `OrderID` | W-1 `OrderDate`（1／0） | :83 並びが期待と違う | はい |
+| R4 | 同：`RequiredDate` → `ShippedDate` | W-1 `RequiredDate`（1／0） | :83 並びが期待と違う | はい |
+| R5 | 同：`ShippedDate` → `RequiredDate` | W-1 `ShippedDate`（1／0） | :83 並びが期待と違う | はい |
+| R6 | 同：`ShipperName` → `CustomerName` | W-1 `ShipperName`（1／0） | :83 並びが期待と違う | はい |
+| R7 | 見出しの処理で `DoSort` でなく `dgvOrderList.Sort` | W-4・W-6×2・W-7×2（5／0） | :168・:212/239・:221/239・:212/260・:221/260（`Act` の完了件数 OrdTfTestBase.cs:173）期待 ≥ n+1（5・8・11・14・17）・実際 n（4・7・10・13・16） | はい（中継の完了件数が増えない） |
+| R8 | `DoSort` が `DoSearchRetained` でなく `DoSearch`（入力欄の条件） | W-5（1／0） | :193 受注 ID の並び：期待 3 行（172147,172145,172146）・実際 1 行 | はい（1 回目は `要素が無い：dgvOrderList` で落ちた。再実行で並びの Assert） |
+| R9 | `DoSearch` のエラーの道で `pSortColumn = null` | W-8（3／0） | :304 一覧：期待 `20\|168721`・実際 `20\|168725`（`168748`→`168770`・`168793`→`168815`） | はい |
+| R10 | `DoSort` の別の列の分岐で `pSortDescending` を戻さない | W-1・W-2（1／8） | W-2 `受注日 2 回目`：:123 受注 ID の並び：期待 168860,168861,168862 | はい（W-1 は同じ列の反転なので通る） |
+| R11a | `DoSearchRetained` が `SetMessages` を呼ばない | N-3（関連チェック_検索・並べ替え・ページ番号）・N-4（4／3） | N-3：OrdTfClearMessageTests.cs:262 `Messages()`：期待 0 件・実際 1 件／N-4：:284 期待 1 件・実際 2 件 | はい（項目の違反の 3 件は直下の文言なので通る） |
+| R11b≡R26 | `ClearFieldErrors` が直下の文言を消さない | N-3（項目の違反×3）・CL-4（項目の違反）・Q-8・Q-9・N-2（4／9） | N-3 :263・CL-4 :158：`lblOrderDateFromError` 期待 空・実際 29 文字 | はい |
+| R12 | `ShowList` の 0 件の知らせを外す | N-4・P-9・P-11×2（4／0） | N-4 :276・P-9（OrdTfPagingTests.cs:213）・P-11（:254）`Messages()`：期待 1 件・実際 0 件 | はい |
+| R13 | `AcceptButton = btnMains[0]` | P-2×2・P-5（3／0） | P-2：:60 `lblPageInfo` 期待 `3 / 3 ページ`・実際 `1 / 3 ページ`、:65 期待 `2 / 3`・実際 `1 / 3`／**P-5：1 回目は :144 の `SelectCustomer` で `選択肢が無い`（ListItem 0 件・12.1 s。ExpandRetry の前の道具の揺れで、意図した行に届かなかった）。ExpandRetry を入れた後の再実行（Expand 1 回ずつ）：:148 `ExpectView` の `lblPageInfo` 期待 `2 / 3 ページ`・実際 `1 / 1 ページ`**（Enter で検索が動き、入力欄のページ 2 に移らない） | P-2：はい／**P-5：1 回目はいいえ（ExpandRetry の前の道具の揺れ）→ 再実行ではい（:148。意図した行）** |
+| R14 | `ParsePageNo` を `int.TryParse` に | P-3 7 件（4／3） | :87 完了件数が増えない：`99999999999`（期待 ≥20・実際 19）・`-99999999999`・20 桁の正・負。`99`・`0`・`-5` は通る（int で読める） | はい |
+| R15 | `ShowList` が戻りの代わりに要求したページを出す | P-7（1／0） | :184 `lblPageInfo`：期待 `1 / 1 ページ`・実際 `3 / 1 ページ` | はい |
+| R16a≡R25 の一部 | `ShowList` が `txtPageNo` を更新しない | P-1・G-1・G-2・W-4・W-6×2・N-3×6・CL-3（13／0） | P-1 :31・G-1 :414・G-2 :437・W-4 :166・W-6 :241・N-3 :244・CL-3 :99：`txtPageNo` 期待 `1`／`2`・実際 空（N-3 の 3 件は 1 回目に `選択肢が無い`〔ListItem 0 件・12.1 s〕で落ちた。N-3 だけ再実行：6 件とも :244 で落ちた。ExpandRetry を入れた後の再実行でも 6 件とも :244 で落ちた〔`txtPageNo` 期待 `1`・実際 空。Expand は各 1 回〕。1 回目の `選択肢が無い` 3 件は、ExpandRetry の前の道具の揺れ） | はい |
+| R16b | 前のページのボタンを入力欄の右へ置く | P-1（1／0） | :40 `btnPageNext` が `txtPageNo` の右にある（Left 期待 > -1280・実際 -1350） | はい |
+| R17 | 空・整数でない値でも `DoMove` を呼ぶ | P-4×3・P-11×2（3／2） | :123 受信件数：`abc` 期待 12・実際 13／`1.5` 17・18／空 22・23。P-11 は通る（画面の値だけで通りうる。スペック通り） | はい |
+| R18a | `DoClear` が日付の入力欄を戻さない | CL-2・CL-3（1／1） | CL-2：:74 `ExpectInitialInputs`：期待 空・実際 10 文字。CL-3 は通る（日付を入れない） | はい（CL-3 は日付の入力を持たない） |
+| R18b | `DoClear` が `pSortColumn` を戻さない | CL-2・CL-3（1／1。CL-2 は再実行で通る） | CL-3：:107 一覧（20 行）の並び（1 回目の CL-2 は `選択肢が無い`〔ListItem 0 件〕で落ちた＝ExpandRetry の前の道具の揺れ。ExpandRetry を入れた後の再実行は CL-2 が通った） | CL-3：はい／CL-2 は並べ替えをしないので差が出ない |
+| R18c | `DoClear` が `pSortDescending` を戻さない | CL-2・CL-3（0／2） | **通った**。`pSortColumn = null` の後の最初の並べ替えは別の列の分岐で `pSortDescending = false` にするため、観測できない | **等価な壊し方**（二重の守り。仕様どおり期待は変わらない。テストの穴ではない） |
+| R18d | `DoClear` がページ 1 でなく今のページで検索 | CL-2・CL-3（1／1） | CL-3：:107 `lblPageInfo` 期待 `1 / 45 ページ`・実際 `2 / 45 ページ`。CL-2 は 1 ページ目のままなので通る | はい |
+| R18e | `DoClear` が保持する顧客を戻さない | CL-2・CL-3（1／1） | CL-2（再実行）：:72 `lblTotalCount` 期待 `全 45 件` でない・実際 `全 45 件`（1 回目は `選択肢が無い`＝ExpandRetry の前の道具の揺れ。ExpandRetry を入れた後の再実行でも同じ :72 で落ちた。Expand は 1〜2 回）。CL-3 は顧客を指定しないので通る | はい |
+| R19 | 「条件クリア」を `pnlFooter` に置く | CL-1・I-3（1／1） | CL-1：:32 検索領域の `btnClear` の数：期待 1・実際 0。**I-3 は通る**（`pnlFooter` の `btnMain` の接頭辞だけ数えるため、名前が `btnClear` のボタンは数えない。仕様の期待を持つのは CL-1） | CL-1：はい／I-3：落ちる見込みは誤り（見込みの直し：CL-1 だけ） |
+| R20 | クリアの応答で `SetMessages` を呼ばない | CL-4（2／1） | :157 `Messages()`：期待 0 件・実際 1 件（`0件`・`関連チェック`）。`項目の違反` は通る（直下の文言） | はい |
+| R21a | 起動で `btnSelectOrdTf` が `Form1` を開く | E-1（1／1） | OrdTfScreenTests.cs:31 `窓が出ない：OrdTfList`（出ている窓：SelectScreenDialog） | はい |
+| R21b | 起動で `btnSelectForm1` が `OrdTfList` を開く | E-1（1／1） | :37 `窓が出ない：Form1`（出ている窓：SelectScreenDialog） | はい |
+| R22a | `dgvOrderList.ReadOnly = false` | I-2（0／1） | **通った**。列の `ReadOnly = true` が残るので編集できない（等価な壊し方。二重の守り） | **等価な壊し方** |
+| R22b | `AllowUserToAddRows = true` | I-2（1／0） | :79 `columnCount > 0 && v.Split(';').Length == columnCount`：期待 True・実際 False（追加用の行が増える） | **補助の守り（`GridRowElements` の列数の Assert）で落ちた。I-2 の期待の行には届いていない。追加用の行が出る作りは確実に落ちる** |
+| R23 | 関連チェックの違反を `msgInfo` で出す | Q-5・N-1（2／0） | N-1 :179・Q-5 :254 `Messages()`：種類 `msgError` → `msgInfo`（期待 25 文字・実際 24 文字の文言ずれ＝種類の接頭辞） | はい |
+| R24 | 形式の違反のとき 0 件の知らせを外す | N-2（1／0） | :219 `Messages()`：期待 1 件・実際 0 件 | はい |
+| R25 | `ShowList` が 4 つのボタンの活性を更新しない | G-1・G-2・W-4・W-6×2・N-3×2 など（7／5） | N-3 :254・G-1 :414・G-2 :441・W-4 :170・W-6 :245：`Pager()` 期待 `0011`・実際 `1111` | はい |
+| R27 | `RunGuarded` が `busy` を戻さない | X-2（1／0） | OrdTfClearMessageTests.cs:368（`Act` OrdTfTestBase.cs:180・183）完了件数 期待 ≥ 3・実際 2（止めた後の次の操作が送られない） | はい |
+| R28 | `DoSearchRetained` が入力欄の条件を使う | P-6×2・W-8×3（5／0） | P-6 :168・W-8 :303 `lblPageInfo` 期待 `2 / 3 ページ`・実際 `1 / 3 ページ` | はい |
+| R29 | `ParsePageNo` の範囲外を「移らない」（null）に | P-3 7 件・P-10×2（7／2） | P-3 :87 完了件数が増えない（`99`・`0`・`-5`・11 桁・20 桁の正負。期待 ≥n+1・実際 n）。**P-10 は通る**（1 ページで範囲外を入れても、詰めても移らなくても結果が同じ `1 / 1 ページ`・`txtPageNo` = 1） | P-3：はい／P-10：**等価な見え方**（P-3 が捉える。P-10 の目的は 1 ページのときの入力欄の活性と値） |
+
+- **等価な壊し方（落ちなくてよい）**：R18c・R22a（ほかの守りが同じ結果を保証する）。R18a の CL-3・R18b の CL-2・R18d の CL-2・R18e の CL-3・R29 の P-10 は、その壊し方がそのケースの経路に無いため通った（ほかのケースが落とす）。
+- **見込みの誤り**：R19 の I-3（接頭辞 `btnMain` だけ数える。CL-1 が落とす）。直しは不要（CL-1 が期待を持つ）。**テストの穴と判断したもの：なし**。
+- **意図した行に届かなかった落ち方**：R13 の P-5 の 1 回目（ExpandRetry の前の道具の揺れ〔全件の流しの P-5 と同じ形〕で、意図した行に届かなかった。壊し方の副作用ではない。ExpandRetry の後の再実行は :148 の意図した行で落ちた）。
+- **注：`選択肢が無い` の記録**：壊す確かめの全 40 回前後の流しで **5 回**（R13 の P-5、R16a の N-3×3、R18b の CL-2、R18e の CL-2。すべて ExpandRetry の前の道具の揺れ。ExpandRetry を入れた後の再実行では、R13 の P-5・R16a の N-3・R18e の CL-2 が意図した行で落ち、R18b の CL-2 は通った）。どれも `待った時間 約 12.1 s・見えた ListItem 0 件`（`ddlCustomer`・`ddlShippedStatus`）。壊す前の 23 件（E-1・I-1・I-4・P-4・W-4・P-6・N-3・W-1。05:18〜05:24）では 0 件。`要素が無い`：R8 の 1 回目の `dgvOrderList` の 1 件（再実行で出ず）。`窓が出ない：Login`：0 件。
+
+**全件の流し（段 4。2026-12-11 06:51〜07:36、89 件、`Ui.ComboSelect` の直しの前）の揺れ**：81 合格・8 失敗。8 件とも仕様の期待ではなくドロップダウンの選択肢が出ない形（1 回目）：I-1（`ドロップダウンの選択肢が出ない（ddlEmployee）`、OrdTfScreenTests.cs:57）・P-4 `1.5`／空（`選択肢が無い：…（ddlCustomer）`・約 12.1 s・ListItem 0 件。Prepare45）・P-5（:144。**再実行 3 回とも同じ所で落ちた**）・P-8 `0件`（:197）・W-3 `Status`（OrdTfSortTests.cs:135）・N-3 `項目の違反_次へ`（OrdTfClearMessageTests.cs:242）。再実行（07:37〜07:48）は I-1・P-4・P-8・W-3・N-3 が合格、P-5 だけ 3 回とも落ちた。`要素が無い`・`窓が出ない：Login` は 0 件。
+
+**切り分け（探り。scratchpad の P4〔InProcess〕と、P-5 の手順を写した診断テスト 3 本。07:50〜08:20）**：原因は `Ui` の道具で、アプリではない。`Expand()` が間欠的に無視される（呼んでも `ExpandCollapseState` が Collapsed のまま・ListItem 0 件。10 秒待っても同じ。アプリは idle・コンボは `IsEnabled`・btnMain1 は Enabled）。**2 回目の `Expand` で直ちに開く**（items=92／94）。開いた後の `Expand` は 10 回中 10 回効いた。見出しのクリックとは無関係に起きる（見出しを押さない探り〔binOld・`none`〕と、診断の `no_headers` の最初の `SelectCustomer(k)` でも起きた）。ハーネスの診断では、見出し 2 回の後の `Expand` が 5 回中 3 回、見出しなし（最初の選択）が 6 回中 1 回無視された（母数が小さい傾向。P-5 が 4／4 で落ちるのは、見出しの後の無視率が高いことと整合する）。B と、見出しを `ColumnHeaderMouseClick`＋`BeginInvoke` に戻した版（binOld）の差は有意でない。直し：`Ui.ExpandRetry`（Expand → 最大 1.5 秒・100 ms 間隔で Expanded か ListItem 1 件以上を待つ → ならなければ Expand を呼び直す。上限 10 秒）。
+
+**全件の流し（段 4。2026-12-11 09:03〜09:42、89 件、`ExpandRetry` を `Retry.WhileFalse` にした後）**：87 合格・2 失敗（1 回目の結果。再実行で 2 件とも通った）。DB の件数は各スライスの前後で基準のまま（Orders=830・OrderDetails=2155・Customers=91）。選択肢の読み込みの失敗（`選択肢が無い`・`要素が無い`・`窓が出ない`）は 0 件。Expand の呼び出し回数：合格した 89 件の全体で 1 回が 87、2 回が 2（N-3 `関連チェック_ページ番号` の ddlCustomer・CL-2 の ddlEmployee）。2 件の失敗は、どちらも今までに無い形で、`ExpandRetry` とは関係しない：
+
+- P-3 `0`（toLast=False）：`txtPageNo` の期待 `1`・実際 `u1`（入力欄に余分な文字が 1 つ入った。原因は未確定：入力の道具の揺れか、流しの間に人が打鍵した可能性。1 回きりで、直していない。再実行 7 件とも合格）。
+- P-4 空（`""`）：`OpenOrdTf`（OrdTfTestBase.cs:76）の `Does.Match` に、`Ui.Text` が null を返して `ArgumentException`（`Expected: String But was: null`。`After` の待ちの中で投げられるので繰り返されない。再実行 3 件とも合格）。**`Ui.Text` が null を返すときも待ち直すよう、段 2 に戻す直しの候補**（段 4 ではテストを編集しない）。**→ 直した（段 2 に戻す直し B に含める）**：`OpenOrdTf` の 2 つの待ちを `Ui.Text(...) ?? ""` にした（OrdTfTestBase.cs:76・77。上限 30 秒・期待は同じ）。ほかに Text の null を `Does.Match` に渡して待つ箇所は無い（OrdTfScreenTests.cs:87 は待たない 1 回の読みで、`OpenOrdTf` の後なので直していない）。直した後の流し（E-1×2・P-4×3・P-3×7・W-1×7 合格。I-1 は 1 回目に ddlCustomer の選択が `Alfreds Futterkiste`〔期待は空〕で落ち、再実行 3 回は合格。原因は未確定で記録のみ）。
+
+- **I-1 の 1 回の失敗の見立てと直し（10:1x）**：ddlCustomer の選択が `Alfreds Futterkiste`（先頭の空の次の項目）だった。**見立て：`ComboItems` で開いて閉じたとき、マウスの下で強調された項目が選択として確定した**（`ComboSelected` の読みが、開閉の後だった）。再現の確かめ（直す前の道具・一時の環境変数でマウスを ddlCustomer の下〔1 回目は 30 px、2 回目は 22 px＝2 行目あたり〕に置いて I-1 を 3 回ずつ）：6 回とも合格＝**再現しなかった**（原因は未確認）。直し：(1) I-1 の読みの順を、開く前に移した（Assert の行・期待・メッセージは同じ）。(2) `ComboItems` に、開閉の前後で選択が変わらないことの守りを足した。直した版：I-1 通常 3 回・マウスを下に置いて 1 回・窓の外に置いて 1 回・I-4 5 回、すべて合格（Expand は 1 回ずつ）。一時のマウスの置き方は削除した。
+- **P-3 の `u1`**：人の操作との重なり（流しの間の打鍵）の疑い。記録のみ。
 
 ## 7. 規約の決定（決定 1〜4。決まったこと）と、仕様の決定
 

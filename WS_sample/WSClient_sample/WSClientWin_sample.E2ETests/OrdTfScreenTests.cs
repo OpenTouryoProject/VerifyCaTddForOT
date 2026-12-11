@@ -50,6 +50,9 @@ namespace WSClientWin_sample.E2ETests
             this.data.NewEmployee(last, first);
             this.OpenOrdTf();
 
+            Assert.That(Ui.ComboSelected(this.C("ddlShippedStatus")), Is.EqualTo("すべて"));
+            Assert.That(Ui.ComboSelected(this.C("ddlCustomer")), Is.EqualTo(""));
+            Assert.That(Ui.ComboSelected(this.C("ddlEmployee")), Is.EqualTo(""));
             List<string> customers = Ui.ComboItems(this.C("ddlCustomer"));
             Assert.That(customers.Count, Is.GreaterThan(0), "ddlCustomer の選択肢");
             Assert.That(customers[0], Is.EqualTo(""), "ddlCustomer の先頭の選択肢");
@@ -63,9 +66,6 @@ namespace WSClientWin_sample.E2ETests
             Assert.That(this.T("lblOrderDateFromError"), Is.EqualTo(""));
             Assert.That(this.T("lblOrderDateToError"), Is.EqualTo(""));
             Assert.That(Ui.ComboItems(this.C("ddlShippedStatus")), Is.EqualTo(new List<string> { "すべて", "未出荷", "出荷済", "納期遅延" }));
-            Assert.That(Ui.ComboSelected(this.C("ddlShippedStatus")), Is.EqualTo("すべて"));
-            Assert.That(Ui.ComboSelected(this.C("ddlCustomer")), Is.EqualTo(""));
-            Assert.That(Ui.ComboSelected(this.C("ddlEmployee")), Is.EqualTo(""));
         }
 
         [Test]

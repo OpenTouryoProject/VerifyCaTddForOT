@@ -73,8 +73,8 @@ namespace WSClientWin_sample.E2ETests
             this.C("lblTotalCount");
             this.C("lblPageInfo");
             this.C("ddlCustomer");
-            Assert.That(() => Ui.Text(Ui.Find(this.win, "lblTotalCount")), Does.Match(@"^全 \d+ 件$").After(30000, 100), "初期表示の件数（lblTotalCount）が出ない");
-            Assert.That(() => Ui.Text(Ui.Find(this.win, "lblPageInfo")), Does.Match(@"^\d+ / \d+ ページ$").After(30000, 100), "初期表示のページ情報（lblPageInfo）が出ない");
+            Assert.That(() => Ui.Text(Ui.Find(this.win, "lblTotalCount")) ?? "", Does.Match(@"^全 \d+ 件$").After(30000, 100), "初期表示の件数（lblTotalCount）が出ない");
+            Assert.That(() => Ui.Text(Ui.Find(this.win, "lblPageInfo")) ?? "", Does.Match(@"^\d+ / \d+ ページ$").After(30000, 100), "初期表示のページ情報（lblPageInfo）が出ない");
             this.app.AssertNoDialog();
         }
 
