@@ -25,6 +25,7 @@
 //*  2026/12/07  実装役            Report を実装（段 4。EV-ORD-501。受注 ID で B層が読み直す。ERR-NOTFOUND は保持された一覧状態で一覧へ。OrdTfReportCase13）
 //*  2026/12/09  実装役            検索条件のクリア（EV-ORD-103。Clear）を足した。一覧状態（hidden・Session）も条件なし・既定の並び・1 ページ目にする（OrdTfComplete）
 //*  2026/12/09  実装役            編集の保存が出荷済の ERR-BIZ（DEC-ORD-100）で止まったとき、受注詳細へ戻してエラーを出す（DEC-ORD-101。OrdTfTidy）
+//*  2026/12/12  実装役            削除が ERR-CONFLICT で止まり、読み直しの前に受注が消えていたとき、一覧に ERR-NOTFOUND と ERR-CONFLICT の 2 行を出す（DEC-ORD-105。OrdTfDetailCatchup）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -311,7 +312,10 @@ namespace MVC_Sample.Controllers
             OrdTfReturnValue latest = this.CallDetail(id);
             if (latest.ErrorFlag)
             {
-                return this.BackWithMessage(latest.ErrorMessage, true);
+                // 止まった理由が ERR-CONFLICT なら、ERR-NOTFOUND に加えて ERR-CONFLICT も一覧へ運ぶ（DEC-ORD-105 (i)）。出荷済の ERR-BIZ は、受注が無いので運ばない（DEC-ORD-105 (ii)）
+                List<string> errors = new List<string> { latest.ErrorMessage };
+                if (rv.ErrorMessage == OrdTfBusiness.MsgConflict) errors.Add(rv.ErrorMessage);
+                return this.BackWithErrors(errors);
             }
             OrdTfDetailViewModel dm = new OrdTfDetailViewModel { Data = latest };
             dm.Messages.Add(OrdTfMessageRow.Error(rv.ErrorMessage));

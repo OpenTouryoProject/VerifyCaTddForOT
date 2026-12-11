@@ -191,3 +191,25 @@
 - 2026-12-12 01:24:12〜01:49:24。32 回（`OrdTfScreenTests` 94 件を 9 回・`OrdTfDetailScreenTests` 50 件を 5 回・`OrdTfEditScreenTests` 100 件を 9 回・`OrdTfReportScreenTests` 27 件を 3 回・`OrdTfShipScreenTests` 63 件を 6 回）。回ごとの件数の合計は 334 で、各回の `--list-tests` の件数は計画と一致し、重なりは無い。
 - 結果：**334 件中 333 件合格・失敗 1 件（CU-3。意図した Red）**。揺れ（TimeoutException など期待以外の落ち方）は 0 件。外の E2E・外の組み立ては、各回の後に 0 件（途中に始まったもの無し）。メモリの空きは 10 GB 前後。
 - 件数の前後：始めの値どおり（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21・受注 ID の最大 11077。流しの前〔01:23〕・後〔01:49〕）。残ったテストのデータは無い。
+
+## 10. 段 4（Green）の結果（実装役。2026-12-12）
+
+- 直したのは `Controllers\OrdTfController.cs` の `Delete` の 1 か所（削除が止まり、最新の読み直しが `ERR-NOTFOUND` のとき、止まった理由が `ERR-CONFLICT`〔B層のメッセージ `OrdTfBusiness.MsgConflict`〕なら、`ERR-NOTFOUND` に加えて `ERR-CONFLICT` も一覧へ運ぶ。出荷済の `ERR-BIZ` は運ばない）。テスト・B層・ビューは変えていない。計画：[docs/plan/test3-testfirst-OrdTfDetailCatchup-mvc.md](../plan/test3-testfirst-OrdTfDetailCatchup-mvc.md)。
+- 足した 6 ケース（CU-1・CU-2 が各 2 ケース、CU-3、CU-4）は **6 件すべて合格**（01:58）。
+
+### 10.1 段 4 の後の壊す確かめ（`OrdTfController.cs` を 1 か所ずつ一時的に壊し、Web を組み直して流し、戻した）
+
+| 壊した箇所 | 流したケース | 結果と落ちた行（`OrdTfDetailScreenTests.cs` の `DeleteVanishedAsync`）・落ち方の例 |
+| --- | --- | --- |
+| `Back` の `TempData.Keep(TempError)`・`Keep(TempInfo)` | CU-3・CU-4 | 両方失敗。**行 1322**（復帰した一覧の `#messageArea` が空の期待）。CU-3：`行の数が違う（期待 0：／実際 2：[(text-danger) 対象のデータは存在しません。 \| (text-danger) 他の利用者によって更新されています。最新の内容を読み込み直してください。]）`、CU-4：`期待 0：／実際 1：[(text-danger) 対象のデータは存在しません。]` |
+| `Delete` で運んだ行（`ERR-NOTFOUND`）を詳細向けの入れ物（`TempDetailMessage`）にも積む | CU-3・CU-4 | 両方失敗。**行 1319**（次の詳細の `#messageArea` が空の期待）。`期待 0：／実際 1：[(text-danger) 対象のデータは存在しません。]` |
+| 止まった理由を問わず `ERR-CONFLICT` 側の行を常に運ぶ（`if (rv.ErrorMessage == MsgConflict)` を外す。(ii) でも出荷済のエラーを運ぶ） | CU-3・CU-4 | CU-4 だけ失敗、CU-3 は通った。**行 1311**（戻った一覧の行の数）：`行の数が違う（期待 1：Error:対象のデータは存在しません。／実際 2：[(text-danger) 対象のデータは存在しません。 \| (text-danger) 出荷済の受注は削除できません。]）` |
+
+- 戻した後：`OrdTfController.cs` は直した版（md5 `7ca024172f07f4ea5df9097fa23d448d`。`git diff` は `Delete` の 5 行の追加・1 行の削除と更新履歴の 1 行だけ）。更新時刻を今にして Web を組み直した（エラー 0 件）。
+- 壊す確かめの合間の確かめ（毎回、起動と別のコマンド）：件数は始めの値どおり、テストのプロセス・外の E2E は無し、メモリの空きは約 9.7 GB。
+
+### 10.2 全件の流し（334 件）
+
+- 2026-12-12 02:02:43〜02:29:58。32 回（段 2 と同じ分け方・同じ件数）。**334 件中 334 件合格・失敗 0**。揺れ 0。外の E2E・外の組み立ては、各回の前後で 0 件（途中に始まったものも無い）。メモリの空きは約 9.6〜9.9 GB。
+- 件数の前後：始めの値どおり（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21・受注 ID の最大 11077。02:02 と 02:30）。残ったテストのデータは無い。
+- 記録（流し方の逸脱）：2 回目（chunk 2）の起動の前の確かめを、同じ呼び出しの中で起動と並べて行った（結果を読んでから起動する形になっていなかった）。ほかの回は、起動と別のコマンドで確かめ、結果を読んでから起動した。
