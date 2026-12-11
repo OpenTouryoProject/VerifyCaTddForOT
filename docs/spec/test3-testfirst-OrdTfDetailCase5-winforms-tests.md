@@ -1,13 +1,13 @@
 # テスト仕様：受注詳細（照会・削除）と一覧からの遷移・復帰（ケース 5：WSClientWin_sample ＝ net48 Windows Forms・3 層 C/S）OrdTfDetailCase5
 
-起こした仕様の版：NorthwindDbSampleSpec@fe9d46c（ブランチ proxy/ord-management。`git rev-parse --short HEAD` で確かめた。クローンは読み取りだけ）。**初版は 5a118fa から起こし、fe9d46c に追随した。5a118fa..fe9d46c の差分は `LLD/Decisions.md` の件数と `LLD/Decisions/Orders.md` の `DEC-ORD-104` の追加だけで、本文は変わっていない。`DEC-ORD-104` は、このテスト仕様の決定 1（旧 SD-1）に答えたもの（影響は T-4・DEL-12 と 2.2・3.2・7 章）。**本文 `HLD/Common.md`（3・4・7・9.1 節）・`HLD/UI_FlowList.md`（F-2・F-4・F-5）・`HLD/UI_List.md`・`LLD/EventSpec/Orders.md`（「共通の処理」・`EV-ORD-101`・`106`・`201`・`203`・`206`）・`LLD/UI_ElementsAndEventList/Orders.md`（`SC-ORD-01`・`SC-ORD-02`）・`LLD/TableSchema/Orders.md`（`ORD-T4`・`ORD-T7`・`ORD-T8`）と、決定記録 `LLD/Decisions/Common.md`（`DEC-CMN-01`〜`17`）・`Orders.md`（`DEC-ORD-01`〜`104`）を合わせて読んだ。食い違うときは決定記録が正。**実装の記録 `LLD/ImplementationNotes` はテストの根拠にしていない（読んでいない）**。
+起こした仕様の版：NorthwindDbSampleSpec@401ef15（ブランチ proxy/ord-management。`git rev-parse --short HEAD` で確かめた。クローンは読み取りだけ）。**fe9d46c から 401ef15 に追随した。fe9d46c..401ef15 の差分は `LLD/Decisions.md` の件数と `LLD/Decisions/Orders.md` の `DEC-ORD-105` の追加だけで、本文は変わっていない。`DEC-ORD-105` は、決定 8（削除が `ERR-CONFLICT`・出荷済の `ERR-BIZ` で止まり、読み直しで受注が消えていたときのメッセージ）に答えたもの（影響は DEL-14・DEL-15 と 3.2・6 章）。** **初版は 5a118fa から起こし、fe9d46c に追随した。5a118fa..fe9d46c の差分は `LLD/Decisions.md` の件数と `LLD/Decisions/Orders.md` の `DEC-ORD-104` の追加だけで、本文は変わっていない。`DEC-ORD-104` は、このテスト仕様の決定 1（旧 SD-1）に答えたもの（影響は T-4・DEL-12 と 2.2・3.2・7 章）。**本文 `HLD/Common.md`（3・4・7・9.1 節）・`HLD/UI_FlowList.md`（F-2・F-4・F-5）・`HLD/UI_List.md`・`LLD/EventSpec/Orders.md`（「共通の処理」・`EV-ORD-101`・`106`・`201`・`203`・`206`）・`LLD/UI_ElementsAndEventList/Orders.md`（`SC-ORD-01`・`SC-ORD-02`）・`LLD/TableSchema/Orders.md`（`ORD-T4`・`ORD-T7`・`ORD-T8`）と、決定記録 `LLD/Decisions/Common.md`（`DEC-CMN-01`〜`17`）・`Orders.md`（`DEC-ORD-01`〜`105`）を合わせて読んだ。食い違うときは決定記録が正。**実装の記録 `LLD/ImplementationNotes` はテストの根拠にしていない（読んでいない）**。
 規約：`docs/spec/cmn-framework.md` の「画面共通」「WindowsForms」「データベース」（VerifyCaTddForOT@b8331ca）。スキル `opentouryo-layer-p-winforms-screen`・`opentouryo-layer-p-winforms-event`・`opentouryo-screen-transition`・`opentouryo-transmission`・`opentouryo-p-call-business`・`opentouryo-test-e2e-desktop`。`docs/spec/cmn-testfirst.md`、対象の仕様 `docs/spec/test3-testfirst-OrdTfDetailCase5.md`、`docs/plan/cmn-testfirst.md`。
 参考にしたテスト仕様（**形の参考だけ。期待は仕様と規約から起こした。写したところは、このケースの表と 1 件ずつ突き合わせた**）：ケース 3 の [受注詳細](./test3-testfirst-OrdTfDetailCase13-webforms-tests.md)（Web の画面で、確認ダイアログ・戻り方・URL が違う）、31 回目の [受注一覧（ケース 5）](./test3-testfirst-OrdTfListCase5-winforms-tests.md)（**この回は、その 1 章〔Windows Forms の E2E の書き方〕・2 章〔契約〕・31 回目の規約の決定 1〜4 を引き継ぐ**）。決定のレポート：[test3-testfirst-OrdTfDetailCase5-decisions.md](./test3-testfirst-OrdTfDetailCase5-decisions.md)（司令役が書く）。
 
 対象：`SC-ORD-02`（受注詳細。`I01`〜`I20`・`B02`・`B06`。**`B01` は置かない。7 章・3.4**）、`SC-ORD-01-I06` の受注 ID の選択（`EV-ORD-106`）、`EV-ORD-201`・`203`・`206`、受注一覧に戻ったときの一覧状態の復元（`EV-ORD-101` 手順 3、画面遷移 F-2、「共通の処理」の一覧状態の保持）、画面共通（フッタのメインボタン・共通メッセージ領域）、規約「WindowsForms」。**この回で新しく決める書き方（期待するダイアログ・画面の遷移の待ち方・予期しないダイアログの検知の直し）は 1 章。**
 範囲外：ケース 1〜3、`EV-ORD-107`・`108`・`202`・`204`・`205`、`SC-ORD-03`〜`05`、`SC-ORD-01-B03`・`B04`・`SC-ORD-02-B01`・`B03`〜`B05`（置かない）、他のモジュールから `SC-ORD-02` への遷移、B層・SQL の変更、WCF（`protocol="4"`）、Web の E2E。
 
-> **この回の根拠の ID**：`EV-ORD-101`（手順 3・4・7）・`106`・`201`・`203`・`206`、`SC-ORD-01-I06`（受注 ID 列）、`SC-ORD-02-I01`〜`I20`・`B02`・`B06`、`ORD-T4`・`ORD-T7`・`ORD-T8`、`EMP-T1`、共通仕様 3 節（金額の算出式）・4 節（削除の確認・メッセージ表示・日付・空値・画面モード）・7 節（`ERR-NOTFOUND`・`ERR-CONFLICT`・`ERR-BIZ`）・9.1 節、画面遷移 F-2・F-4、`DEC-CMN-01`・`02`・`03`・`08`・`17`、`DEC-ORD-02`・`03`・`04`・`06`・`18`・`19`・`22`〜`26`・`28`・`73`・`75`・`78`・`81`・`104`、規約「画面共通」（フッタのメインボタン 5 つ・遷移だけのボタンはメインボタンに含めない・同時に当たるメッセージをすべて出す）・「WindowsForms」（BaseForm・`MessageBox`・`DataGridView`・画面端の論理名のドロップダウン・共通メッセージ領域・多重クリックの抑止）。B層で確かめること（状況の判定・金額の丸めの細目・削除の範囲とロールバック・`ERR-BIZ`／`ERR-CONFLICT` の先後）は B層のテスト（`Shared\WSServer_sample.Tests\`）が守る。
+> **この回の根拠の ID**：`EV-ORD-101`（手順 3・4・7）・`106`・`201`・`203`・`206`、`SC-ORD-01-I06`（受注 ID 列）、`SC-ORD-02-I01`〜`I20`・`B02`・`B06`、`ORD-T4`・`ORD-T7`・`ORD-T8`、`EMP-T1`、共通仕様 3 節（金額の算出式）・4 節（削除の確認・メッセージ表示・日付・空値・画面モード）・7 節（`ERR-NOTFOUND`・`ERR-CONFLICT`・`ERR-BIZ`）・9.1 節、画面遷移 F-2・F-4、`DEC-CMN-01`・`02`・`03`・`08`・`17`、`DEC-ORD-02`・`03`・`04`・`06`・`18`・`19`・`22`〜`26`・`28`・`73`・`75`・`78`・`81`・`104`・`105`、規約「画面共通」（フッタのメインボタン 5 つ・遷移だけのボタンはメインボタンに含めない・同時に当たるメッセージをすべて出す）・「WindowsForms」（BaseForm・`MessageBox`・`DataGridView`・画面端の論理名のドロップダウン・共通メッセージ領域・多重クリックの抑止）。B層で確かめること（状況の判定・金額の丸めの細目・削除の範囲とロールバック・`ERR-BIZ`／`ERR-CONFLICT` の先後）は B層のテスト（`Shared\WSServer_sample.Tests\`）が守る。
 > **決まっていること（テストの前提）**：削除の確認は `MessageBox`（`YesNo`。規約「WindowsForms」）で、文言は「受注 ID nnn を削除します。よろしいですか？」（`EV-ORD-203` 手順 1。nnn は受注 ID の数字そのまま）、取り消されたら**何もしない**（同手順 1。サーバを呼ばず、画面もメッセージも変えない）。削除に成功したら、「受注 ID nnn を削除しました。」を**情報**（`DEC-ORD-22`）として、**保持された一覧状態**で一覧へ遷移し、**一覧を再検索**する（手順 6。ページが無くなっていたら最終ページ＝`DEC-ORD-23`）。`ERR-CONFLICT`：詳細に留まり、エラーを出して最新を再表示する（7 節・手順 4。保持する `RowVersion` も更新）。`ERR-NOTFOUND`：「対象のデータは存在しません。」を出して、保持された一覧状態で一覧へ戻る（7 節・F-4・`DEC-ORD-28`）。出荷済の受注は削除できない（`DEC-ORD-78`：削除ボタンを非活性。DB の `ShippedDate` を B層が確かめて `ERR-BIZ`「出荷済の受注は削除できません。」。詳細に留まり、最新に読み直す＝`DEC-ORD-81`）。
 
 ## 0. 進め方の前提
@@ -78,6 +78,7 @@
   - **2 回目を押す時点で、呼び出しの途中であること**を Assert にする（XD-4）：2 回目を押す直前に、**中継の受信件数 = `n + 1`・完了件数 = `n`**（1 回目の要求が中継に届き、応答がまだ返っていない）。この Assert が落ちるなら、2 回目が呼び出しの後に押されている（確かめにならない）。
   - **削除（XD-4）の 2 回目**：確認の「はい」（**`InvokeAsync` で押す**。同期の `Invoke()` が、続くサーバの呼び出しの間ブロックするかは未測＝1.5 の未測 (6)。ブロックすると 2 回目が呼び出しの後に押されることになる）で削除の要求が止まっている間に、`btnMain1` を 2 回目に押す（メッセージはキューに積まれる）。**積まれた 2 回目が、削除の後に処理されると、窓が残る（`ERR-CONFLICT` で詳細に留まる XD-4）なら、確認ダイアログがもう 1 度出る**。期待は、確認ダイアログが出ない・エラーが出ない（出れば、確認が二重に出たか、削除が 2 回送られた〔2 回目は `ERR-NOTFOUND`〕）。
   - **窓が破棄される作り（決定 4 の案 1。削除の完了・復帰の後の詳細、遷移の後の一覧）では、積まれた 2 回目は破棄された窓宛てで、配られずに捨てられる**。そのため、遷移・復帰・削除の完了の 2 回目のケース（旧 XD-1〜XD-3）は、抑止を外しても落ちず何も確かめないので**作らない**（決定 2。8 章）。窓が残る道（XD-4）は、抑止を外すと落ちる。
+  - **削除の要求と読み直しの間に、受注を消す（DEL-14・DEL-15。決定 8）**：中継は、B層の応答を受けた**後**に `HoldMs` だけ止めてクライアントへ返す（`CountingProxy`。要求は止めずに B層へ転送する）。そこで、`HoldMs = 3500` にして確認の「はい」を押し、**中継の「B層の応答を受け取った件数」`Responded`（5.2。B層の応答を受け取った直後、`HoldMs` の待ちの前に増える）が `n + 1` になるのを、条件で待つ**（B層が削除の要求を処理し終え、`ERR-CONFLICT`・`ERR-BIZ` を返した印。固定の時間は待たない）。**その直後に、完了件数が `n` のまま（応答がまだ止まっている）ことを Assert にする**（仕掛けが働いた印。止まっていなければ、読み直しの前に受注を消す手順になっていない）。そのうえで `TestData.DeleteOrder` で受注を消し、`HoldMs = 0` に戻す。止めた応答が返ると、クライアントは詳細を読み直し、`ERR-NOTFOUND` で一覧へ戻る。道具は、5.2 で `CountingProxy` に `Responded` を足す（ほかは XD-4 と同じ）。（旧案の「固定 1.5 秒を待つ」は採らない：B層が遅いと、削除の要求が届く前に受注を消して `ERR-NOTFOUND` の道〔DEL-5 と同じ〕になり、DEL-14 は意図しない形で落ち、DEL-15 は期待が同じ 1 行なので、ERR-BIZ の後の読み直しの道を通らなくても通ってしまう。）
   - **確認ダイアログが出ている間の 2 回目は、モーダルなので押せない**（OS が止める）。E2E では確かめない（8 章）。
 
 ### 1.5 段 1 の探り（実測。2026-12-11。この VM：Windows Server 2025・リモート デスクトップのセッション・FlaUI 5.0.0〔UIA3〕。テストのファイルの外の探り）
@@ -145,7 +146,7 @@
 
 ## 3. 決定記録・仕様の洗い出し（1 件ずつ）
 
-`LLD/Decisions/Common.md`（`DEC-CMN-01`〜`17`）・`Orders.md`（`DEC-ORD-01`〜`104`）を、1 件ずつ見て仕分けた。分類：**ケース**＝この回の E2E に当たる／**B層**＝B層のテストが確かめる（E2E では繰り返さない）／**当たらない**（理由）／**観測不能・定めない**（決定記録が「定めない」）／**決定に上げる**。
+`LLD/Decisions/Common.md`（`DEC-CMN-01`〜`17`）・`Orders.md`（`DEC-ORD-01`〜`105`）を、1 件ずつ見て仕分けた。分類：**ケース**＝この回の E2E に当たる／**B層**＝B層のテストが確かめる（E2E では繰り返さない）／**当たらない**（理由）／**観測不能・定めない**（決定記録が「定めない」）／**決定に上げる**。
 
 ### 3.1 本文（`EV-*`・`SC-*`・共通仕様）
 
@@ -219,6 +220,7 @@
 | `DEC-ORD-97`〜`99`（帳票種別） | 当たらない | 範囲外 |
 | `DEC-ORD-100`〜`103`（編集の保存・出荷の確定） | 当たらない | 範囲外 |
 | `DEC-ORD-104`（詳細の読み込み・削除の `ERR-NOTFOUND` で一覧へ戻るとき、保持しているページが無くなっていたら最終ページ。保持するページ番号も最終ページ） | ケース | T-4（詳細の読み込み）・DEL-12（削除）。決定 1 の答え |
+| `DEC-ORD-105`（削除が (i) `ERR-CONFLICT` で、または (ii) 出荷済の `ERR-BIZ` で止まり、読み直しの前に受注が消えていて `ERR-NOTFOUND` で一覧へ戻るとき：(i) は `ERR-NOTFOUND` と `ERR-CONFLICT` の 2 行〔順は問わない〕、(ii) は `ERR-NOTFOUND` の 1 行。出荷済のエラーは出さない） | ケース | DEL-14（(i)）・DEL-15（(ii)）。決定 8 の答え。編集の同じ形（`DEC-ORD-93`〜`95`・`102`）は範囲外 |
 
 ### 3.3 Windows Forms で仕様・規約の読みが分かれる所（対象の仕様「作る範囲」の最後の項と、見つけた同種のもの）
 
@@ -299,6 +301,8 @@
 | DEL-4 `削除_他の利用者が更新していたらERR_CONFLICTで最新を再表示する` | EV-ORD-203 手順 4, ERR-CONFLICT, 共通仕様 9.1 節, 共通仕様 7 節（最新を再表示）, EV-ORD-201 手順 7（保持する RowVersion も更新）, 規約：画面共通（同時に当たるメッセージ） | K の受注 2 件（`NewOrdersSequence(k, 2, Start2197)`。`t` = i = 2〔一覧の 1 行目〕、`r` = i = 1。送料は既定の `0.00`、`t` に明細 1 行） | 一覧を開く → K で検索（2 行）→ `t` の受注 ID を選ぶ（詳細）→ **テストが `BumpOrder`（`t`、送料 `99.00`）** → `Delete(yes)` → 続けて `Delete(yes)` | 1 回目の後：詳細のまま（`lblOrderId` = `t`）、`Messages()` が [(エラー, MsgConflict)]、`lblFreight` = `99.00`（最新の再表示）、`CountOrders(t)` = 1・`CountDetails(t)` = 1。**2 回目の後**：一覧が出て、`Messages()` が [(情報, MsgDeleted(`t`))] の 1 行（`r` が残るので 0 件の知らせは出ない。**1 回目のエラーは持ち越されない**）、`ddlCustomer` = K、`lblTotalCount` = 「全 1 件」、一覧 1 行（`r`）、`CountOrders(t)` = 0。2 回目が通ることで、保持した `RowVersion` が最新に更新されたことを見る |
 | DEL-5 `削除_既に消されていたらERR_NOTFOUNDで一覧へ戻る` | EV-ORD-203 手順 4, ERR-NOTFOUND（他の利用者による削除を含む）, 画面遷移 F-2・F-4, DEC-ORD-28, 規約：画面共通（同時に当たるメッセージ） | K の受注 25 件 | 一覧を開く → K で検索 → 次ページ（「2 / 2 ページ」）→ 先頭行（i = 5）の受注 ID を選ぶ（詳細）→ **テストがその受注を `DeleteOrder` で消す** → `Delete(yes)`（確認は出る。「はい」で DB を見て `ERR-NOTFOUND`） | 一覧が出る（`OrdTfDetail` の窓が無い）。`Messages()` が [(エラー, MsgNotFound)]（`ERR-CONFLICT` の文言ではない）。保持された一覧状態で戻る：`ddlCustomer` = K、`lblPageInfo` = 「2 / 2 ページ」、`lblTotalCount` = 「全 24 件」、一覧 4 行（i = 4 から i = 1） |
 | DEL-12 `削除_既に消されていたとき戻る一覧でページが無くなっていたら最終ページ` | EV-ORD-203 手順 4, ERR-NOTFOUND, 画面遷移 F-4, DEC-ORD-28, DEC-ORD-104（DEC-ORD-23・96 と同じ最終ページ） | K の受注 41 件（i = 1〜41。**3 ページ**。T-4 と同じ形） | 一覧を開く → K で検索 → 末尾ページ（「3 / 3 ページ」。1 行 = i = 1）→ i = 1 の受注 ID を選ぶ（詳細）→ **テストがその受注を `DeleteOrder` で消す** → `Delete(yes)` → 戻った一覧で `PrevPage()` | 一覧が出る（`OrdTfDetail` の窓が無い）。`Messages()` が [(エラー, MsgNotFound)] の 1 行。`ddlCustomer` = K、**`lblPageInfo` = 「2 / 2 ページ」**、`lblTotalCount` = 「全 40 件」、一覧 20 行（i = 21 から i = 2）、`txtPageNo` = `2`（DEC-ORD-104）。**続けて「前へ」**：`lblPageInfo` = 「1 / 2 ページ」、先頭行 = i = 41（保持しているページ番号が最終ページに直っていること） |
+| DEL-14 `削除_ERR_CONFLICTで止まり読み直しで受注が消えていたらERR_NOTFOUNDとERR_CONFLICTの2行で一覧へ戻る` | EV-ORD-203 手順 4, ERR-CONFLICT, ERR-NOTFOUND, DEC-ORD-105（決定 8）, DEC-ORD-28, DEC-ORD-81, 規約：画面共通（同時に当たるメッセージ） | K の受注 25 件（i = 1〜25。一覧状態が観測できるよう 2 ページ目を使う） | 一覧を開く → K で検索 → 次ページ（「2 / 2 ページ」。先頭行 = i = 5）→ 先頭行（`t`）の受注 ID を選ぶ（詳細）→ `BumpOrder(t, 99.00)` → **削除の要求と読み直しの間に受注を消す**（1.4：`HoldMs = 3500` → `btnMain1` を押して確認の「はい」→ **`Responded` が `n + 1` になるのを条件で待つ**〔B層が削除の要求を処理し終え、`ERR-CONFLICT` を返した〕→ **Assert：完了件数 = `n`**〔応答がまだ中継で止まっている〕→ **`DeleteOrder(t)`** → `HoldMs = 0`） | 一覧が操作できる窓として出る（`OrdTfDetail` の窓が無い）。**`Messages()` が 2 行：(エラー, MsgNotFound) と (エラー, MsgConflict)（順は問わない）**。保持された一覧状態で戻る：`ddlCustomer` = K、`lblPageInfo` = 「2 / 2 ページ」、`lblTotalCount` = 「全 24 件」、一覧 4 行（i = 4 から i = 1）。`CountOrders(t)` = 0 |
+| DEL-15 `削除_出荷済のERR_BIZで止まり読み直しで受注が消えていたらERR_NOTFOUNDの1行で一覧へ戻る` | EV-ORD-203 手順 4, ERR-BIZ, ERR-NOTFOUND, DEC-ORD-105（決定 8）, DEC-ORD-78, DEC-ORD-81, DEC-ORD-28, 規約：画面共通 | DEL-14 と同じ（K の受注 25 件。`t` は未出荷） | DEL-14 と同じ手順で、**`BumpOrder` の代わりに `SetShippedDate(t, 2197/03/10)`（`RowVersion` は変えない）**→ 削除の要求を止めて受注を消す（**`Responded` が `n + 1` になるのを待ち、完了件数 = `n` を Assert してから `DeleteOrder(t)`**） | 一覧が操作できる窓として出る（`OrdTfDetail` の窓が無い）。**削除の要求が B層で処理された後に受注を消した**（上の待ちと Assert。これが無いと、`ERR-NOTFOUND` の道〔DEL-5 と同じ〕で同じ 1 行になり、(ii) を確かめたことにならない）。**`Messages()` が (エラー, MsgNotFound) の 1 行だけ**（出荷済のエラー `MsgDeleteShipped` を出さない）。保持された一覧状態で戻る：`ddlCustomer` = K、`lblPageInfo` = 「2 / 2 ページ」、`lblTotalCount` = 「全 24 件」、一覧 4 行（i = 4 から i = 1）。`CountOrders(t)` = 0 |
 | DEL-6 `削除_表示の後に出荷されていたらERR_BIZで詳細に留まる` | EV-ORD-203, ERR-BIZ, DEC-ORD-78（画面の活性でなく DB の値を根拠にする）, DEC-ORD-81, DEC-ORD-80（先後は定めない＝版が古いケースを作らない）, 規約：画面共通（同時に当たるメッセージ）, EV-ORD-206（一覧に持ち越さない） | K の受注 1 件（未出荷。要求納期 `2197/04/01`。明細 1 行）と、別に K の受注 `r`（残す。一覧が 0 件にならないように） | 一覧を開く → K で検索 → この受注を開く（`btnMain1` が活性）→ **テストが `SetShippedDate`（`2197/03/10`。要求納期以前。`RowVersion` は変えない）** → `Delete(yes)` → `Back()` | 「はい」の後：詳細のまま（`lblOrderId` = 受注 ID、`dgvDetailList` に行）。`Messages()` が [(エラー, MsgDeleteShipped)]。`CountOrders` = 1・`CountDetails` = 1。**詳細が最新に読み直される**（`lblShippedDate` = `2197/03/10`、`lblStatus` = 「出荷済」〔出荷日が要求納期以前〕、`btnMain1` が非活性）。**`Back()` の後**：一覧が出て、**`Messages()` は空**（詳細のエラーは一覧に持ち越さない）、`ddlCustomer` = K、一覧 2 行 |
 | DEL-7 `削除_削除の完了と0件の知らせが両方出る` | 規約：画面共通（同時に当たるメッセージ）, DEC-ORD-22, EV-ORD-203 手順 6, EV-ORD-101 手順 7, DEC-ORD-02, DEC-ORD-23 | テスト用の顧客 K の受注が 1 件だけ（明細あり） | 一覧を開く → K で検索（1 件）→ その受注を開く → `Delete(yes)` | 一覧に戻り、`Messages()` は行が 2 件：情報「MsgDeleted(受注 ID)」と情報「MsgNone」（**同じ種類の中の順は問わない**。エラーの行が無い）。`lblTotalCount` = 「全 0 件」、`lblPageInfo` = 「1 / 1 ページ」、`ddlCustomer` = K |
 | DEL-8 `削除_出荷済のERR_BIZと商品マスタに無い明細の警告が両方出る` | 規約：画面共通（同時に当たるメッセージ。同じ文言は重ねない）, DEC-ORD-78, DEC-ORD-81, DEC-ORD-73, ERR-BIZ | K の受注 1 件（未出荷）に、存在する商品 A の明細と、**消した商品 Z の明細**（`NewProduct`→`NewDetail`→`DeleteProduct`） | 一覧を開く → K で検索 → 詳細を開く（警告が 1 行出ている）→ **テストが `SetShippedDate`（`RowVersion` は変えない）** → `Delete(yes)` | 詳細のまま、最新（`lblStatus` が出荷済、`btnMain1` が非活性）で、`Messages()` は行が 2 件：**(エラー, MsgDeleteShipped) が先**、続いて (警告, MsgMissing)。**警告が 2 行にならない**（最初の表示の警告が、読み直しで重ならない） |
@@ -323,7 +327,7 @@
 
 ### 4.7 ケース数
 
-- **追加：E2E 41 ケース**（`OrdTfDetailScreenTests` D-1〜D-8〔D-3 が 3 ケース〕＋T-1〜T-4＋DDL-1 ＝ **15**（D が 10〔D-3 の 3 ケースを含む〕・T が 4・DDL が 1）、`OrdTfDetailReturnTests` R-1〜R-7 ＝ **7**、`OrdTfDetailDeleteTests` DEL-1〜DEL-10・DEL-12・DEL-13〔2 ケース〕＝ **13**、`OrdTfDetailMessageTests` DEL-11〔5 ケース〕＋XD-4 ＝ **6**。XD-1〜XD-3 は作らない〔決定 2。欠番〕）。**⏸ のものは無い**（決定 1〜7 で外した）。31 回目の 89 件と合わせて 130 ケース（見込み。段 2 の報告で実数を書く）。
+- **追加：E2E 43 ケース**（`OrdTfDetailScreenTests` D-1〜D-8〔D-3 が 3 ケース〕＋T-1〜T-4＋DDL-1 ＝ **15**（D が 10〔D-3 の 3 ケースを含む〕・T が 4・DDL が 1）、`OrdTfDetailReturnTests` R-1〜R-7 ＝ **7**、`OrdTfDetailDeleteTests` DEL-1〜DEL-10・DEL-12・DEL-13〔2 ケース〕・DEL-14・DEL-15 ＝ **15**、`OrdTfDetailMessageTests` DEL-11〔5 ケース〕＋XD-4 ＝ **6**。XD-1〜XD-3 は作らない〔決定 2。欠番〕）。**⏸ のものは無い**（決定 1〜7 で外した）。31 回目の 89 件と合わせて 132 ケース（見込み。段 2 の報告で実数を書く）。
 - クラスは 1 回 2 分ほどに `--filter` で分けられる大きさにした（流し方は決まり文句のとおり。1 件 15〜25 秒の見込み）。分け方は段 2 で実測して決める。
 - B層のテストの追加は無い。
 
@@ -343,7 +347,7 @@
 | X-1・X-2（送信中の 2 回目） | 一覧の呼び出しに限る。詳細・復帰・削除は XD-4 と DEL-* | 変わらない |
 | **予期しないダイアログの検知（`AssertNoDialog`。31 回目のすべてのケースが毎操作の後に通る）** | **1.3 の欠陥の直し（段 2）。直すと、今まで拾えなかった `MessageBox` を拾う** | **期待は変わらない。直した後に 89 件を全件流し、1 件も落ちないことを確かめる**（落ちれば、見えていなかった予期しないダイアログ。不具合として扱う） |
 
-- **結論：変わるケースは無い**。段 2（土台を置いた後）と段 4（実装の後）に、31 回目の 89 件を**全件流して、1 件も落ちない**ことを確かめる（この回の追加と合わせて 130 ケース（見込み））。
+- **結論：変わるケースは無い**。段 2（土台を置いた後）と段 4（実装の後）に、31 回目の 89 件を**全件流して、1 件も落ちない**ことを確かめる（この回の追加と合わせて 132 ケース（見込み））。
 - **一覧の受注 ID の列を変えるので、段 4 の流しで、W-1（7 列を 1 回ずつ並べ替え）・I-2（列の見出し・読み取り専用）・Q-10 の 3 つを特に見る**。
 
 ### 5.2 31 回目の道具を変える所（段 2。変えた理由を段 2 の報告に書く）
@@ -353,7 +357,8 @@
 | `ClientApp.UnexpectedDialog()`・`AssertNoDialog()` | 探し方を 1.1 のとおり（プロセスの最上位の窓の子孫から `#32770`）にする。`Dispose` でダイアログを「いいえ」で閉じる | 1.3（検知が `MessageBox` を拾えない欠陥） |
 | `OrdTfTestBase`（`Win`・`C`・`Rows` ほか） | 「今の窓」を遷移の後に差し替える補助（`UsableWindow`）、`OpenDetail`・`ClickCell`・`Back`・`Delete`・`DetailRows`・`DetailText` を足す | 1.2・1.4（既存の呼び出しは変えない） |
 | `Ui` | `PostClick` の使い方を足す（セルの点）。ダイアログの探し方・押し方（`Invoke` の補助） | 1.1・1.4 |
-| `TestData`・`CountingProxy`・`E2EFixture` | **変えない見込み**（足りなければ段 2 で理由を書く） | 0 章 |
+| `CountingProxy`（決定 8 への追随。段 2 で行う） | **B層の応答を受け取った件数 `Responded` を足す**：`SendAsync` と本文の読み込みの後、`HoldMs` の待ちの前に増やす（`Received`＝受け取った件数、`Completed`＝クライアントへ返し終えた件数との間）。既存の呼び出しは変えない（足すだけ） | DEL-14・DEL-15（1.4）：B層が削除の要求を処理し終えたことを、固定の時間でなく条件で待つため |
+| `TestData`・`E2EFixture` | **変えない見込み**（足りなければ段 2 で理由を書く） | 0 章 |
 
 ## 6. 段 2 で失敗する見込み（Red の確かめ方。予定）
 
@@ -415,6 +420,13 @@
 **130 件中 130 合格・失敗 0**（31 回目の 89 件＋この回の 41 件。`--list-tests` は 130 件で、流した回の合計と一致）。揺れ（要素が無い・窓が出ない・完了件数の Assert・時間切れ）は 0 件で、再実行は要らなかった。新しく見えた予期しないダイアログは 0 件。残った iisexpress・クライアント・テストのプロセスは 0 件。DB の件数は各回の前後で始めの値（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21・受注 ID の最大 11077）。
 
 回（件数。ツールの上限でバックグラウンドへ移らないよう 4〜12 件に分けた）：E-1・I-1〜I-4・Q-1・Q-2（8）／Q-3〜Q-10（10）／G-1〜G-5・P-1（7）／P-2・P-3（9）／P-4〜P-9（10）／P-10・P-11・W-2〜W-4（9）／W-1・W-5・W-6（10）／W-7・W-8・CL-1〜CL-3（8）／CL-4・N-1・N-2・N-4・X-2（7）／N-3（6）／X-1（5）＝ 89。D-1〜D-5（7）／D-6〜D-8・DDL-1・T-1・T-2（6）／T-3・T-4・R-1・R-2（4）／R-3〜R-7・DEL-1・DEL-2（7）／DEL-3〜DEL-9（7）／DEL-10・DEL-12・DEL-13・XD-4（5）／DEL-11（5）＝ 41。
+
+### 6.3 決定 8（`DEC-ORD-105`）への追随：段 2 の見込み（Red の確かめ方。予定）
+
+- **DEL-14（(i) `ERR-CONFLICT`）**：今の実装（`OrdTfDetail.cs` の `DoDelete`）は、読み直しが `ERR-NOTFOUND` のとき、読み直しのエラーだけを一覧へ運び、`ERR-CONFLICT` の行を運ばない。そのため **`Messages()` が (エラー, MsgNotFound) の 1 行になり、「`Messages()`（順は問わない）」の Assert で落ちる**見込み。`Expected` は 2 行（`MsgConflict` を含む）、`But was` は `MsgNotFound` だけ。**意図した期待の行で落ちる**（起動の失敗・窓が出ない・予期しないダイアログでは落ちない）。
+- **DEL-15（(ii) 出荷済の `ERR-BIZ`）**：今の実装は、読み直しの `ERR-NOTFOUND` の 1 行だけを運ぶので、**今の実装で最初から通る**見込み。**最初から通るケースは、壊す確かめで効くことを確かめる**：`DoDelete` の読み直しの失敗のとき、元のエラー（出荷済・`ERR-CONFLICT`）も一覧へ運ぶ形に一時的に壊すと、DEL-15 が「`Messages()`」の Assert（出荷済の行が足される）で落ちること。壊した後は戻し、更新時刻を今にして組み直す。
+- **DEL-14・DEL-15 とも**、`Responded` の条件の待ちと「完了件数 = `n`」の Assert が、削除の要求が B層で処理された後に受注を消したことの印（固定の時間を待たない）。**DEL-15 は、この印が無いと、`ERR-NOTFOUND` の道（DEL-5 と同じ）でも期待と同じ 1 行になり、間違った道で通ってしまう**ので、印は DEL-15 に必須。段 2 では、道具の変更（5.2）の後、探りで確かめる：止めている間に `Responded` が `n + 1` に増え、完了件数が増えないこと、止めを外した後に完了件数が増えること。印の Assert が落ちるときは、原因（`Responded` が増えない・完了件数が先に増えた）が文言で分かること。
+- **仕様の決定・規約の決定の候補**：なし（決定 8 が `DEC-ORD-105` に記録された）。
 
 ## 7. 仕様の決定と、規約の決定（決まったこと）
 
