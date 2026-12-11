@@ -278,8 +278,9 @@ namespace WSClientWin_sample
                 OrdTfReturnValue latest = this.CallBusiness(pd);
                 if (latest.ErrorFlag)
                 {
-                    // 読み直しで消えていた：保持された一覧状態で一覧へ
+                    // 読み直しで消えていた：保持された一覧状態で一覧へ。(i) ERR-CONFLICT で止まったときは ERR-NOTFOUND と ERR-CONFLICT の 2 行、(ii) 出荷済の ERR-BIZ のときは ERR-NOTFOUND の 1 行（DEC-ORD-105）
                     OrdTfState.Pending.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Error, latest.ErrorMessage));
+                    if (rv.ErrorMessageID == OrdTfBusiness.MsgIdConflict) OrdTfState.Pending.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Error, rv.ErrorMessage));
                     OrdTfNavigator.Switch(this, new OrdTfList());
                     return;
                 }
