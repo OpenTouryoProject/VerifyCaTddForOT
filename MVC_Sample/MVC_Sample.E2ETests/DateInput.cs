@@ -37,14 +37,15 @@ namespace MVC_Sample.E2ETests
         public static List<string> RecordPosts(IPage page)
         {
             List<string> posts = new List<string>();
-            page.Request += (_, r) => { if (r.Method == "POST") posts.Add(r.Url); };
+            page.Request += (_, r) => { if (r.Method == "POST") EventRecord.Add(posts, r.Url); };   // イベントのスレッドから足す（読む側は Snapshot で写してから数える）
             return posts;
         }
 
         /// <summary>ネットワークが落ち着いてから、POST が 0 件であること</summary>
-        public static async Task ExpectNoPostAsync(IPage page, List<string> posts)
+        public static async Task ExpectNoPostAsync(IPage page, List<string> recorded)
         {
             await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+            List<string> posts = EventRecord.Snapshot(recorded);   // 読む前に写す（足す側はイベントのスレッド）
             Assert.That(posts, Is.Empty, "送信が止められていない（POST：" + string.Join(", ", posts) + "）");
         }
     }

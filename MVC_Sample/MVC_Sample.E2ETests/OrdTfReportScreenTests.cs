@@ -510,8 +510,8 @@ namespace MVC_Sample.E2ETests
             TestData.BumpOrder(r.OrderId, 99.00m);   // 他の利用者の更新。読み直せば送料が 99.00 になる
             await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
-            List<string> requests = new List<string>();
-            page.Request += (_, req) => requests.Add(req.Method + " " + req.Url);
+            List<string> recorded = new List<string>();
+            page.Request += (_, req) => EventRecord.Add(recorded, req.Method + " " + req.Url);   // イベントのスレッドから足す（読む側は Snapshot で写してから数える）
 
             // 請求書へ
             await SelectAsync("#reportType", "invoice");
@@ -534,6 +534,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#rowDueDate")).ToBeHiddenAsync();
             await Expect(Loc("#freight")).ToHaveTextAsync("34.50");
 
+            List<string> requests = EventRecord.Snapshot(recorded);
             Assert.That(requests, Is.Empty, "切り替えの間に、サーバへの要求が 0 件");
         }
 
@@ -553,13 +554,14 @@ namespace MVC_Sample.E2ETests
             await ExpectBeforeAsync("#btnPrint", "#reportLines");   // 画面上部（SC-ORD-05-B01）
             await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
-            List<string> requests = new List<string>();
-            page.Request += (_, req) => requests.Add(req.Method + " " + req.Url);
+            List<string> recorded = new List<string>();
+            page.Request += (_, req) => EventRecord.Add(recorded, req.Method + " " + req.Url);   // イベントのスレッドから足す（読む側は Snapshot で写してから数える）
             await page.ClickAsync("#btnPrint");
 
             await page.WaitForFunctionAsync("() => window.__printCount >= 1");
             await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
             Assert.That(await page.EvaluateAsync<int>("() => window.__printCount"), Is.EqualTo(1), "window.print が 1 回呼ばれた");
+            List<string> requests = EventRecord.Snapshot(recorded);
             Assert.That(requests, Is.Empty, "サーバへの要求が 0 件");
             await Expect(Loc("#reportTitle")).ToHaveTextAsync("納品書");
         }

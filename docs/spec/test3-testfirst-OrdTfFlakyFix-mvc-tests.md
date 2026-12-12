@@ -157,3 +157,43 @@
 - 足すケース：**なし**。直すのは、`OrdTfReportScreenTests`（A-1・A-2）・`OrdTfEditScreenTests`（A-3・A-4b の 1 か所）・`DateInput.cs`（A-4）と、新しい補助 `EventRecord.cs`（2 章）。期待値の変更は無い。
 - B：直す箇所は無い（1.2。ケース 1 のテストは、自動入力が埋まったことを `Expect` で待ってから入力している）。
 - 段 2 の Red・段 3 は無い。直し・壊す確かめ・3 回続けた流しは、承認の後（3 章）。
+
+## 7. 直しの結果（直し・壊す確かめ・流し。2026-12-13 08:04〜08:31。実装役）
+
+- 直し：2 章のとおり（ケース 2・3 と同じ形・同じ補助・同じコメントの言い方）。
+  - 新規 `EventRecord.cs`（ケース 3 の写し。名前空間 `MVC_Sample.E2ETests`。UTF-8 BOM・CRLF・ファイルヘッダつき。csproj は SDK 形式で、`dotnet build` が自動で含めた）
+  - `DateInput.cs`（A-4）
+  - `OrdTfReportScreenTests.cs`（A-1・A-2）
+  - `OrdTfEditScreenTests.cs`（A-3・A-4b の 1 か所）
+  - 差分は 3 ファイルで 13 行の追加・8 行の削除。既存の `Assert.`・`Expect(` の行、`[Basis]`・`[TestCase]`・テストの名前の差分は 0 件。足した `Expect(` も無い（B は直さない）。アプリは変えていない。
+- 一時の文字列（`TMP`・`Thread.Sleep`・`fetch(`・`Task.Delay`・`tmpT`）：終わりに `git diff` で **0 件**。制御文字 0 件。
+
+### 7.1 壊す確かめ A（3.1。直す前は HEAD の版〔`git show HEAD:` を CRLF にして書き戻した。`git status` はクリーンに戻った〕。一時の追加は読む `Assert` の 1 行上。**追加の後・戻した後は毎回 `dotnet build` で組み直してから流した**）
+| 形 | 代表のケース | 直す前（HEAD） | 直した後 |
+| --- | --- | --- | --- |
+| A-1 | `帳票_種別を切り替えるとDBを読み直さずに表示が変わる` | `OrdTfReportScreenTests.cs:541` の `await tmpT`（ラムダは 538 行の `foreach`）で `System.InvalidOperationException : コレクションが変更されました。列挙操作は実行されない可能性があります。`（3.7 s） | `await tmpT` を通り、543 行の `Assert.That(requests, Is.Empty)` で `Expected: <empty> But was: < "TMP" >`（3.5 s） |
+| A-2 | `印刷_ボタンはブラウザの印刷機能を呼ぶ` | 同 572 行の `await tmpT`（ラムダ 569）で `InvalidOperationException`（3.7 s） | `await tmpT` を通り、575 行の `Assert` で `But was: < "TMP" >`（3.8 s） |
+| A-3 | `編集_付け替えた行を商品マスタに無い商品に選び直すと読み込み時の行に戻る` | `OrdTfEditScreenTests.cs:1716` の `await tmpT`（ラムダ 1713）で `InvalidOperationException`（3.7 s） | `await tmpT` を通り、`Assert` も通って合格（`Where(… "/OrdTf/ProductInfo")` で TMP が除かれるため。**見込みどおり**。3.7 s） |
+| A-4 | `保存_受注日の入力途中は形式の違反として扱い保存しない`（`ExpectNoPostAsync` 経由） | `DateInput.cs:52` の `await tmpT`（ラムダ 49 行。呼び出し元 `OrdTfEditScreenTests.cs:1376`）で `InvalidOperationException`（8.4 s） | `await tmpT` を通り、`DateInput.cs:54` の `Assert.That(posts, Is.Empty)` で `But was: < "TMP" >`（6.7 s） |
+| A-4b | `保存_形式違反で止めた後に直して保存すると送信され詳細へ遷移する` | `OrdTfEditScreenTests.cs:2000` の `await tmpT`（ラムダ 1997）で `InvalidOperationException`（7.3 s） | `await tmpT` を通り、2003 行の `Assert.That(posts.Count, Is.EqualTo(1))` で `Expected: 1 But was: 2`（POST は `http://localhost:8090/OrdTf/Save, TMP`）（8.8 s） |
+
+目印は「`await tmpT` の行の `InvalidOperationException`（直す前）→ その行を通る（直した後）」。5 件（A-2 は A-1 と同じ形で 1 件ずつ）とも見込みどおり。直した形に戻したファイルは、保存しておいた直した版とバイト単位で一致することを確かめてから、一時の追加を消した。
+
+### 7.2 壊す確かめ B
+無い（B の直しはこのケースには無い。1.2）。
+
+### 7.3 流し（3.3。実装役。全件は流していない）
+流しの前に毎回、別のコマンドで次を確かめた：外のテストのプロセス（`iisexpress`・`testhost`・`vstest`・`node`・`dotnet`・外のパス・コマンド ライン）が 0 件・空きメモリが 8.5〜8.9 GB・コンテナが Up・**`aspnet_state` が Running**。各回の後に、外の E2E のプロセスで流しの間に始まったものが 0 件であることを確かめた（**重なり 0。デスクトップの操作も無し**）。件数は、各回の前後とも 受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21・受注 ID の最大 11077（始めの値のまま）。
+
+| クラス（件数） | 回 | 時刻 | 結果 |
+| --- | --- | --- | --- |
+| `OrdTfReportScreenTests`（27） | 1 | 08:07:25〜08:08:33 | 27 合格 |
+| 同 | 2 | 08:08:41〜08:09:49 | 27 合格 |
+| 同 | 3 | 08:09:57〜08:11:05 | 27 合格 |
+| `OrdTfEditScreenTests`（100＝保存_ 32＋編集_ 18＋キャンセル/警告/登録/送料 22＋商品選択/在庫超過/明細/顧客選択 28） | 1 | 保存_ 08:11:12〜08:13:12・編集_ 08:13:20〜08:14:12・R1 08:14:20〜08:15:28・R2 08:15:36〜08:16:39 | 32＋18＋22＋28＝100 合格 |
+| 同 | 2 | 保存_ 08:16:47〜08:18:47・編集_ 08:18:54〜08:19:46・R1 08:19:54〜08:21:02・R2 08:21:10〜08:22:15 | 100 合格 |
+| 同 | 3 | 保存_ 08:22:23〜08:24:22・編集_ 08:24:30〜08:25:22・R1 08:25:30〜08:26:37・R2 08:26:45〜08:27:50 | 100 合格 |
+| `OrdTfShipScreenTests`（63＝32＋31） | 1 | S1 08:27:58〜08:29:39・S2 08:29:47〜08:31:05 | 32＋31＝63 合格 |
+
+- 件数：分けた回の件数は流す前に `--list-tests --filter` で数えた（Report 27・保存_ 32・編集_ 18・R1 22・R2 28・S1 32・S2 31。Edit 全体 100・Ship 全体 63）。**重ならない**ことは、合計が全体と一致することで確かめた（2 回目の Ship の絞り込みに `Name!~確定_` が要る）。
+- **失敗 0・揺れ 0**（直したクラスを 3 回続けて、すべて合格。`OrdTfDetailScreenTests`・`OrdTfScreenTests` は流していない）。
