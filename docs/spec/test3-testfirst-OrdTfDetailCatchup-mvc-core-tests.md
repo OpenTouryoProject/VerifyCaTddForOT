@@ -140,3 +140,44 @@
 - **既存のケース**：足した後に、`OrdTfDetailScreenTests` と `OrdTfScreenTests` の既存のケースを全件流す（2 章の結論の実測）。
 - **B層のテストは流さない**（B層・SQL・`Shared\` を変えない）。
 - テストのファイル：`MVC_Sample_Core\MVC_Sample.E2ETests\OrdTfDetailScreenTests.cs`（CU-1〜CU-4 を足す）・`DeleteRace.cs`（新規）・`TestData.cs`（`OpenConnection` を足す）・`AppHost.cs`（`AppProcessId` を足す）。`MessageRows.cs`・`SubmitGuard.cs` は変えない。
+
+## 9. 段 2（Red）の結果（実装役。2026-12-13）
+
+### 9.1 1.5 の探り（ケース 2 の実アプリ。仕掛けは仕様のとおり働いた）
+
+- (1) 削除の要求が、T0 の書き込みロックを `LCK_M_U` で待つ（`blocking_session_id` = T0・SQL の文に `UPDLOCK`・接続元がアプリのプロセス・ちょうど 1 件）：CU-3・CU-4 で成立（`WaitForDeleteRequestAsync` の確かめが通った）。
+- (2) T2 の `DELETE FROM Orders` は B層の接続の後ろに並び、待ちの種類は **`LCK_M_X`**（ケース 1・3 と同じ）。
+- (3) T0 のコミットの後、画面が一覧を出す：CU-3 は `ERR-NOTFOUND` の 1 行（`ERR-CONFLICT` が無い）、CU-4 は 1 行。
+- (4) **`AppHost.AppProcessId` の取り方**：**アプリの待ち受けのポート（`FreePort()` が決める `BaseUrl` のポート）を持つプロセスから取る**（`powershell` で `Get-NetTCPConnection -LocalPort <port> -State Listen` の `OwningProcess`。レビュー役の助言の案）形にした。このプロセスの ID が、SQL の接続の `host_process_id` と一致した（`WaitForDeleteRequestAsync` の絞りが通った）。親子をたどる案は採らなかった（ビルドのプロセスが子に混ざりうるため）。絞りは弱めていない。
+- (5) 非同期の B層（`DoBusinessLogicAsync`）でも、待ちの形（`LCK_M_U`・`LCK_M_X`）は同じだった。
+- 起動にかかった時間（`dotnet run` の組み立てと起動。テストの `期間` と各回の実時間の差）：全件の流しの各回で約 10〜20 秒（例：1 回目は実時間 51 秒・テストの期間 37 秒）。壊す確かめの直後（実装を変えた直後の初回）は、組み直しを含めて約 20 秒。`AppHost` の待ち（3 分）に収まった。
+
+### 9.2 Red の落ち方（足した 6 テストケース）
+
+| ケース | 結果 | 失敗の行と実際の値 |
+| --- | --- | --- |
+| CU-3 | **失敗（Red）** | `OrdTfDetailScreenTests.cs` の `DeleteVanishedAsync`（**行 1188**。戻った一覧の `ExpectRowsAsync(…, ErrorRow(MsgNotFound), ErrorRow(MsgConflict))`）：`行の数が違う（期待 2：Error:対象のデータは存在しません。, Error:他の利用者によって更新されています。最新の内容を読み込み直してください。／実際 1：[(text-danger) 対象のデータは存在しません。]）`。仕掛けの確かめ（1.2 の 3 点）が通ってからの、意図した行 |
+| CU-4 | **最初から通った**（見込みどおり） | 9.3 で壊して確かめた |
+| CU-1「前へ」「復帰」・CU-2「前へ」「復帰」 | **最初から通った**（見込みどおり。今の `Back` が B層で最終ページにする） | 9.3 で壊して確かめた |
+
+### 9.3 壊す確かめ（`Controllers\OrdTfController.cs` を 1 か所ずつ一時的に壊して流し、戻した。`dotnet run` が起動のたびに組み直す）
+
+| 壊した箇所 | 流したケース | 結果と落ちた行（`OrdTfDetailScreenTests.cs`）・落ち方の例 |
+| --- | --- | --- |
+| `Delete` の読み直しの失敗のとき、止まった理由のエラーも常に運ぶ（`PushMessage(TempMessage, OrdTfMessageRow.Error(rv.ErrorMessage))`） | CU-4 | 失敗。`DeleteVanishedAsync` の**行 1188**（戻った一覧の行の数）：`行の数が違う（期待 1：Error:対象のデータは存在しません。／実際 2：[(text-danger) 出荷済の受注は削除できません。 \| (text-danger) 対象のデータは存在しません。]）` |
+| `Back` の復元で 1 ページ目にする（`ExecuteSearch(model, 1)`） | CU-1 ×2・CU-2 ×2 | 4 件すべて失敗。`ExpectLastPageReturnAsync` の**行 1098**（戻った一覧の `#pageInfo`「2 / 2 ページ」の期待）：`But was: '1 / 2 ページ'` |
+| `Back` の `SaveState` の後に hidden の `PPageNo` だけ元のページ（3）を残す（`model.PPageNo = st.PageNo`） | CU-1 ×2・CU-2 ×2 | 「前へ」の 2 件が失敗。**行 1105**（「前へ」の後の `#pageInfo`「1 / 2 ページ」の期待）：`But was: '2 / 2 ページ'`。「復帰」の 2 件は通った。仕様のとおり |
+| `Back` が Session にだけ元のページ（3）を保持する（`SaveState` の間だけ `model.PPageNo = st.PageNo`） | CU-1 ×2・CU-2 ×2 | 「復帰」の 2 件が失敗。**行 1116**（足した受注の後の復帰の `#pageInfo`「2 / 3 ページ」の期待）：`But was: '3 / 3 ページ'`。「前へ」の 2 件は通った。仕様のとおり |
+
+- 戻した後：`OrdTfController.cs` は壊す前と同じ（md5 `c3233402bee01fced81cc2d63febe2bd`。`git status` の差なし）。更新時刻を今にした。**壊した版の出力が残らないことの確かめ**：戻した後に足した 6 ケースを流し直し、CU-4 が合格・CU-3 が行 1188 の同じ Red の落ち方になった（壊した版なら CU-4 が落ちる）。さらに、その後の全件の流しでも、ほかのケースが合格した。
+- 各壊し方の前に、プロセス・件数・メモリの確かめを、起動と別のコマンドで行った。
+- **CU-3 の「続けて」を落とす壊し方**（8 章）は、CU-3 が段 4 の前で Red のため、段 4 の後に確かめる。
+
+### 9.4 全件の流し（`MVC_Sample_Core\MVC_Sample.E2ETests` の全体。`--list-tests` は 330 件＝既存 324 件＋足した 6 件）
+
+- 2026-12-13 01:01:49〜01:31:57。30 回（`OrdTfScreenTests` 115 件を 10 回・`OrdTfDetailScreenTests` 41 件を 4 回・`OrdTfEditScreenTests` 99 件を 9 回・`OrdTfReportScreenTests` 22 件を 2 回・`OrdTfShipScreenTests` 53 件を 5 回）。各回の `--list-tests` の件数は計画と一致し、合計は 330 件で重なりも欠けも無い。各回の出力を数えた：合格 325・失敗 5・合計 330。
+- 失敗 5 件の内訳：
+  - CU-3（意図した Red）が 1 件。
+  - **揺れ 4 件**（既存の `OrdTfEditScreenTests` の「保存」のケース。17・18 回目〔01:19〜01:22〕に集中）：`保存_成功の後に詳細の表示で受注が消されていたら一覧にERR_NOTFOUNDと保存の完了が出て次の画面に残らない("登録")`・`保存_正しい入力は送信され処理中ダイアログが出る("登録")`・`保存_編集に成功すると詳細へ遷移し最新が出る`・`保存_送信中の2回目の送信は止める("登録")`。落ち方は `Locator expected to be visible／#orderList（または #detailList）`（保存の後の画面が出ない。時間切れ）。
+  - この 4 件の流し直し（01:32）：3 件は合格、`保存_正しい入力は送信され処理中ダイアログが出る("登録")` だけ 1 回失敗（同じ落ち方）。その 1 件だけをもう一度流す（01:33）と**合格**。つまり**すべて、流し直して合格した揺れ**。保存の処理（ケース 2 の `Save`）は、この回で触っていない（足したのは詳細のテストと補助だけ。`AppHost.AppProcessId` は `DeleteRace` からしか呼ばれない）。
+- 外の E2E・外の組み立ては、各回の前後で 0 件（途中に始まったもの無し）。メモリの空きは約 10 GB。件数の前後：始めの値どおり（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21・受注 ID の最大 11077。流しの前〔01:01〕・後〔01:32〕）。残ったテストのデータは無い。

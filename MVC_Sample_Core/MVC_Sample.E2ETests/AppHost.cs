@@ -27,6 +27,37 @@ namespace MVC_Sample.E2ETests
             }
         }
 
+        private static int appPid;
+
+        /// <summary>
+        /// アプリ（dotnet run の子）のプロセス ID。待ち受けのポート（BaseUrl）を持つプロセスから取る（DB の接続の host_process_id と突き合わせるのに使う。
+        /// 仕様：docs/spec/test3-testfirst-OrdTfDetailCatchup-mvc-core-tests.md の 1.3）
+        /// </summary>
+        public static int AppProcessId
+        {
+            get
+            {
+                if (appPid == 0)
+                {
+                    int port = new Uri(BaseUrl).Port;
+                    ProcessStartInfo psi = new ProcessStartInfo("powershell",
+                        "-NoProfile -Command \"(Get-NetTCPConnection -LocalPort " + port + " -State Listen | Select-Object -First 1).OwningProcess\"")
+                    {
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        CreateNoWindow = true,
+                    };
+                    using (Process p = Process.Start(psi))
+                    {
+                        string o = p.StandardOutput.ReadToEnd().Trim();
+                        p.WaitForExit(20000);
+                        int.TryParse(o, out appPid);
+                    }
+                }
+                return appPid;
+            }
+        }
+
         private static Process app;
         private static IPlaywright playwright;
 
