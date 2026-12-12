@@ -825,6 +825,7 @@ namespace MVC_Sample.E2ETests
             await SetAsync("#RequiredDate", "2198-04-01");
             await SetAsync("#Freight", "10");
             await LineSelectAsync(0, c.P1);
+            await Expect(Row(0).Locator(".line-unitprice")).Not.ToHaveValueAsync("");   // 単価の自動入力（商品情報の取得）を待ってから入力する。待たずに入れると、応答が入力の途中で値を書き換えて「10.0010.00」のようになり、保存が単価の検証で止まる
             await LineSetAsync(0, "line-unitprice", "10.00");
             await LineSetAsync(0, "line-discount", "0.15");
             await LineSetAsync(0, "line-quantity", "2");
@@ -912,6 +913,7 @@ namespace MVC_Sample.E2ETests
             await ClickAsync("#btnAddLine");
             await Expect(Lines).ToHaveCountAsync(2);
             await LineSelectAsync(1, px);
+            await Expect(Row(1).Locator(".line-unitprice")).Not.ToHaveValueAsync("");   // 単価の自動入力を待ってから入力する（FillRegisterAsync と同じ）
             await LineSetAsync(1, "line-unitprice", "10.00");
             await LineSetAsync(1, "line-discount", "0");
             await LineSetAsync(1, "line-quantity", "1");
@@ -1627,8 +1629,8 @@ namespace MVC_Sample.E2ETests
             int o = ids[0], za = ids[2], n = ids[3];
             await OpenEditAsync(o);
             await SwapToNAsync(n);
-            List<string> requests = new List<string>();
-            page.Request += (_, r) => requests.Add(r.Url);   // 選び直しの後の要求を記録する
+            List<string> recorded = new List<string>();
+            page.Request += (_, r) => EventRecord.Add(recorded, r.Url);   // 選び直しの後の要求を記録する（イベントのスレッドから足す。読む側は Snapshot で写してから数える）
 
             await LineSelectAsync(1, za);   // 「（商品マスタに無い：ID n）」を選び直す
             await QuietAsync();
@@ -1642,6 +1644,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Row(1).Locator(".line-discount")).ToHaveValueAsync(NumRe(0m));
             await Expect(Row(1).Locator(".line-quantity")).ToHaveValueAsync("3");
             await Expect(Row(1).Locator(".line-stock")).ToHaveTextAsync(Empty);
+            List<string> requests = EventRecord.Snapshot(recorded);
             Assert.That(requests.Where(u => u.Contains("/OrdTf/ProductInfo")).ToList(), Is.Empty, "商品の情報を取りに行かない");
         }
 
@@ -1935,6 +1938,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#detailList")).ToBeVisibleAsync();
             string n = (await Loc("#orderId").InnerTextAsync()).Trim();
             await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + n + " を保存しました。"));
+            posts = EventRecord.Snapshot(posts);   // 読む前に写す（足す側はイベントのスレッド）
             Assert.That(posts.Count, Is.EqualTo(1), "保存が送られている（POST：" + string.Join(", ", posts) + "）");
             Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(1));
         }

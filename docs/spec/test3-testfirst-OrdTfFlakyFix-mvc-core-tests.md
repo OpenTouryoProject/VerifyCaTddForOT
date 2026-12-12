@@ -82,7 +82,7 @@
 
 ### 2.1 A：記録に足すときと読むときを同じ `lock` で守り、読む前に写す
 
-**共通の補助にまとめる**（実装の決定）：`MVC_Sample.E2ETests\` に新しいファイル `EventRecord.cs`（`internal static class EventRecord`。ファイルヘッダは付けない。このケースの E2E の `.cs` にはヘッダが無い。UTF-8 BOM）を足し、次の 2 つだけを持たせる（`DateInput.cs`・`HookGuard.cs` と同じ並び方）。理由：直す箇所が 3 クラス・4 か所に分かれ（A-1〜A-4）、同じ 2 行を各所に書くより補助 1 か所のほうが、ケース 1・3 とそろえやすい。
+**共通の補助にまとめる**（実装の決定）：`MVC_Sample.E2ETests\` に新しいファイル `EventRecord.cs`（`internal static class EventRecord`。ファイルヘッダを付ける（`HookGuard.cs` と同じ形。AGENTS.md の規約）。UTF-8 BOM）を足し、次の 2 つだけを持たせる（`DateInput.cs`・`HookGuard.cs` と同じ並び方）。理由：直す箇所が 3 クラス・4 か所に分かれ（A-1〜A-4）、同じ 2 行を各所に書くより補助 1 か所のほうが、ケース 1・3 とそろえやすい。
 
 | 名前 | 役割 |
 | --- | --- |
@@ -172,3 +172,41 @@
 - 足すケース：**なし**。直すのは、`OrdTfReportScreenTests`（A-1・A-2）・`OrdTfEditScreenTests`（A-3・B-1・B-2）・`DateInput.cs`（A-4）と、新しい補助 `EventRecord.cs`（2 章）。期待値の変更は無い。
 - B の原因：**実測で確かめた**（1.2。再現 3/4 回。単価の入力が商品情報の応答と競合し `10.0010.00` になる。応答の時間は約 21 ms・保存は約 59 ms）。待ちの時間を延ばさず、待ちの印を足す。
 - 段 2 の Red・段 3 は無い。直し・壊す確かめ・3 回続けた流しは、承認の後（3 章）。
+
+## 7. 直しの結果（直し・壊す確かめ・流し。2026-12-13 05:30〜06:12。実装役）
+
+- 直し：2 章のとおり。`EventRecord.cs`（新規。UTF-8 BOM・CRLF・ファイルヘッダつき）、`DateInput.cs`（A-4）、`OrdTfReportScreenTests.cs`（A-1・A-2）、`OrdTfEditScreenTests.cs`（A-3・A-4b の 1 か所・B-1・B-2）、`OrdTfScreenTests.cs`（A-4b の 2 か所）。差分は 4 ファイルで 17 行の追加・8 行の削除（`git diff --stat`）。期待を確かめる行（`Assert.`・`Expect(` の既存行）・`[Basis]`・`[TestCase]`・テストの名前の差分は無い。追加した `Expect(` は B-1・B-2 の待ちの印の 2 行だけ。アプリは変えていない。ファイルヘッダ：`EventRecord.cs` には付けた（既存の `HookGuard.cs` と同じ形。2.1 は、このテスト仕様の承認後に「付ける」に直した（食い違いを解消））。
+- 一時の文字列（`TMP`・`Thread.Sleep`・`fetch(`・`RouteAsync`・`Task.Delay`・`壊す確かめ`）：終わりに `git diff` で **0 件**。制御文字 0 件。
+
+### 7.1 壊す確かめ A（3.1。代表 4 つ。直す前は HEAD の版。一時の追加は読む `Assert` の 1 行上）
+| 形 | 代表のケース | 直す前（HEAD） | 直した後 |
+| --- | --- | --- | --- |
+| A-1 | `帳票_種別を切り替えるとDBを読み直さずに表示が変わる` | `await tmpT` の行（`OrdTfReportScreenTests.cs:392`。ラムダは 389 行の `foreach`）で `System.InvalidOperationException : Collection was modified; enumeration operation may not execute.`（4 s） | `await tmpT` を通り、`Assert.That(requests, Is.Empty, …)`（394 行）で `Expected: <empty> But was: < "TMP" >`（一時の TMP が入るので見込みどおり）。例外の型は `AssertionException`（5 s） |
+| A-3 | `編集_付け替えた行を商品マスタに無い商品に選び直すと読み込み時の行に戻る` | `await tmpT`（`OrdTfEditScreenTests.cs:1649`。ラムダ 1646）で `InvalidOperationException`（同じメッセージ）（3 s） | `await tmpT` を通り、`Assert` も通った（`Where(… "/OrdTf/ProductInfo")` で TMP が除かれるため。**この形は合格が見込みどおり**。3 s） |
+| A-4 | `削除_確認を取り消したら処理中ダイアログは出ず_その後に承認すると削除される`（`OrdTfDetailScreenTests`。`ExpectNoPostAsync` 経由） | `DateInput.cs` の `await tmpT`（52 行。ラムダ 49 行）で `InvalidOperationException`（9 s） | `await tmpT` を通り、`Assert.That(posts, Is.Empty, …)`（`DateInput.cs:54`）で `Expected: <empty> But was: < "TMP" >`（12 s） |
+| A-4b | `保存_形式違反で止めた後に直して保存すると送信され詳細へ遷移する` | `await tmpT`（`OrdTfEditScreenTests.cs:1947`。ラムダ 1944）で `InvalidOperationException`（8 s） | `await tmpT` を通り、`Assert.That(posts.Count, Is.EqualTo(1), …)`（1952 行）で `Expected: 1 But was: 2`（POST は `…/OrdTf/Save, TMP`）（10 s） |
+
+目印は「`await tmpT` の行の `InvalidOperationException`（直す前）→ `await tmpT` を通る（直した後）」。4 つの形すべてで見込みどおり（A-3 は Assert も通る）。直す前の一時の追加は消して HEAD に戻し（`git diff` 空を確認）、直した形に一時の追加をして確かめ、消した。
+
+### 7.2 壊す確かめ B（3.2。`ProductInfo` の応答を 700 ms 遅らせ、`unitPrice` を `"77.00"` に書き換える route と、一時の `Assert`）
+| | 直す前（B-1・B-2 の待ちの行だけ外す） | 直した後（B-1・B-2 あり） |
+| --- | --- | --- |
+| B-1 `保存_登録に成功すると詳細へ遷移する`（`FillRegisterAsync` の最後で 1 行目の単価が `10.00`） | `Expected: "10.00" But was: "77.00"`（8 s） | 合格（9 s） |
+| B-2 `保存_編集に成功すると詳細へ遷移し最新が出る`（`LineSetAsync` の後に 1200 ms 待って 1 行目〔`Row(1)`〕の単価が `10.00`） | `Expected: "10.00" But was: "77.00"`（3 s） | 合格（4 s） |
+
+### 7.3 流し（3.3。実装役。全件は流していない）
+流しの前に毎回、外のテストのプロセス（`iisexpress`・`testhost`・`vstest`・`node`・`MVC_Sample` のアプリ・外のパス・コマンド ライン）が 0 件、空きメモリが 8.8〜9.1 GB、コンテナが Up であることを別のコマンドで確かめた。各回の後に、外の E2E のプロセスで流しの間に始まったものが 0 件であることを確かめた（**重なり 0。デスクトップの操作も無し**）。件数は、各回の前後とも 受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21・受注 ID の最大 11077（始めの値のまま）。
+
+| クラス | 回 | 時刻 | 結果 |
+| --- | --- | --- | --- |
+| `OrdTfReportScreenTests`（22 件） | 1 | 05:36:57〜05:37:56 | 22 合格 |
+| 同 | 2 | 05:38:37〜05:39:37 | 22 合格 |
+| 同 | 3 | 05:39:52〜05:40:51 | 22 合格 |
+| `OrdTfEditScreenTests`（99 件＝保存_ 30＋編集_ 20＋キャンセル/警告/登録/送料 21＋商品選択/在庫超過/明細/顧客選択 28） | 1 | 05:41:00〜05:46:46 | 30＋20＋21＋28＝99 合格（05:41:00〜43:05・43:12〜44:12・44:20〜45:31・45:39〜46:46） |
+| 同 | 2 | 05:46:54〜05:52:30 | 99 合格（保存_ 46:54〜48:51・編集_ 48:59〜49:59・R1 50:06〜51:17・R2 51:25〜52:30） |
+| 同 | 3 | 05:52:38〜05:58:21 | 99 合格（保存_ 52:38〜54:30・編集_ 54:37〜55:41・R1 55:49〜57:03・R2 57:11〜58:21） |
+| `OrdTfDetailScreenTests`（41 件） | 1 | 05:58:29〜06:00:44 | 41 合格 |
+| `OrdTfShipScreenTests`（53 件） | 1 | 06:00:52〜06:03:07 | 53 合格 |
+| `OrdTfScreenTests`（115 件＝49＋41＋25） | 1 | 06:03:22〜06:06:22・06:06:53〜06:09:36・06:09:44〜06:11:26 | 49＋41＋25＝115 合格 |
+
+- 件数：分けた回の合計は `--list-tests` の全体（Edit 99・Report 22・Detail 41・Ship 53・Screen 115）と一致。**失敗 0・揺れ 0**（直したクラスを 3 回続けて、すべて合格）。保存のケース 30 件は、直す前は 4 回中 3 回で 2〜3 件落ちていた（1.2）が、直した後は 3 回とも 0 件。

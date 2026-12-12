@@ -1030,6 +1030,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
             await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
             await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
+            posts = EventRecord.Snapshot(posts);   // 読む前に写す（足す側はイベントのスレッド）
             Assert.That(posts.Count, Is.EqualTo(1), "検索が送られている（POST：" + string.Join(", ", posts) + "）");
         }
 
@@ -1306,6 +1307,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#OrderDateFromError")).ToHaveTextAsync(Empty);
             await Expect(Loc("#OrderDateToError")).ToHaveTextAsync(Empty);
             await ExpectRowsAsync(Loc("#messageArea"), InfoRow(MsgNone));
+            posts2 = EventRecord.Snapshot(posts2);   // 読む前に写す（足す側はイベントのスレッド）
             Assert.That(posts2.Count, Is.EqualTo(1), "検索が送られている（POST：" + string.Join(", ", posts2) + "）");
         }
 
