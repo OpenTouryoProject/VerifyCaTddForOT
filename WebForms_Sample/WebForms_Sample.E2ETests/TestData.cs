@@ -50,6 +50,14 @@ namespace WebForms_Sample.E2ETests
             }
         }
 
+        /// <summary>別の接続を開いて返す（DeleteRace が、受注の行ロックと待ち行列を作るのに使う。呼び出し側が閉じる）</summary>
+        public static SqlConnection OpenConnection()
+        {
+            SqlConnection cn = new SqlConnection(ConnectionString);
+            cn.Open();
+            return cn;
+        }
+
         private static string Guid8() { return Guid.NewGuid().ToString("N").Substring(0, 8); }
 
         private static string Guid4() { return Guid.NewGuid().ToString("N").Substring(0, 4); }

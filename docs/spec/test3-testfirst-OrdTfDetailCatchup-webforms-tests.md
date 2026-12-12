@@ -58,7 +58,7 @@
 | --- | --- |
 | `BeginAsync(orderId, Mode)`（`Mode` = `Conflict`／`Shipped`） | RCSI が off であることを確かめる（on なら `Assert.Fail`）。T0 を開き、トランザクションを始め、受注の行を更新する（`Conflict`：`UPDATE Orders SET Freight = 99.00, RowVersion = RowVersion + 1`。`Shipped`：`UPDATE Orders SET ShippedDate = '2198-03-10'`＝`RowVersion` は変えない） |
 | `WaitForDeleteRequestAsync()` | `sys.dm_exec_requests` と `sys.dm_exec_sql_text` で、`blocking_session_id` = T0・`wait_type` = `LCK_M_U`・SQL の文に `UPDLOCK` を含み・接続元が `AppHost.AppProcessId` の要求が**ちょうど 1 つ**になるまで待つ（50 ms ごと・最大 5 秒）。その接続を覚える。崩れたら `Assert.Fail`（理由の分かる文言） |
-| `QueueRemovalAsync()` | T2 を開き、`DELETE FROM Orders WHERE OrderID = @o` を非同期で送る。待ちの種類 `LCK_M_X`（ケース 1 の実測値。段 2 の探りで、ケース 3 でも確かめる）で、`blocking_session_id` が B層の接続になるまで待つ（最大 5 秒。待ちの種類が違うときは種類の不一致が分かる文言で `Assert.Fail`。B層の後ろに並んでいることは必須） |
+| `QueueRemovalAsync()` | T2 を開き、`DELETE FROM Orders WHERE OrderID = @o` を非同期で送る。待ちの種類 `LCK_M_X`（Orders に対する実測値。ケース 3 の実アプリでも同じだった。9.1）で、`blocking_session_id` が B層の接続になるまで待つ（最大 5 秒。待ちの種類が違うときは種類の不一致が分かる文言で `Assert.Fail`。B層の後ろに並んでいることは必須） |
 | `ReleaseAsync()` | T0 で `DELETE FROM [Order Details] WHERE OrderID = @o` を実行してコミットする。T2 の完了を待ち（最大 5 秒）、T2 が 1 行を消したことを `Assert` |
 | `Dispose()` | T0 が開いたままならロールバックする。T2 が残っていれば完了を待って閉じる |
 
@@ -145,3 +145,43 @@
 - **既存のケース**：足した後に、`OrdTfDetailScreenTests` と `OrdTfScreenTests` の既存のケースを全件流す（2 章の結論の実測）。
 - **B層のテストは流さない**（B層・SQL・`Shared\` を変えない）。
 - テストのファイル：`WebForms_Sample\WebForms_Sample.E2ETests\OrdTfDetailScreenTests.cs`（CU-1〜CU-4 を足す）・`DeleteRace.cs`（新規）・`TestData.cs`（`OpenConnection` を足す）。`MessageRows.cs`・`SubmitGuard.cs`・`AppHost.cs` は変えない。
+
+## 9. 段 2（Red）の結果（実装役。2026-12-12）
+
+### 9.1 1.5 の探り（ケース 3 の実アプリ。仕掛けは仕様のとおり働いた）
+
+- (1) 「はい」の削除の要求が、T0 の書き込みロックを `LCK_M_U` で待つ（`blocking_session_id` = T0・SQL の文に `UPDLOCK`・接続元が `AppHost.AppProcessId`・ちょうど 1 件）：CU-3・CU-4 で成立（`WaitForDeleteRequestAsync` の確かめが通った）。
+- (2) T2 の `DELETE FROM Orders` は B層の接続の後ろに並び、待ちの種類は **`LCK_M_X`**（ケース 1 と同じ。`LCK_M_U` ではない）。1.4 の表に書いた。
+- (3) T0 のコミットの後、画面が一覧を出す：CU-3 は `ERR-NOTFOUND` の 1 行（`ERR-CONFLICT` が無い）、CU-4 は 1 行。`ReleaseAsync` の「T2 が 1 行を消した」も通った。
+- (4) セッションのロック：CU-4 で、ページの要求を記録して確かめた（一時的に記録を足して流し、戻した）。**「はい」の後に出た要求は、親ページの POST `OrdTfDetail.aspx?id=…` が 1 つだけ**。確認ダイアログの iframe（`myYesNoMessageDialog.aspx`）の GET は、ダイアログを出したとき（「はい」の前）に済んでいて、「はい」の後に iframe が出す別の要求は無かった。したがって、待ちの間にセッションのロックで待つ別の要求は無い。POST の応答は、T0 のコミットの後に返った（待ちを含めて約 0.8 秒）。
+- 前の確かめ：ケース 1 の段 2 で ASP.NET State Service が無く止まった。ケース 3 の確かめは、起動後（03:05 以降）。
+
+### 9.2 Red の落ち方（足した 6 テストケース）
+
+| ケース | 結果 | 失敗の行と実際の値 |
+| --- | --- | --- |
+| CU-3 | **失敗（Red）** | `OrdTfDetailScreenTests.cs` の `DeleteVanishedAsync`（行 1403。戻った一覧の `ExpectRowsAsync(…, ErrorRow(MsgNotFound), ErrorRow(MsgConflict))`）：`行の数が違う（期待 2：Error:対象のデータは存在しません。, Error:他の利用者によって更新されています。最新の内容を読み込み直してください。／実際 1：[(text-danger) 対象のデータは存在しません。]）`。仕掛けの確かめ（1.2 の 3 点）が通ってからの、意図した行 |
+| CU-4 | **最初から通った**（見込みどおり） | 9.3 で壊して確かめた |
+| CU-1「前へ」「復帰」・CU-2「前へ」「復帰」 | **最初から通った**（見込みどおり。今の復帰が B層で最終ページにする） | 9.3 で壊して確かめた |
+
+### 9.3 壊す確かめ（`Aspx\OrdTf\OrdTfDetail.aspx.cs`・`OrdTf.aspx.cs` を 1 か所ずつ一時的に壊し、Web を組み直して流し、戻した）
+
+| 壊した箇所 | 流したケース | 結果と落ちた行（`OrdTfDetailScreenTests.cs`）・落ち方の例 |
+| --- | --- | --- |
+| `UOC_YesNoDialog_Yes_Click` の読み直しの失敗で、止まった理由のエラーも常に運ぶ（`PutMessages(ErrorKey, latest.ErrorMessage, rv.ErrorMessage)`） | CU-4 | 失敗。`DeleteVanishedAsync` の**行 1403**（戻った一覧の行の数）：`行の数が違う（期待 1：Error:対象のデータは存在しません。／実際 2：[(text-danger) 対象のデータは存在しません。 \| (text-danger) 出荷済の受注は削除できません。]）` |
+| `UOC_FormInit` の復帰で復元したページを使わず 1 ページ目にする（`pageNo = 1`） | CU-1 ×2・CU-2 ×2（4 件） | 全件失敗。`ExpectLastPageReturnAsync` の**行 1309**（戻った一覧の `#pageInfo` が「2 / 2 ページ」の期待）：`But was: '1 / 2 ページ'` |
+| 復帰の後に ViewState の `PPageNo` だけ元のページ（3）を残す（`ExecuteSearch(pageNo)` の後に `this.PPageNo = st.PageNo`） | CU-1 ×2・CU-2 ×2 | 「前へ」の 2 件が失敗。`ExpectLastPageReturnAsync` の**行 1316**（「前へ」の後の `#pageInfo` が「1 / 2 ページ」の期待）：`But was: '2 / 2 ページ'`。「復帰」の 2 件は通った（Session は別）。仕様のとおり |
+| Session にだけ元のページ（3）を保持する（`RetainPage` の `Save` の `PageNo` に復元前の値） | CU-1 ×2・CU-2 ×2 | 「復帰」の 2 件が失敗。`ExpectLastPageReturnAsync` の**行 1327**（足した受注の後の復帰の `#pageInfo` が「2 / 3 ページ」の期待）：`But was: '3 / 3 ページ'`。「前へ」の 2 件は通った。仕様のとおり |
+
+- 戻した後：`OrdTfDetail.aspx.cs` は md5 `8b5be72c8cfdced1dc758128d08ff0f1`、`OrdTf.aspx.cs` は md5 `b663515e98055565221b46f74c04f6ba`（壊す前と同じ。`git status` の差なし）。更新時刻を今にして Web を組み直した（エラー 0 件）。`.aspx` は変えていないので、`aspnet_compiler` は要らない。
+- **CU-3 の「続けて」を落とす壊し方**（運んだ知らせを次の要求まで残す形。8 章）は、CU-3 が段 4 の前で Red のため、段 4 の後に確かめる。
+
+### 9.4 全件の流し（`WebForms_Sample.E2ETests` の全体。`--list-tests` は 338 件＝既存 332 件＋足した 6 件）
+
+- **VM の再起動（03:45）を挟んで、止まる前の流し（03:18〜03:39。32 回のうち 16 回まで、すべて合格〔CU-3 の意図した失敗だけ〕）は無効とし、再起動の後の状態で全件をやり直した**。止まったのは 16 回目の後、17 回目の起動の前後（記録は 03:39 の確かめまで。17 回目〔`OrdTfEditScreenTests`〕を起動した可能性があり、司令役が消した取り残しの行〔商品 1658〜1660・顧客 UFKJV・MEJNH・配送業者 670・社員 524〕は、その回のテストのデータと見られる。確かめてはいない）。止まった時点の実装は壊す確かめの後に戻した状態で、md5 は 8b5be72c8cfdced1dc758128d08ff0f1・b663515e98055565221b46f74c04f6ba のまま（再起動の後に確かめた）。
+- 全件の流し（やり直し）：**2026-12-12 22:45:01〜23:27:24**（この VM の時計。再起動で 03 時台から 22 時台へ戻った）。32 回（`OrdTfScreenTests` 94 件を 9 回・`OrdTfDetailScreenTests` 50 件を 5 回・`OrdTfEditScreenTests` 99 件を 9 回・`OrdTfReportScreenTests` 27 件を 3 回・`OrdTfShipScreenTests` 68 件を 6 回）。回ごとの `--list-tests` の件数は計画と一致し、合計は 338 件で重なりも欠けも無い。
+- 結果：**338 件中 336 件合格・失敗 2 件（別の理由）**：
+  - CU-3（意図した Red）が 1 件失敗（`行の数が違う（期待 2：…／実際 1：…）`）。
+  - `OrdTfReportScreenTests` の `帳票_存在しない受注で保持された一覧状態で一覧へ戻る("#btnDelivery","delivery")` が 1 回失敗：`System.InvalidOperationException : コレクションが変更されました。列挙操作は実行されない可能性があります`（`OrdTfReportScreenTests.cs` の `AssertReportRequest`〔行 130〕が、ページの要求の記録の `List` を数えている間に別の要求が足されるテストの側の競合）。**揺れ**。同じ 1 件だけを続けて 2 回流して、1 回失敗・1 回合格（流した直後の再実行は 23:27 に失敗、23:28 に合格）。再起動の前の全件の流し（03:23）では同じケースが合格していた。このケースと ViewState・Session の変更は無関係で、触っていない（段 2 の変更は詳細のテストと補助だけ）。報告に書く。
+- 揺れ以外の記録：全件の流しの 6・13・14・18 回目の起動に、テストの実行時間（30 秒前後）より長い 3〜4 分の待ちがあった（出力が止まっていて、ツールの 2 分の上限でバックグラウンドへ移った。二重起動なし。外の E2E・外の組み立ては無し。待った後は正常に完了）。起動の待ちの原因は確かめていない。
+- 外の E2E・外の組み立ては、各回の前後で 0 件（途中に始まったもの無し）。メモリの空きは約 10 GB。件数の前後：始めの値どおり（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21・受注 ID の最大 11077。流しの前〔22:45〕・後〔23:27〕）。残ったテストのデータは無い（流しの後の件数で確かめた）。
