@@ -1884,6 +1884,7 @@ namespace WebForms_Sample.E2ETests
             string n = (await Loc("#orderId").InnerTextAsync()).Trim();
             data.Track(int.Parse(n));
             await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + n + " を保存しました。"));
+            posts = EventRecord.Snapshot(posts);   // 読む前に写す（足す側はイベントのスレッド）
             Assert.That(posts.Count, Is.EqualTo(1), "保存が送られている（POST：" + string.Join(", ", posts) + "）");
             Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(1));
         }
@@ -2302,6 +2303,7 @@ namespace WebForms_Sample.E2ETests
             await Expect(Row(0).Locator(".line-unitprice")).ToHaveValueAsync(NumRe(30.00m));
             await Expect(Loc("#RequiredDateError")).ToHaveTextAsync(Empty);
             await Expect(Loc("#RequiredDate")).ToHaveValueAsync("2198-04-01");
+            posts = EventRecord.Snapshot(posts);   // 読む前に写す（足す側はイベントのスレッド）
             Assert.That(posts.Count, Is.EqualTo(1), "反映の送信が出ている（POST：" + string.Join(", ", posts) + "）");
             Assert.That(TestData.CountOrdersOfCustomer(c.K), Is.EqualTo(0));
         }
@@ -2317,6 +2319,7 @@ namespace WebForms_Sample.E2ETests
             await ClickNoPostAsync("#btnCancel");   // 送信が出るかどうかは、確認の表示（Expect）で見る（送られなければ確認が出ない）
 
             await ExpectDialogAsync(MsgCancel);
+            posts = EventRecord.Snapshot(posts);   // 読む前に写す（足す側はイベントのスレッド）
             Assert.That(posts.Count, Is.EqualTo(1), "キャンセルの送信は止めない（POST：" + string.Join(", ", posts) + "）");
             await Expect(Loc("#RequiredDateError")).ToHaveTextAsync(Empty);
             await Expect(Loc("#orderId")).ToHaveTextAsync("（登録時に採番）");
@@ -2339,6 +2342,7 @@ namespace WebForms_Sample.E2ETests
             await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
             await Expect(Loc("#orderId")).ToHaveCountAsync(0);
             await Expect(Loc("#messageArea .text-danger")).ToHaveCountAsync(0);
+            posts = EventRecord.Snapshot(posts);   // 読む前に写す（足す側はイベントのスレッド）
             Assert.That(posts.Count, Is.GreaterThanOrEqualTo(1), "送信が止まっていない（POST：" + string.Join(", ", posts) + "）");
             Assert.That(TestData.CountOrdersOfCustomer(k), Is.EqualTo(1));
         }

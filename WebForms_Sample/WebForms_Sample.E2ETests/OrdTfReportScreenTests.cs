@@ -124,8 +124,9 @@ namespace WebForms_Sample.E2ETests
         /// 帳票の要求の確かめ（テスト仕様 3.7「帳票の要求」）：記録した要求に、GET・パス /Aspx/OrdTf/OrdTfReport.aspx（大文字小文字は区別しない）・
         /// クエリ id = 受注 ID・type = 種別 のものがあること（詳細で読み直して一覧へ戻す作りでは出ない）
         /// </summary>
-        private static void AssertReportRequest(List<KeyValuePair<string, string>> requests, int orderId, string type)
+        private static void AssertReportRequest(List<KeyValuePair<string, string>> recorded, int orderId, string type)
         {
+            List<KeyValuePair<string, string>> requests = EventRecord.Snapshot(recorded);   // 読む前に写す（足す側はイベントのスレッド）
             bool found = false;
             foreach (KeyValuePair<string, string> r in requests)
             {
@@ -144,9 +145,9 @@ namespace WebForms_Sample.E2ETests
         private async Task<List<KeyValuePair<string, string>>> StartRecordingAsync()
         {
             await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
-            List<KeyValuePair<string, string>> requests = new List<KeyValuePair<string, string>>();
-            page.Request += (_, req) => requests.Add(new KeyValuePair<string, string>(req.Method, req.Url));
-            return requests;
+            List<KeyValuePair<string, string>> recorded = new List<KeyValuePair<string, string>>();
+            page.Request += (_, req) => EventRecord.Add(recorded, new KeyValuePair<string, string>(req.Method, req.Url));   // イベントのスレッドから足す（読む側は Snapshot で写してから数える）
+            return recorded;
         }
 
         /// <summary>
@@ -615,13 +616,14 @@ namespace WebForms_Sample.E2ETests
             await ExpectBeforeAsync("#btnPrint", "#reportLines");   // 画面上部（SC-ORD-05-B01）
             await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
-            List<string> requests = new List<string>();
-            page.Request += (_, req) => requests.Add(req.Method + " " + req.Url);
+            List<string> recorded = new List<string>();
+            page.Request += (_, req) => EventRecord.Add(recorded, req.Method + " " + req.Url);   // イベントのスレッドから足す（読む側は Snapshot で写してから数える）
             await page.ClickAsync("#btnPrint");
 
             await page.WaitForFunctionAsync("() => window.__printCount >= 1");
             await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
             Assert.That(await page.EvaluateAsync<int>("() => window.__printCount"), Is.EqualTo(1), "window.print が 1 回呼ばれた");
+            List<string> requests = EventRecord.Snapshot(recorded);
             Assert.That(requests, Is.Empty, "サーバへの要求が 0 件");
             await Expect(Loc("#reportTitle")).ToHaveTextAsync("納品書");
         }
