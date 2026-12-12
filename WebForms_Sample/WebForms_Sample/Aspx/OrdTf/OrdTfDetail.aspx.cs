@@ -19,6 +19,7 @@
 //*  2026/12/06  実装役            出荷更新（btnShip。子画面を開く）と、子画面を閉じた後の再読み込み、ERR-NOTFOUND で完了の情報を一覧へ移す処理を足した（OrdTfShipCase13 ケース 3）
 //*  2026/12/07  実装役            詳細の表示で受注が消えていたとき、運ばれた ERR-CONFLICT も一覧へ移す（出荷済のエラーは移さない）（OrdTfMsgCarry ケース 3。DEC-ORD-94）
 //*  2026/12/07  実装役            納品書・請求書（B04・B05）の遷移先の URL のために、受注 ID を .aspx へ出すプロパティを足した（OrdTfReportCase13 ケース 3）
+//*  2026/12/12  実装役            削除が ERR-CONFLICT で止まり、読み直しの前に受注が消えていたとき、一覧に ERR-NOTFOUND と ERR-CONFLICT の 2 行を出す（DEC-ORD-105。OrdTfDetailCatchup）
 //**********************************************************************************
 
 using WSIFType_sample;
@@ -221,7 +222,10 @@ namespace WebForms_Sample.Aspx.OrdTf
             OrdTfReturnValue latest = this.CallDetail(id);
             if (latest.ErrorFlag)
             {
-                OrdTfListState.PutMessage(OrdTfListState.ErrorKey, latest.ErrorMessage);
+                // 止まった理由が ERR-CONFLICT なら、ERR-NOTFOUND に加えて ERR-CONFLICT も一覧へ運ぶ（DEC-ORD-105 (i)）。出荷済の ERR-BIZ は、受注が無いので運ばない（DEC-ORD-105 (ii)）
+                List<string> errors = new List<string> { latest.ErrorMessage };
+                if (rv.ErrorMessage == OrdTfBusiness.MsgConflict) errors.Add(rv.ErrorMessage);
+                OrdTfListState.PutMessages(OrdTfListState.ErrorKey, errors.ToArray());
                 this.FxRedirect(BackUrl);
                 return;
             }
