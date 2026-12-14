@@ -83,6 +83,7 @@ namespace WSClientWin_sample
         private readonly Label lblOrderDateToError = new Label();
         private readonly ComboBox ddlShippedStatus = new ComboBox();
         private readonly Button btnClear = new Button();
+        private readonly Button btnNew = new Button();
 
         // 一覧・ページ移動
         private readonly DataGridView dgvOrderList = new DataGridView();
@@ -191,6 +192,12 @@ namespace WSClientWin_sample
             this.btnClear.Text = "条件クリア";
             this.btnClear.SetBounds(860, 8, 110, 28);
             this.pnlSearch.Controls.Add(this.btnClear);
+
+            // 新規登録（SC-ORD-01-B03。一覧の上部。遷移だけのボタンなのでフッタの外。土台：空の登録画面を開くだけ）
+            this.btnNew.Name = "btnNew";
+            this.btnNew.Text = "新規登録";
+            this.btnNew.SetBounds(860, 44, 110, 28);
+            this.pnlSearch.Controls.Add(this.btnNew);
         }
 
         /// <summary>ラベル（キャプション）を足す</summary>
@@ -419,6 +426,13 @@ namespace WSClientWin_sample
         protected void UOC_btnMain1_Click(RcFxEventArgs rcFxEventArgs)
         {
             this.RunGuarded(delegate { this.DoSearch(); });
+        }
+
+        /// <summary>新規登録（EV-ORD-107。SC-ORD-01-B03）。土台：空の登録画面を開くだけ</summary>
+        /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
+        protected void UOC_btnNew_Click(RcFxEventArgs rcFxEventArgs)
+        {
+            this.RunGuarded(delegate { OrdTfNavigator.Switch(this, new OrdTfEdit("new", 0)); });
         }
 
         /// <summary>条件クリア（EV-ORD-103。SC-ORD-01-B02）</summary>

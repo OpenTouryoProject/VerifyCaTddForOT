@@ -105,6 +105,7 @@
     </Compile>
     <Compile Include="OrdTfBaseForm.cs" />
     <Compile Include="OrdTfDetail.cs" />
+    <Compile Include="OrdTfEdit.cs" />
     <Compile Include="OrdTfList.cs" />
     <Compile Include="OrdTfState.cs" />
     <Compile Include="SelectScreenDialog.cs" />

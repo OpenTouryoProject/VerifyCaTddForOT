@@ -404,7 +404,19 @@ namespace WSClientWin_sample.E2ETests
             PostMessage(hwnd, WM_KEYUP, (IntPtr)0x0D, (IntPtr)unchecked((int)0xC01C0001));
         }
 
-        // ---------------------------------------------------------------- 描画（Q-10）
+        /// <summary>キー（仮想キー）を、ハンドルのあるコントロールへ送る（WM_KEYDOWN/UP。閉じたドロップダウンへの VK_DOWN は選択を 1 つ進め、SelectedIndexChanged が起きる。段 2 の実測。XD-2・XD-3 の 2 回目の選択）</summary>
+        public static void PostKey(IntPtr hwnd, int vk)
+        {
+            PostMessage(hwnd, WM_KEYDOWN, (IntPtr)vk, (IntPtr)0x00500001);
+            PostMessage(hwnd, WM_KEYUP, (IntPtr)vk, (IntPtr)unchecked((int)0xC0500001));
+        }
+
+        /// <summary>フォーカスを移す（値の確定。実測：窓が前面でなくても、前のコントロールの Leave・Validated が起きる）</summary>
+        public static void Focus(AutomationElement e)
+        {
+            e.Focus();
+        }
+        // ---------------------------------------------------------------- 描画（Q-10）
 
         /// <summary>
         /// コントロールの描画を、そのコントロール自身に描かせて写し取る（PrintWindow）。

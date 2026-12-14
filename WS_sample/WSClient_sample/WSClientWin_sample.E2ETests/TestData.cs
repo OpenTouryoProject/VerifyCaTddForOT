@@ -378,7 +378,20 @@ namespace WSClientWin_sample.E2ETests
             return Convert.ToInt32(ExecScalar("SELECT RowVersion FROM Products WHERE ProductID = @p", P("@p", SqlDbType.Int, productId)));
         }
 
-        /// <summary>顧客で受注を数える</summary>
+        /// <summary>顧客の受注 ID（降順。画面の保存で採番された受注 ID を引く。OrdTfEditCase5）</summary>
+        public static List<int> OrderIdsOf(string customerId)
+        {
+            List<int> ids = new List<int>();
+            using (SqlConnection cn = new SqlConnection(ConnectionString))
+            using (SqlCommand cmd = new SqlCommand("SELECT OrderID FROM Orders WHERE CustomerID = @c ORDER BY OrderID DESC", cn))
+            {
+                cmd.Parameters.Add(P("@c", SqlDbType.NChar, customerId));
+                cn.Open();
+                using (SqlDataReader r = cmd.ExecuteReader()) { while (r.Read()) ids.Add(r.GetInt32(0)); }
+            }
+            return ids;
+        }
+        /// <summary>顧客で受注を数える</summary>
         public static int CountOrdersOfCustomer(string customerId)
         {
             return Convert.ToInt32(ExecScalar("SELECT COUNT(*) FROM Orders WHERE CustomerID = @c", P("@c", SqlDbType.NChar, customerId)));

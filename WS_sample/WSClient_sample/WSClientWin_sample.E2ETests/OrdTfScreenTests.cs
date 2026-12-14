@@ -505,5 +505,29 @@ namespace WSClientWin_sample.E2ETests
             this.ExpectView(PageInfoText(1, 1), 1, "0000", TotalText(15));
             this.ExpectRows(Enumerable.Reverse(ids.Skip(30)).ToList());
         }
+
+        [Test]
+        [Basis("SC-ORD-01-B03"), Basis("規約：画面共通")]
+        public void NW1_一覧_新規登録のボタン()
+        {
+            string k = this.NewCustomerK();   // 一覧を開く前に作る（選択肢に入れるため）
+            this.OpenOrdTf();
+            this.AssertNewButton();
+            this.SelectCustomer(k);
+            this.Search();
+            this.AssertNewButton();
+        }
+
+        /// <summary>btnNew：キャプション・活性・フッタの外・一覧より上。フッタのメインボタンは 5 つのまま（検索だけ活性）</summary>
+        private void AssertNewButton()
+        {
+            Assert.That(this.T("btnNew"), Is.EqualTo("新規登録"), "btnNew のキャプション");
+            Assert.That(this.IsEnabled("btnNew"), Is.True, "btnNew の活性");
+            Assert.That(Ui.FindByPrefix(this.C("pnlFooter"), "btnNew").Count, Is.EqualTo(0), "btnNew はフッタの外");
+            Assert.That(this.C("btnNew").BoundingRectangle.Bottom, Is.LessThanOrEqualTo(this.C("dgvOrderList").BoundingRectangle.Top), "btnNew は dgvOrderList より上");
+            Assert.That(Ui.FindByPrefix(this.C("pnlFooter"), "btnMain").Count, Is.EqualTo(5), "pnlFooter の btnMain の数");
+            Assert.That(this.T("btnMain1"), Is.EqualTo("検索")); Assert.That(this.IsEnabled("btnMain1"), Is.True);
+            foreach (string id in new[] { "btnMain2", "btnMain3", "btnMain4", "btnMain5" }) Assert.That(this.IsEnabled(id), Is.False, id + " の活性");
+        }
     }
 }

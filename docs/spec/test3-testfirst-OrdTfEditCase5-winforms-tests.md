@@ -73,6 +73,11 @@
 - **読めないもの**：(1) **セルの `ErrorText`・行の `ErrorText`**：`LegacyIAccessible` の `Description`・`Help`、UIA の `HelpText`・`ItemStatus` のどれにも出ない（出るのはセルの型名だけ）。**項目の直下の違反を `ErrorText` で出す作りは、E2E で確かめられない**。(2) **コンボボックス列の選択肢の一覧**：セルのレベルでは出ない。クリックで編集に入ると、グリッドの子に `ComboBox` の編集コントロール（子は編集欄と「開く」ボタン）が出るが、**`ExpandCollapse` に対応せず、「開く」を押しても `ListItem` が見つからなかった**（0 件。プロセスのどの最上位の窓の子孫にも）。**選択肢（廃番の商品が無い・先頭が空白・昇順）を E2E で読めるか未解決**。(3) **ボタン列の個別の非活性**：標準の `DataGridViewButtonColumn` には無い（自作のセルが要る）。UIA の状態にも出ない。
 - **行ごとのコントロール（`ComboBox`・`TextBox`・`Label`・`Button`）の読み書きは、31・32 回目で確かめ済み**：選択肢の一覧（`ComboItems`）・選択・`SetText`・`Invoke`・`IsEnabled` が読める。
 - **未測（段 2）**：(1) 値の確定のフォーカスの移し方（1.1）。(2) 閉じたドロップダウンへの `VK_DOWN` の `PostMessage` が `SelectedIndexChanged` を起こすか（1.3）。(3) 顧客の選び直しの確認を `BeginInvoke` で出したとき、`ComboSelect` が戻るか。(4) 実クライアントの `OrdTfEdit` の行ごとのコントロールの UIA（選択肢の読み取り・非活性の読み取り）。
+- **段 2 の実測（2026-12-15 02:0x。別プロセスの PowerShell の小さな画面〔`TextBox`・ボタン・`DropDownList` の `ComboBox`〕に、FlaUI〔UIA3〕で。実クライアントの `OrdTfEdit` は段 4 まで要素が無いので、実クライアントでは測れていない）**：
+  - **(1) 値の確定**：`TextBox` へ `ValuePattern.SetValue` した直後は `TextChanged` だけが起き、**別のコントロール（ボタン）へ `AutomationElement.Focus()` すると、窓が前面でなくても `Leave`・`Validated` が起きた**。1.1 の「入れて、フォーカスを移す」でよい（`Ui.Focus`）。
+  - **(2) `VK_DOWN`**：閉じた `DropDownList` のハンドルへ `WM_KEYDOWN`・`WM_KEYUP`（`VK_DOWN`）を `PostMessage` すると、**選択が 1 つ進み `SelectedIndexChanged` が起きた**（`Ui.PostKey`）。XD-2・XD-3 の 2 回目の選択に使える。
+  - **(3) `BeginInvoke` で出す確認**：`SelectedIndexChanged` のハンドラが `BeginInvoke` で `MessageBox`（`YesNo`）を出すと、ダイアログが出て、子孫に `Button` の AutomationId `6`・`7`・`Close` が読め、`Invoke` で閉じられた。**未測：`Ui.ComboSelect`（UIA の `SelectionItem.Select`）の呼び出しがダイアログを待たずに戻るか**（この探りでは `ExpandCollapse` が取れず測れなかった）。段 4 の実クライアントで見る。
+  - **(4) 実クライアントの UIA（選択肢の読み取り・非活性の読み取り）は段 4 で確かめる**（行ごとのコントロールは 31・32 回目で確かめ済みの読み書きだけを使う）。
 
 ### 1.6 スキルに足す案（まとめ）
 
@@ -466,6 +471,33 @@
 | 多重クリックの抑止（保存・顧客・商品・詳細の「編集」の旗）を外す | XD-1・XD-2・XD-3・XD-4（窓が残る道） |
 | `btnEdit` の活性を出荷日と無関係にする／配置をフッタに入れる | ED-1 |
 | 論理名を引き継がない（登録画面が既定に戻る） | DDL-2 |
+
+### 6.1 段 2 の確かめの結果（Red。2026-12-15 02:08〜02:53。この VM。デスクトップは人が触らない前提。外の E2E・外の組み立ては、各回の前後で 0 件）
+
+- **土台**：`OrdTfEdit`（要素なし）、一覧の `btnNew`（`pnlSearch` の右下。押すと空の `OrdTfEdit` を開く）、詳細の `btnEdit`（`dgvDetailList` より上。常に活性。押すと空の `OrdTfEdit` を開く）。クライアント・テストとも msbuild で組んでから流した。
+- **流した回（`--filter` で分けた。各回の件数は `--list-tests --filter` で数え、合計 = 全体：EditScreen 32 + EditSave 34 + EditMessage 20 + EditNav 8 + NW-1 + 既存 D-3〔3 ケース。変えていない〕。`--list-tests` の全体は 227 ケース＝132 + 95）**：
+
+| 回 | 範囲 | 件数 | 時刻 | 結果 |
+| --- | --- | --- | --- | --- |
+| s1 | EI1〜EI7・CU1〜CU3 | 10 | 02:08:01〜02:12:13 | 失敗 10 |
+| s2 | CU4〜CU9・FR1・FR2（2）・LN1〜LN4 | 13 | 02:14:06〜02:19:08 | 失敗 13 |
+| s3 | LN5〜LN11（LN11 が 3）・NW1 | 10 | 02:19:28〜02:23:22 | 失敗 10（NW1 は**テストの誤り**で落ちた：顧客を一覧を開いた後に作っていた。直して、s8 で再確認） |
+| s4 | SV1〜SV11（SV8 が 5・SV9 が 2・SV11 が 2） | 17 | 02:23:53〜02:30:38 | 失敗 17 |
+| s5 | SV12・SV13・MS1〜MS5（MS5 が 2）・CN1〜CN9 | 17 | 02:30:52〜02:37:50 | 失敗 17 |
+| s6 | WR1〜WR9（WR1 が 3）・RC1・RC2・RC4・RC5 | 15 | 02:38:08〜02:44:12 | 失敗 15 |
+| s7 | XD1〜XD4・DDL2・ED2〜ED5・NW2・NW3・NF1・NF2 | 13 | 02:44:29〜02:50:04 | 失敗 13 |
+| s8 | NW1・D3（既存の 3 ケース） | 4 | 02:50:27〜02:51:24 | 失敗 2・**合格 2（NW1・D3 の出荷日 NULL）**：最初から通る |
+
+- **落ち方**：
+  - **EI・CU・FR・LN・SV・MS・CN・WR・RC・XD1〜XD3・NW2・NW3・ED2・NF1・NF2（計 89 ケース）は、すべて同じ最初の Assert で落ちた**：`OrdTfEditTestBase.cs` の `WaitEditShown`（`OpenNew`・`OpenEdit` の中）の「中継の完了件数が増えない（登録・編集の読み込みがサーバを呼んでいない）」（`Assert.That(() => this.Proxy.Completed, Is.GreaterThanOrEqualTo(n + 1).After(15000, 100))`。窓は出る・起動は通る）。32 回目の段 2 と同じ形。**要素の無さ・個別の期待は、この Assert の後ろなので、段 4 の壊す確かめで見る**（6 章の壊す箇所の予定）。
+  - **別の落ち方**：ED3＝「中継の完了件数が増えない（押した時点の DB を読み直す）」（`OrdTfEditNavTests.cs`）。ED4＝ED3 と同じ「中継の完了件数が増えない（押した時点の DB を読み直す）」（直した後。直す前は「要素が無い：pnlMessageArea」で、期待の Assert の前に落ちていた）。ED5＝「復帰しない：OrdTfList の窓が出ない」。XD4＝「中継の完了件数が増えない（編集の押下）」。DDL2＝「要素が無い：lblOrderId」（InProcess の経路は件数を待たないので、その先の `lblOrderId` で落ちる）。
+- **最初から通ったケースと、壊す確かめ（TESTING.md 4）**：
+  - **NW-1**（`btnNew` の配置・活性・フッタの外）と、**ED-1 の D-3 の出荷日 NULL の 1 ケース**（`btnEdit` が活性）は、土台で通る（D-3 の出荷済・納期遅延の 2 ケースは、`btnEdit` が常に活性なので「btnEdit の活性 Expected: False But was: True」で落ちた）。
+  - **壊した箇所（2026-12-15 02:51〜02:53）**：(1) `OrdTfList.cs` の `this.pnlSearch.Controls.Add(this.btnNew)` を `this.pnlFooter.Controls.Add(this.btnNew)` に替えた。(2) `OrdTfDetail.cs` の `btnEdit` に `Enabled = false` を足した。**落ちたケースと値**：NW-1 は「btnNew はフッタの外 / Expected: 0 But was: 1」、D-3 の出荷日 NULL は「btnEdit の活性 / Expected: True But was: False」（出荷済・納期遅延の 2 ケースは、このときは通った）。
+  - **戻した後**（バックアップから戻し、更新時刻を今にして組み直し、02:52〜02:53 に流し直した）：NW-1 合格・D-3 の出荷日 NULL 合格・出荷済・納期遅延の 2 ケースは失敗（上と同じ）。
+- **段 2 の実測（1.5）**：値の確定のフォーカス移動・`VK_DOWN` の `PostMessage`・`BeginInvoke` の確認ダイアログは使える。**XD-2・XD-3 は作れる見込み**（`ComboSelect` が確認を待たずに戻るかは段 4 の実画面で確かめる。1.5 の (3)）。
+- **テストの数**：追加 95 ケース（表のとおり）。**テストの誤りの直し 1 件**（s3 の NW-1：顧客を一覧を開く前に作る）は、期待の変更でない（今回の新規テストの直し）。
+- **差し戻しの直し（2026-12-15 03:47〜03:55。外の E2E・外の組み立ては 0 件）**：XD-4 の `prepare` を表の 1 往復の前半（`UnshipOrder` → `Back` → K で検索 → 詳細を開く → `btnEdit` が活性 → `ShipOrder`。最初は `ShipOrder` だけ）にした。`DoubleUp` は、ならしに専用の操作を渡せる形にし（XD-2＝K2、XD-3＝P2。表どおり）、参照の後の固定 2 秒を外した。`[Basis]` を表の根拠の列に合わせた（EI-1 に I17・I18・B02・B03 を足し、ED-5 の ERR-NOTFOUND と NW-1 の EV-ORD-107 を外し、XD-2・XD-3 を「決定 3」にした）。CU-4（住所）・SV-3・SV-10・LN-11（lbl…Error の全部）・SV-13（lblOrderId）・MS-3（P1 の行）・ED-4（完了件数・編集画面が出ないこと）に表の期待を足した。**表は書き換えていない**。直したクラスを流した結果：EI-1・CU-4・LN-11（3）＝5 件失敗（1 分 59 秒）、SV-3・SV-10・SV-13・MS-3＝4 件失敗（1 分 37 秒）、XD-1〜XD-4＝4 件失敗（1 分 35 秒。XD-4 は「中継の完了件数が増えない（編集の押下）」）、ED-4・ED-5＝失敗 2（ED-4 は完了件数）・NW-1 合格（最初から通る。壊す確かめは前に済み）。落ち方は前と同じ最初の Assert（XD-4・ED-4 は上のとおり）。
 
 ## 7. 仕様の決定と、規約の決定（決まったこと。決めた者：代行。どれも推奨どおり）
 

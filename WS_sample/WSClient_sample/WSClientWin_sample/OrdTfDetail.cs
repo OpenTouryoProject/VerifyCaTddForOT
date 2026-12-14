@@ -86,6 +86,7 @@ namespace WSClientWin_sample
         private readonly Label lblTotal = new Label();
         private readonly DataGridView dgvDetailList = new DataGridView();
         private readonly Button btnBack = new Button();
+        private readonly Button btnEdit = new Button();
 
         #endregion
 
@@ -139,6 +140,12 @@ namespace WSClientWin_sample
             this.btnBack.Text = "一覧へ戻る";
             this.btnBack.SetBounds(10, 790, 120, 28);
             this.pnlContent.Controls.Add(this.btnBack);
+
+            // 編集（SC-ORD-02-B01。画面上部。遷移だけのボタンなのでフッタの外。土台：常に活性で、空の編集画面を開くだけ）
+            this.btnEdit.Name = "btnEdit";
+            this.btnEdit.Text = "編集";
+            this.btnEdit.SetBounds(860, 150, 110, 28);
+            this.pnlContent.Controls.Add(this.btnEdit);
 
             this.ResumeLayout(false);
         }
@@ -225,6 +232,13 @@ namespace WSClientWin_sample
                 try { this.RunGuarded(delegate { this.DoDelete(); }); }
                 finally { this.deletePending = false; }
             });
+        }
+
+        /// <summary>編集（EV-ORD-202。SC-ORD-02-B01）。土台：空の編集画面を開くだけ</summary>
+        /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
+        protected void UOC_btnEdit_Click(RcFxEventArgs rcFxEventArgs)
+        {
+            this.RunGuarded(delegate { OrdTfNavigator.Switch(this, new OrdTfEdit("edit", this.orderId)); });
         }
 
         /// <summary>一覧へ戻る（EV-ORD-206。SC-ORD-02-B06）</summary>

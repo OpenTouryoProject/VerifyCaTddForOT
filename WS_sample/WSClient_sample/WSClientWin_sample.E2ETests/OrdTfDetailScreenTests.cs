@@ -82,7 +82,7 @@ namespace WSClientWin_sample.E2ETests
         }
 
         [Test]
-        [Basis("EV-ORD-201"), Basis("SC-ORD-02-I02"), Basis("ORD-T7"), Basis("DEC-ORD-78"), Basis("SC-ORD-02-B02"), Basis("SC-ORD-02-B06"), Basis("規約：画面共通"), Basis("DEC-ORD-27")]
+        [Basis("EV-ORD-201"), Basis("SC-ORD-02-I02"), Basis("ORD-T7"), Basis("DEC-ORD-78"), Basis("SC-ORD-02-B02"), Basis("SC-ORD-02-B06"), Basis("規約：画面共通"), Basis("DEC-ORD-27"), Basis("SC-ORD-02-B01"), Basis("ORD-T4")]
         [TestCase("NULL", "未出荷", true)]
         [TestCase("2197/03/10", "出荷済", false)]
         [TestCase("2197/04/02", "納期遅延", false)]
@@ -105,6 +105,11 @@ namespace WSClientWin_sample.E2ETests
             Assert.That(this.IsEnabled("btnBack"), Is.True, "btnBack の活性");
             Assert.That(this.C("btnBack").BoundingRectangle.Top, Is.GreaterThanOrEqualTo(this.C("dgvDetailList").BoundingRectangle.Bottom), "btnBack は dgvDetailList より下");
             Assert.That(Ui.FindByPrefix(footer, "btnBack").Count, Is.EqualTo(0), "btnBack はフッタの外");
+            // ED-1（OrdTfEditCase5）：編集ボタンの配置と活性。出荷日 NULL のときだけ活性（ORD-T4。納期遅延を含む出荷済は非活性）。遷移だけのボタンなのでフッタの外・画面上部
+            Assert.That(this.T("btnEdit"), Is.EqualTo("編集"), "btnEdit のキャプション");
+            Assert.That(this.IsEnabled("btnEdit"), Is.EqualTo(deletable), "btnEdit の活性");
+            Assert.That(Ui.FindByPrefix(footer, "btnEdit").Count, Is.EqualTo(0), "btnEdit はフッタの外");
+            Assert.That(this.C("btnEdit").BoundingRectangle.Bottom, Is.LessThanOrEqualTo(this.C("dgvDetailList").BoundingRectangle.Top), "btnEdit は dgvDetailList より上（画面上部）");
         }
 
         [Test]
