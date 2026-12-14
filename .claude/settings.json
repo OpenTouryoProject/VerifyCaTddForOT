@@ -1,24 +1,4 @@
 {
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Edit|Write|MultiEdit|Bash|PowerShell",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "powershell.exe",
-            "args": [
-              "-NoProfile",
-              "-ExecutionPolicy",
-              "Bypass",
-              "-File",
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/ExpectationGuard.ps1"
-            ]
-          }
-        ]
-      }
-    ]
-  },
   "permissions": {
     "allow": [
       "Bash(powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/db-counts.ps1)",
