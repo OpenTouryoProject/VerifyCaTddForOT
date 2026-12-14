@@ -68,7 +68,7 @@ P層が違っても B層・D層は 1 つ（`Shared\`）。**B層とそのテス�
 - 質問の道具が無ければ、下の 3 のとおりレポートに記号で書いてもらう。
 
 ## 手順
-**各段の始めに、DB が動いていること（コンテナならその状態）とテストのデータの件数を確かめる**（DB が止まっていたら、下の Rancher Desktop・コンテナの起こし方で起こし、起こせなければ、または DB が無ければ〔コンテナを作り直すと消える。#22 の 13 回目〕、人に上げて止まる。
+**各段の始めに、DB が動いていること（コンテナならその状態）とテストのデータの件数を確かめる**（状態は `%OT_LSOD_PATH%\tools\Show-Services.ps1 sqlserver -NoPause` で見る〔読み取り専用。`sqlserver running OK 1433 OK` なら動いている〕。DB が止まっていたら、下の Rancher Desktop・コンテナの起こし方で起こし、起こせなければ、または DB が無ければ〔コンテナを作り直すと消える。#22 の 13 回目〕、人に上げて止まる。
 事故でテストのデータが残っていたら、残った行と消す SQL を決定のレポートに書いてから消す。#22 の 10 回目に、DB のコンテナが 2 回止まった）。
 **流しで DB の接続の失敗（`SqlException` の接続・ハンドシェイク）が出たら、コンテナの起動時刻（`docker ps` の Up）と比べ、再起動と重なったなら、件数を確かめてから同じ回を流し直す**（揺れとして記録する。実装の誤りとして差し戻さない。件数が始めの値と違えば、流し直さず人に上げる）。**Docker の CLI が daemon に繋がらなくても、DB に接続でき件数が取れれば、DB は動いているとみなす**（#22 の 30 回目に、コンテナが Docker の側で再起動し、流しの 4 件が接続の失敗で落ちた。その前に Docker の CLI が daemon の backend に繋がらなかった）。
 **着手のときに、DB のコンテナ `localservicesondocker-sqlserver-1` が既にあれば、再起動の方針を確かめ（`docker inspect -f "{{.HostConfig.RestartPolicy.Name}}" localservicesondocker-sqlserver-1`）、`no` なら `docker update --restart unless-stopped localservicesondocker-sqlserver-1` にする**（Docker の側の出来事でコンテナが止まっても、人を待たずに戻るように。再起動ではデータはコンテナの中に残り、`docker compose down` で消えるのは変わらない。マシンに残る変更なので `SETUP-CHANGES.md` に書く。人に上げなくてよい。#22 の 25 回目に、外の E2E のコンテナと同時に止まり、人の待ちが 5 時間半になった）。
