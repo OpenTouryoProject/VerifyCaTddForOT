@@ -1,6 +1,6 @@
 # テスト仕様：受注詳細（登録・編集）と一覧・詳細からの遷移（ケース 5：WSClientWin_sample ＝ net48 Windows Forms・3 層 C/S）OrdTfEditCase5
 
-起こした仕様の版：NorthwindDbSampleSpec@e4cb4ad（401ef15 から追随した。差分は決定記録だけ：`LLD/Decisions/Common.md` の `DEC-CMN-18`、`LLD/Decisions/Orders.md` の `DEC-ORD-106`・`107`、索引の件数。本文は変わっていない。`DEC-CMN-18`・`DEC-ORD-106`・`107` は、このテスト仕様の決定 4〜6 に答えたもの）（ブランチ proxy/ord-management。クローンで `git log -1`・`git branch --show-current` を確かめた。クローンは読み取りだけ）。本文（`HLD/Common.md`・`HLD/UI_FlowList.md`・`LLD/TableSchema/Orders.md`・`LLD/UI_ElementsAndEventList/Orders.md`・`LLD/EventSpec/Orders.md`）と決定記録（`LLD/Decisions/Orders.md` の `DEC-ORD-01`〜`107`・`LLD/Decisions/Common.md` の `DEC-CMN-01`〜`18`）を合わせて読んだ（食い違うときは決定記録が正）。
+起こした仕様の版：NorthwindDbSampleSpec@4fcd343（e4cb4ad から追随した。e4cb4ad からの差分は、決定記録 `LLD/Decisions/Orders.md` の `DEC-ORD-108`・`109` と索引の件数だけ。期待は変わらない。e4cb4ad は 401ef15 から追随したもので、その差分は決定記録だけ：`LLD/Decisions/Common.md` の `DEC-CMN-18`、`LLD/Decisions/Orders.md` の `DEC-ORD-106`・`107`、索引の件数。本文は変わっていない。`DEC-CMN-18`・`DEC-ORD-106`・`107` は、このテスト仕様の決定 4〜6 に答えたもの）（ブランチ proxy/ord-management。クローンで `git log -1`・`git branch --show-current` を確かめた。クローンは読み取りだけ）。本文（`HLD/Common.md`・`HLD/UI_FlowList.md`・`LLD/TableSchema/Orders.md`・`LLD/UI_ElementsAndEventList/Orders.md`・`LLD/EventSpec/Orders.md`）と決定記録（`LLD/Decisions/Orders.md` の `DEC-ORD-01`〜`109`・`LLD/Decisions/Common.md` の `DEC-CMN-01`〜`18`）を合わせて読んだ（食い違うときは決定記録が正）。
 規約：`docs/spec/cmn-framework.md` の「データベース」「画面共通」「WindowsForms」（VerifyCaTddForOT@5d35a59 のファイルに、**作業ツリーで「35 回目の決定 1〜3」〔このテスト仕様の決定 1〜3〕を足した今の形**。未コミット。リポジトリの HEAD は 535d0ef）。スキル `opentouryo-layer-p-winforms-screen`・`opentouryo-layer-p-winforms-event`・`opentouryo-winforms-crud-screens`・`opentouryo-screen-transition`・`opentouryo-transmission`・`opentouryo-p-call-business`・`opentouryo-test-e2e-desktop`。`docs/spec/cmn-testfirst.md`、対象の仕様 `docs/spec/test3-testfirst-OrdTfEditCase5.md`、`docs/plan/cmn-testfirst.md`。
 参考にしたテスト仕様（**形の参考だけ。期待は仕様と規約から起こした。写したところは、このケースの表と 1 件ずつ突き合わせた**）：ケース 3 の [受注詳細（登録・編集）](./test3-testfirst-OrdTfEditCase13-webforms-tests.md)（Web の画面。URL・擬似ダイアログ・`type="date"`・ポストバックの違いは写していない）、ケース 5 の 31 回目 [受注一覧](./test3-testfirst-OrdTfListCase5-winforms-tests.md)（**その 1 章〔Windows Forms の E2E の書き方〕・2 章〔契約〕・規約の決定 1〜4 を引き継ぐ**）・32 回目 [受注詳細](./test3-testfirst-OrdTfDetailCase5-winforms-tests.md)（**その 1 章〔期待するダイアログ・遷移と復帰の待ち・送信中の 2 回目の操作〕・規約の決定 4〜7 を引き継ぐ**）。決定のレポート：[test3-testfirst-OrdTfEditCase5-decisions.md](./test3-testfirst-OrdTfEditCase5-decisions.md)（司令役が書く）。
 
@@ -217,6 +217,8 @@
 | `DEC-ORD-104`（詳細の読み込み・削除の `ERR-NOTFOUND` で保持ページが無いときは最終ページ） | 当たる | RC-1・RC-5 は詳細の読み込み（`EV-ORD-201` 手順 1）の `ERR-NOTFOUND` で一覧へ戻る経路で、`DEC-ORD-104` が決めている。ページが減る形は 32 回目のケースが同じ処理を確かめた。`DEC-ORD-106` の根拠にも引く |
 | `DEC-ORD-106`（登録・編集の `ERR-NOTFOUND`・登録のキャンセルで一覧へ戻るとき、保持ページが無ければ最終ページ。決定 5） | ケース | NF-1・NF-2 |
 | `DEC-ORD-107`（詳細の「編集」で出荷済と分かったとき、詳細を最新に読み直す。決定 6） | ケース | ED-3・ED-4（出荷日・非活性）。RC-3 は作らない（8 章） |
+| `DEC-ORD-108`（明細の単価を空にして確定したときに違反を出すかは定めない。決定のレポートの決定 7。保存の `VAL-REQUIRED` で止めることは変わらない） | 観測不能・定めない | 実装に任せ、テストの期待にしない。ケースにしない |
+| `DEC-ORD-109`（送料を空にして確定したときは違反にせず、送料を 0 として合計を求める。決定のレポートの決定 8） | 当たる | **この回ではケースを足さない**（代行の答え。次の回へ引き継ぐ）。今の実装は決定どおり（空の送料を 0 として扱う） |
 | `DEC-CMN-01`（メッセージは文言で定める） | ケース | 文言の期待は仕様の文言のまま（0 章） |
 | `DEC-CMN-02`（明細が無い受注の小計は 0） | ケース | EI-6（小計 `0.00`） |
 | `DEC-CMN-03`（送料 NULL は 0 として足す） | ケース | EI-7 |
