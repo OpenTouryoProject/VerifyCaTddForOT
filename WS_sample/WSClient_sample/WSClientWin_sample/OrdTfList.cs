@@ -428,11 +428,25 @@ namespace WSClientWin_sample
             this.RunGuarded(delegate { this.DoSearch(); });
         }
 
-        /// <summary>新規登録（EV-ORD-107。SC-ORD-01-B03）。土台：空の登録画面を開くだけ</summary>
+        /// <summary>新規登録（EV-ORD-107。SC-ORD-01-B03）：最後に実行した検索の条件を保持し（DEC-ORD-86）、登録画面の読み込みをして遷移する</summary>
         /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
         protected void UOC_btnNew_Click(RcFxEventArgs rcFxEventArgs)
         {
-            this.RunGuarded(delegate { OrdTfNavigator.Switch(this, new OrdTfEdit("new", 0)); });
+            this.RunGuarded(delegate
+            {
+                this.SaveState();
+                OrdTfParameterValue pv = new OrdTfParameterValue(this.Name, "-", "OrdTfEditInit", "SQL", MyBaseControllerWin.UserInfo);
+                pv.Mode = "new";
+                OrdTfReturnValue rv = this.CallBusiness(pv);
+                if (rv.ErrorFlag)
+                {
+                    List<KeyValuePair<OrdTfMessageKind, string>> errors = new List<KeyValuePair<OrdTfMessageKind, string>>();
+                    errors.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Error, rv.ErrorMessage));
+                    this.SetMessages(errors);
+                    return;
+                }
+                OrdTfNavigator.Switch(this, new OrdTfEdit("new", 0, rv));
+            });
         }
 
         /// <summary>条件クリア（EV-ORD-103。SC-ORD-01-B02）</summary>

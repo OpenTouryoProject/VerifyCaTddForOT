@@ -43,6 +43,8 @@ namespace WSClientWin_sample
 
         /// <summary>商品マスタに無い明細があるときの警告（DEC-ORD-73）</summary>
         private const string MsgMissing = "商品マスタに無い商品の明細があります。";
+        /// <summary>詳細の「編集」で出荷済と分かったときのエラー（EV-ORD-202 手順 1）</summary>
+        private const string MsgShippedFromDetail = "出荷済の受注は編集できません。出荷を取り消してから編集してください。";
 
         /// <summary>詳細の列（見出しの文字、幅、右寄せか）</summary>
         private static readonly object[][] Columns =
@@ -209,7 +211,7 @@ namespace WSClientWin_sample
             this.btnMains[0].Enabled = false;
 
             this.InitTransmission();
-            this.ShowDetail(this.initial, new List<KeyValuePair<OrdTfMessageKind, string>>());
+            this.ShowDetail(this.initial, OrdTfDetailCarry.Take());   // 保存・キャンセルの戻りで運ばれた知らせ（DEC-ORD-35・87・101）
         }
 
         #endregion
@@ -238,7 +240,7 @@ namespace WSClientWin_sample
         /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
         protected void UOC_btnEdit_Click(RcFxEventArgs rcFxEventArgs)
         {
-            this.RunGuarded(delegate { OrdTfNavigator.Switch(this, new OrdTfEdit("edit", this.orderId)); });
+            this.RunGuarded(delegate { this.DoEdit(); });
         }
 
         /// <summary>一覧へ戻る（EV-ORD-206。SC-ORD-02-B06）</summary>
@@ -251,6 +253,57 @@ namespace WSClientWin_sample
         #endregion
 
         #region 処理
+
+        /// <summary>
+        /// 編集への遷移（EV-ORD-202）：押した時点の DB を読み直して判定する（表示後の出荷確定を検出する）。出荷済なら遷移せず、詳細を最新に読み直して
+        /// エラーを出す（DEC-ORD-107）。受注が無ければ保持された一覧状態の一覧へ（F-4・DEC-ORD-28）。未出荷なら編集画面（OrdTfEditInit を読み込んで）へ。
+        /// </summary>
+        private void DoEdit()
+        {
+            OrdTfParameterValue pd = new OrdTfParameterValue(this.Name, "-", "OrdTfDetail", "SQL", MyBaseControllerWin.UserInfo);
+            pd.OrderID = this.orderId;
+            OrdTfReturnValue latest = this.CallBusiness(pd);
+            if (latest.ErrorFlag)
+            {
+                OrdTfState.Pending.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Error, latest.ErrorMessage));
+                OrdTfNavigator.Switch(this, new OrdTfList());
+                return;
+            }
+            if (!latest.CanEdit)
+            {
+                List<KeyValuePair<OrdTfMessageKind, string>> errors = new List<KeyValuePair<OrdTfMessageKind, string>>();
+                errors.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Error, MsgShippedFromDetail));
+                this.ShowDetail(latest, errors);
+                return;
+            }
+
+            OrdTfParameterValue pi = new OrdTfParameterValue(this.Name, "-", "OrdTfEditInit", "SQL", MyBaseControllerWin.UserInfo);
+            pi.Mode = "edit";
+            pi.OrderID = this.orderId;
+            OrdTfReturnValue init = this.CallBusiness(pi);
+            if (init.ErrorFlag)
+            {
+                if (init.ErrorMessageID == OrdTfBusiness.MsgIdShipped)
+                {
+                    List<KeyValuePair<OrdTfMessageKind, string>> errors = new List<KeyValuePair<OrdTfMessageKind, string>>();
+                    errors.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Error, MsgShippedFromDetail));
+                    OrdTfReturnValue reread = this.CallBusiness(pd);
+                    if (reread.ErrorFlag)
+                    {
+                        // 2 回の呼び出しの間に受注が消された（DEC-ORD-95・DEC-ORD-94 (ii)）：出荷済のエラーは出さず、NOTFOUND の 1 行で一覧へ
+                        OrdTfState.Pending.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Error, reread.ErrorMessage));
+                        OrdTfNavigator.Switch(this, new OrdTfList());
+                        return;
+                    }
+                    this.ShowDetail(reread, errors);
+                    return;
+                }
+                OrdTfState.Pending.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Error, init.ErrorMessage));
+                OrdTfNavigator.Switch(this, new OrdTfList());
+                return;
+            }
+            OrdTfNavigator.Switch(this, new OrdTfEdit("edit", this.orderId, init));
+        }
 
         /// <summary>削除：確認 → 削除 → 一覧へ（EV-ORD-203）</summary>
         private void DoDelete()
@@ -351,6 +404,7 @@ namespace WSClientWin_sample
 
             // 削除の活性：出荷日が NULL のとき（DEC-ORD-78。EV-ORD-201 手順 8 の編集と同じ条件）
             this.btnMains[0].Enabled = !rv.ShippedDate.HasValue;
+            this.btnEdit.Enabled = !rv.ShippedDate.HasValue;   // 編集の活性：出荷日が NULL のとき（EV-ORD-201 手順 8・ORD-T4）
 
             // 商品マスタに無い明細が 1 行以上あれば、警告を 1 つ（DEC-ORD-73）。エラー → 警告 → 情報の順（SetMessages が並べる）
             List<KeyValuePair<OrdTfMessageKind, string>> messages = new List<KeyValuePair<OrdTfMessageKind, string>>(errors);

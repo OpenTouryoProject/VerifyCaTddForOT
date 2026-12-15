@@ -499,6 +499,67 @@
 - **テストの数**：追加 95 ケース（表のとおり）。**テストの誤りの直し 1 件**（s3 の NW-1：顧客を一覧を開く前に作る）は、期待の変更でない（今回の新規テストの直し）。
 - **差し戻しの直し（2026-12-15 03:47〜03:55。外の E2E・外の組み立ては 0 件）**：XD-4 の `prepare` を表の 1 往復の前半（`UnshipOrder` → `Back` → K で検索 → 詳細を開く → `btnEdit` が活性 → `ShipOrder`。最初は `ShipOrder` だけ）にした。`DoubleUp` は、ならしに専用の操作を渡せる形にし（XD-2＝K2、XD-3＝P2。表どおり）、参照の後の固定 2 秒を外した。`[Basis]` を表の根拠の列に合わせた（EI-1 に I17・I18・B02・B03 を足し、ED-5 の ERR-NOTFOUND と NW-1 の EV-ORD-107 を外し、XD-2・XD-3 を「決定 3」にした）。CU-4（住所）・SV-3・SV-10・LN-11（lbl…Error の全部）・SV-13（lblOrderId）・MS-3（P1 の行）・ED-4（完了件数・編集画面が出ないこと）に表の期待を足した。**表は書き換えていない**。直したクラスを流した結果：EI-1・CU-4・LN-11（3）＝5 件失敗（1 分 59 秒）、SV-3・SV-10・SV-13・MS-3＝4 件失敗（1 分 37 秒）、XD-1〜XD-4＝4 件失敗（1 分 35 秒。XD-4 は「中継の完了件数が増えない（編集の押下）」）、ED-4・ED-5＝失敗 2（ED-4 は完了件数）・NW-1 合格（最初から通る。壊す確かめは前に済み）。落ち方は前と同じ最初の Assert（XD-4・ED-4 は上のとおり）。
 
+
+### 6.2 段 4 の結果（Green・壊す確かめ。2026-12-15 04:17〜06:13。この VM。外の E2E・外の組み立ては各回の前後で 0 件）
+
+- **Green（実装後の最初の流し。04:17〜04:51。`--filter` で 4〜10 件ずつ）**：`OrdTfEditScreenTests` 32・`OrdTfEditSaveTests` 34・`OrdTfEditMessageTests` 20・`OrdTfEditNavTests` 8（計 94 件）。**最初の流しで落ちたのは CU4・CU5 の 2 件だけ**（「確認ダイアログが閉じない」）：UIA の選択（`SelectionItem.Select`）で `SelectedIndexChanged` が**続けて 2 回**来て、確認が二重に出た。**確定した選択と同じインデックスの通知は無視する**実装にして、CU4・CU5・CU8・CU9 が合格した（計画 4 章）。以後、94 件すべて合格。**テストの側の誤りは無い**。
+- **31・32 回目への影響（`OrdTfList`・`OrdTfDetail` を変えたので、その窓を開くクラス）**：`OrdTfDetailScreenTests` 15（D-3 の ED-1 の確認を含む）・`OrdTfDetailReturnTests` 7・`OrdTfDetailDeleteTests` 15・`OrdTfDetailMessageTests` 6・`OrdTfScreenTests` 13（E・G・I・NW-1。Q・Paging・Sort・ClearMessage は、一覧の検索・並べ替えを通るだけで、変えた所〔`btnNew`〕を通らないので流していない）。**計 56 件すべて合格**。
+- **壊す確かめ（実装の該当箇所を一時的に壊し、意図したケースが落ちることを確かめ、戻した）**：
+
+| 壊した箇所 | 落ちたケースと落ち方の値 |
+| --- | --- |
+| 出荷先の上書きの確認を、常に出す | CU2・CU3・CU9：「予期しないダイアログが出ている：出荷先の上書き：…」 |
+| 出荷先の上書きの確認を、出さない | CU4・CU5：「期待するダイアログが出ない」 |
+| 取り消しでも上書きする | CU5：`txtShipName` Expected `手入力` But was `TfK…`（顧客の会社名） |
+| 「変更あり」を常に真／常に偽 | 真：CN1・CN4・CN6・CN9（確認が出て戻らない）／偽：CN2・CN3・CN5・CN7・CN8（「期待するダイアログが出ない」） |
+| キャンセルの確認の「いいえ」でも戻る | CN2「詳細が出た」、CN7・CN8「要素が無い：lblOrderId」（窓が替わった） |
+| 重複の検査を外す | LN6：`ddlLineProduct2` Expected `""` But was `TfA…`、WR4・WR5：Messages() Expected 2 行 But was 1 行 |
+| 明細金額・価格の丸めを偶数丸め | LN10：`lblLinePrice1` Expected `0.43` But was `0.42` |
+| 在庫超過の警告を先頭の行だけで判定 | WR1（数量の変更・商品の選択）：Messages()。**行の削除は通る**（削除後の先頭の行が超えているため。期待どおり） |
+| 出荷先の市区町村と地域を取り違えて送る | SV1：`lblShipCity` Expected `SC` But was `SR`、SV13：出荷先 6 欄の index 2 が違う |
+| 空の出荷先国を空白で送る | SV2：出荷先は NULL（空文字でない）Expected: all items null But was `< null, null, null, null, null, " " >` |
+| 行削除を常に活性にする | LN3・EI1・EI6：`cmdLineRemove1` Expected False But was True |
+| 商品マスタに無い明細の警告を出さない | EI5：Messages() Expected 1 行 But was 0 行 |
+| 競合の再表示で画面を組み直さない | SV5：`txtFreight` Expected 99 But was 5 |
+| 詳細へ運ぶ知らせを捨てる | SV1・SV4・WR8・RC4：Messages()（完了・エラーの行が無い）、SV7：Messages() Expected 2 行 But was 0 行 |
+| サーバのエラーの行を毎回消す（`RefreshMessages` が `serverRows` を使わない） | WR7：Messages() Expected 2 行 But was 1 行 |
+| 検証エラーで入力を捨てる（`Populate(init)`） | SV10：`ddlCustomer` Expected `TfK…` But was 空、SV12：`txtShipName` Expected `手入力` But was 空、 |
+| 新規登録で一覧状態を保持しない | NW3：`ddlCustomer` Expected `TfK…` But was 空 |
+| 登録のキャンセルと編集のキャンセルの戻り先を入れ替える | CN1：「遷移しない：OrdTfDetail の窓が出ない」、CN5：Messages() Expected 0 行 But was 1 行 |
+| 商品マスタに無い商品の選び直しの特別扱いを外す | MS4：「要素が無い：ddlLineProduct2」 |
+| 顧客・商品の呼び出し中の 2 回目の選択を戻さない | XD2：`ddlCustomer` Expected `TfK…` But was `TfL…`、XD3：`ddlLineProduct1` Expected `TfA…` But was `TfB…` |
+| 保存の `RunGuarded` を外す | XD1：Messages() Expected 1 行 But was 0 行 |
+| 編集の押下の `RunGuarded` と `btnEdit` の非活性を外す | XD4：受信件数の増分 Expected 1 But was 2（**`RunGuarded` だけを外しても XD4 は通る**：読み直しで `btnEdit` が非活性になり、積まれた 2 回目の押下が届かないため。**両方を外して落ちた**） |
+| 詳細の「編集」で出荷済の判定を外す（`CanEdit` と `OrdTfEditInit` の出荷済の分岐の両方） | ED3・ED4：「要素が無い：pnlMessageArea」（詳細に留まらず一覧へ戻る）。**`CanEdit` だけを外しても通る**（`OrdTfEditInit` の出荷済で同じ結果になるため。二重の守り） |
+| 論理名を引き継がない（`InitTransmission` を呼ばない） | DDL2：`ddlTransmission` Expected `InProcess呼出（受注一覧）` But was 空 |
+| `btnEdit` の活性を出荷日と無関係にする | D-3（出荷済・納期遅延）：`btnEdit` の活性 Expected False But was True |
+
+- **戻した後**：壊した箇所を戻し、**バックアップとバイト単位で同じ**ことを確かめ（`cmp`）、更新時刻を今にして組み直した。壊す確かめで使ったケース 29 件を、5 回に分けて流し直して、**29 件すべて合格**（揺れ 0・外の E2E との重なり 0）。
+
+| 回 | 時刻 | 件数 | ケース | 結果 |
+| --- | --- | --- | --- | --- |
+| z1 | 05:47〜05:51 | 7 | CU2・CU3・CU4・CU5・CU9・LN3・LN6 | 7 件合格 |
+| z2 | 05:52〜05:57 | 6 | LN10・EI1・EI5・EI6・SV1・SV2 | 6 件合格 |
+| z3 | 05:58〜06:02 | 5 | SV4・SV5・SV7・SV10・SV12 | 5 件合格 |
+| z4 | 06:02〜06:07 | 5 | SV13・CN2・CN5・MS4・NW3 | 5 件合格 |
+| z5 | 06:07〜06:13 | 6 | XD1・XD2・XD4・DDL2・RC4・WR7 | 6 件合格 |
+| 計 | 05:47〜06:13 | 29 | | 29 件合格 |
+
+#### 段 4 の承認後の直し（レビュー役の指摘 1）：`DoEdit` の出荷済の分岐の読み直しで受注が消えていたとき
+
+- **直したこと**：`OrdTfDetail.cs` の `DoEdit`（`OrdTfEditInit` が出荷済で返した分岐）で、詳細の読み直しの結果を変数に受け、`ErrorFlag` なら最初の分岐と同じく、`ErrorMessage` のエラーを `OrdTfState.Pending` に足して一覧へ戻す（`OrdTfNavigator.Switch(this, new OrdTfList())`）。そうでなければ今までどおり `ShowDetail` にする。出荷済のエラーは一覧に出さない（`DEC-ORD-95`・`DEC-ORD-94` (ii)）。
+- **直した理由**：直す前は、読み直しが `ErrorFlag` のまま `ShowDetail` に渡り、受注 ID 0・空の項目の詳細が「出荷済のエラー」付きで出て、一覧へ戻らなかった。
+- **テストで確かめられない**：最初の読み直しと `OrdTfEditInit` の間（2 回の呼び出しの間）の競合でしか起きず、E2E では時機を固定できない。8 章の `DEC-ORD-94` (ii)・`DEC-ORD-95` の「作らない」の理由（消す時機を固定できない）と合う。ケースは足さず、表は変えていない。
+- **流したもの**（クライアントを組み直してから。DB の件数は前後で同じ：Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21 MaxOrderID=11077）：
+
+| 回 | 時刻 | 件数 | ケース | 結果 |
+| --- | --- | --- | --- | --- |
+| fx1 | 09:17:51〜09:19:37 | 8 | `OrdTfEditNavTests`（NW2・NW3・ED2〜ED5・NF1・NF2） | 8 件合格 |
+| fx2 | 09:19:45〜09:20:56 | 4 | `D3_詳細_メインボタンと削除の活性と状況` 3 件・XD4（詳細の編集） | 4 件合格 |
+
+  どちらも外の E2E との重なり 0・揺れ 0。Windows Forms の E2E の時刻は 09:17:51〜09:20:56。
+  合計 12 件はすべて合格。この分岐を通るケースは無いので、通ったことは「前の経路を壊していない」ことだけを意味する。
+
 ## 7. 仕様の決定と、規約の決定（決まったこと。決めた者：代行。どれも推奨どおり）
 
 **起こした仕様と規約から期待が決まらなかった所**は 6 件あった。1〜3 は規約（`cmn-framework.md`「WindowsForms」の 35 回目の決定 1〜3）、4〜6 は仕様の決定（`DEC-CMN-18`・`DEC-ORD-106`・`DEC-ORD-107`）として決まった。**4 章のケースは決まった案で書いてある**（根拠の列の「決定 1〜3」は規約の項、決定 4〜6 は決定記録の ID に置き換えた）。
