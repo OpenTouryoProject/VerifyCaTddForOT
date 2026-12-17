@@ -411,6 +411,112 @@ namespace WSClientWin_sample.E2ETests
             PostMessage(hwnd, WM_KEYUP, (IntPtr)vk, (IntPtr)unchecked((int)0xC0500001));
         }
 
+
+        // ---------------------------------------------------------------- 編集できる DataGridView（36 回目。テスト仕様 1.1 の M1〜M16）
+
+        private static bool IsEditGridRow(AutomationElement k)
+        {
+            try
+            {
+                if (!k.Patterns.LegacyIAccessible.IsSupported) return false;
+                if (k.Patterns.LegacyIAccessible.Pattern.Role.ValueOrDefault != AccessibilityRole.ROLE_SYSTEM_ROW) return false;
+                return System.Text.RegularExpressions.Regex.IsMatch(k.Properties.Name.ValueOrDefault ?? "", @"^(行|Row) \d+$");
+            }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>編集できる表の見出し（左から。M1：Table パターンが無いので、先頭の行〔データの行でない〕の子の Header の名前）</summary>
+        public static List<string> EditGridHeaders(AutomationElement grid)
+        {
+            List<string> list = new List<string>();
+            try
+            {
+                foreach (AutomationElement k in grid.FindAllChildren())
+                {
+                    if (k.Properties.ControlType.ValueOrDefault == ControlType.ScrollBar || IsEditGridRow(k)) continue;
+                    foreach (AutomationElement h in k.FindAllChildren())
+                    {
+                        if (h.Properties.ControlType.ValueOrDefault != ControlType.Header) continue;
+                        string n = h.Properties.Name.ValueOrDefault ?? "";
+                        list.Add(n);
+                    }
+                    if (list.Count > 0) break;
+                }
+            }
+            catch (Exception) { }
+            // 先頭は「左上のヘッダー セル」
+            if (list.Count > 0) list.RemoveAt(0);
+            return list;
+        }
+
+
+        /// <summary>データの行（上から。表示の外の行も出る。M2）</summary>
+        public static List<AutomationElement> EditGridRows(AutomationElement grid)
+        {
+            List<AutomationElement> rows = new List<AutomationElement>();
+            try { foreach (AutomationElement k in grid.FindAllChildren()) if (IsEditGridRow(k)) rows.Add(k); }
+            catch (Exception) { }
+            return rows;
+        }
+
+        /// <summary>行のセル（左から。先頭の行ヘッダーは除く）</summary>
+        public static List<AutomationElement> EditGridCells(AutomationElement row)
+        {
+            List<AutomationElement> cells = new List<AutomationElement>();
+            try { foreach (AutomationElement c in row.FindAllChildren()) if (c.Patterns.LegacyIAccessible.IsSupported && c.Patterns.LegacyIAccessible.Pattern.Role.ValueOrDefault == AccessibilityRole.ROLE_SYSTEM_CELL) cells.Add(c); }
+            catch (Exception) { }
+            return cells;
+        }
+
+        /// <summary>セルの文字（Legacy の Value。NULL は空にそろえる）。読めなければ null</summary>
+        public static string CellText(AutomationElement cell)
+        {
+            string v = LegacyValue(cell);
+            return v == null ? null : (v == Null ? "" : v);
+        }
+
+        /// <summary>セルへ SetValue（M4・M8。CellValueChanged だけを起こす。選択肢に無い文字・不正な値は例外）</summary>
+        public static void CellSetValue(AutomationElement cell, string text)
+        {
+            cell.Patterns.Value.Pattern.SetValue(text ?? "");
+        }
+
+        /// <summary>セルが読み取り専用か（実クライアントの実測：読み取り専用の列のセルは、Value パターンの IsReadOnly が true で、Legacy の State に STATE_SYSTEM_READONLY が付く。小さな画面の M13〔Invoke に対応しない〕とは違う）</summary>
+        public static bool CellReadOnly(AutomationElement cell)
+        {
+            try { return cell.Patterns.Value.Pattern.IsReadOnly.ValueOrDefault; }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>セルを Invoke して編集に入り、表の子の編集コントロール（Edit か ComboBox）を返す（M10・M11）。出なければ null</summary>
+        public static AutomationElement EnterEdit(AutomationElement grid, AutomationElement cell, ControlType kind)
+        {
+            cell.Patterns.Invoke.Pattern.Invoke();
+            return Retry.WhileNull(() => FindEditControl(grid, kind), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result;
+        }
+
+        /// <summary>編集コントロール（実クライアントの実測：編集中のセルの子として出る。窓ハンドルを持つ Edit・ComboBox。セル自身は窓ハンドルを持たない）</summary>
+        public static AutomationElement FindEditControl(AutomationElement grid, ControlType kind)
+        {
+            string cls = kind == ControlType.ComboBox ? "COMBOBOX" : "EDIT";
+            try
+            {
+                foreach (AutomationElement e in grid.FindAllDescendants(cf => cf.ByControlType(kind)))
+                {
+                    string c = e.Properties.ClassName.ValueOrDefault ?? "";
+                    if (c.IndexOf(cls, StringComparison.OrdinalIgnoreCase) >= 0 && Hwnd(e) != IntPtr.Zero) return e;   // セル自身は窓ハンドルを持たない。編集コントロールは、セルの子（窓ハンドルあり）
+                }
+            }
+            catch (Exception) { }
+            return null;
+        }
+
+        /// <summary>編集コントロールへ Enter（VK_RETURN）を送る（M11）</summary>
+        public static void PostReturn(IntPtr hwnd) { PostMessage(hwnd, WM_KEYDOWN, (IntPtr)0x0D, (IntPtr)0x001C0001); PostMessage(hwnd, WM_KEYUP, (IntPtr)0x0D, (IntPtr)unchecked((int)0xC01C0001)); }
+
+        /// <summary>編集コントロールへ Esc（VK_ESCAPE）を送る</summary>
+        public static void PostEscape(IntPtr hwnd) { PostMessage(hwnd, WM_KEYDOWN, (IntPtr)0x1B, (IntPtr)0x00010001); PostMessage(hwnd, WM_KEYUP, (IntPtr)0x1B, (IntPtr)unchecked((int)0xC0010001)); }
+
         /// <summary>フォーカスを移す（値の確定。実測：窓が前面でなくても、前のコントロールの Leave・Validated が起きる）</summary>
         public static void Focus(AutomationElement e)
         {

@@ -33,6 +33,98 @@ namespace WSClientWin_sample.E2ETests
     /// </summary>
     public abstract class OrdTfEditTestBase : OrdTfDetailTestBase
     {
+        // ---------------------------------------------------------------- 明細（編集できる DataGridView。dgvLines。テスト仕様 OrdTfEditGridCase5 の 1.2 の読み替え）
+
+        /// <summary>列の番号（SC-ORD-03-I16 の列の順）</summary>
+        protected const int ColProduct = 0, ColUnit = 1, ColDiscount = 2, ColPrice = 3, ColQuantity = 4, ColStock = 5, ColAmount = 6, ColRemove = 7;
+        private static readonly string[] LineIdPrefixes = { "ddlLineProduct", "txtLineUnitPrice", "txtLineDiscount", "lblLinePrice", "txtLineQuantity", "lblLineStock", "lblLineAmount", "cmdLineRemove" };
+
+        /// <summary>35 の行ごとのコントロールの名前（例 txtLineQuantity2）を、表の（行・列）に読み替える。明細の名前でなければ false</summary>
+        protected static bool TryLineId(string id, out int row, out int col)
+        {
+            row = 0; col = -1;
+            for (int i = 0; i < LineIdPrefixes.Length; i++)
+            {
+                string p = LineIdPrefixes[i];
+                if (id != null && id.StartsWith(p, StringComparison.Ordinal) && int.TryParse(id.Substring(p.Length), out row)) { col = i; return true; }
+            }
+            return false;
+        }
+
+        protected AutomationElement LinesGrid() { return base.C("dgvLines"); }
+
+        protected List<AutomationElement> LineRowEls() { return Ui.EditGridRows(this.LinesGrid()); }
+
+        /// <summary>行 row（1 始まり）の列 col のセル。無ければ「要素が無い」で失敗</summary>
+        protected AutomationElement LineCellEl(int row, int col)
+        {
+            AutomationElement cell = null;
+            Assert.That(() =>
+            {
+                List<AutomationElement> rows = this.LineRowEls();
+                if (row < 1 || row > rows.Count) return false;
+                List<AutomationElement> cells = Ui.EditGridCells(rows[row - 1]);
+                if (col >= cells.Count) return false;
+                cell = cells[col];
+                return true;
+            }, Is.True.After(10000, 100), "要素が無い：明細の行 " + row + " の列 " + col);
+            return cell;
+        }
+
+        protected string LineText(int row, int col) { return Ui.CellText(this.LineCellEl(row, col)) ?? ""; }
+
+        /// <summary>明細の名前（35 の ddlLineProduct1 など）ならセルの文字、それ以外は 31 回目の読み方</summary>
+        protected new string T(string id)
+        {
+            int row, col;
+            if (TryLineId(id, out row, out col)) return this.LineText(row, col);
+            return base.T(id);
+        }
+
+        protected new AutomationElement C(string id)
+        {
+            int row, col;
+            if (TryLineId(id, out row, out col)) return this.LineCellEl(row, col);
+            return base.C(id);
+        }
+
+        /// <summary>表の下の違反の文（pnlLinesError の lblLinesError<k> のうち、空でないもの。決定 A-2）</summary>
+        protected List<string> LineErrors()
+        {
+            AutomationElement pnl = base.C("pnlLinesError");
+            return Ui.FindByPrefix(pnl, "lblLinesError").Select(e => Ui.Text(e) ?? "").Where(t => t != "").ToList();
+        }
+
+        protected void ExpectNoLineErrors() { this.Eventually(() => this.LineErrors().Count, Is.EqualTo(0), "表の下の違反が 0 件"); }
+
+        /// <summary>利用者に近い経路で入れる（1.2 の TypeUser）：セルを Invoke → 編集コントロールの SetValue → Enter。編集が残っていても抜けない（呼び出し側が読んだ後に EscapeEdit）</summary>
+        protected void TypeUser(int row, int col, string text)
+        {
+            AutomationElement cell = this.LineCellEl(row, col);
+            AutomationElement ed = Ui.EnterEdit(this.LinesGrid(), cell, FlaUI.Core.Definitions.ControlType.Edit);
+            Assert.That(ed, Is.Not.Null, "編集コントロールが出ない（セルを Invoke しても編集に入れない）：行 " + row + " 列 " + col);
+            ed.Patterns.Value.Pattern.SetValue(text);
+            Ui.PostReturn(Ui.Hwnd(ed));   // 待ちは呼び出し側が、終わりの状態（値・表の下の違反）を条件で待つ（固定の待ちを使わない）
+        }
+
+        /// <summary>編集が残っていれば Esc で抜ける（TypeUser の後、期待を読んだ後に呼ぶ）</summary>
+        protected void EscapeEdit()
+        {
+            AutomationElement ed = Ui.FindEditControl(this.LinesGrid(), FlaUI.Core.Definitions.ControlType.Edit);
+            if (ed == null) ed = Ui.FindEditControl(this.LinesGrid(), FlaUI.Core.Definitions.ControlType.ComboBox);
+            if (ed != null) Ui.PostEscape(Ui.Hwnd(ed));
+            Assert.That(() => Ui.FindEditControl(this.LinesGrid(), FlaUI.Core.Definitions.ControlType.Edit) == null && Ui.FindEditControl(this.LinesGrid(), FlaUI.Core.Definitions.ControlType.ComboBox) == null, Is.True.After(5000, 100), "編集コントロールが消えない（Esc の後）");
+        }
+
+        /// <summary>利用者に近い経路で商品を 1 つ進める（1.2 の PickUser）：商品のセルを Invoke → 編集コントロール（ComboBox）へ VK_DOWN を 1 回</summary>
+        protected void PickUser(int row)
+        {
+            AutomationElement cell = this.LineCellEl(row, ColProduct);
+            AutomationElement ed = Ui.EnterEdit(this.LinesGrid(), cell, FlaUI.Core.Definitions.ControlType.ComboBox);
+            Assert.That(ed, Is.Not.Null, "編集コントロール（ComboBox）が出ない：行 " + row);
+            Ui.PostKey(Ui.Hwnd(ed), 0x28);
+        }
+
         protected const string MsgShipped = "出荷済の受注は編集できません。";
         protected const string MsgShippedFromDetail = "出荷済の受注は編集できません。出荷を取り消してから編集してください。";
         protected const string MsgCancel = "入力内容は保存されません。よろしいですか？";
@@ -167,11 +259,23 @@ namespace WSClientWin_sample.E2ETests
 
         protected void ExpectNum(string id, decimal? expected) { this.Eventually(() => Num(this.T(id)), Is.EqualTo(expected), id + "（数値）"); }
         protected void ExpectText(string id, string expected) { this.Eventually(() => this.T(id) ?? "", Is.EqualTo(expected), id); }
-        protected void ExpectCombo(string id, string expected) { this.Eventually(() => Ui.ComboSelected(this.C(id)) ?? "", Is.EqualTo(expected), id + "（選択）"); }
+        protected void ExpectCombo(string id, string expected)
+        {
+            int row, col;
+            bool line = TryLineId(id, out row, out col);
+            this.Eventually(() => (line ? this.T(id) : Ui.ComboSelected(this.C(id))) ?? "", Is.EqualTo(expected), id + "（選択）");
+        }
 
         /// <summary>入力欄に文字を入れ、読んで確かめ、フォーカスを移す（値の確定。1.1）</summary>
         protected void Type(string id, string value)
         {
+            int row, col;
+            if (TryLineId(id, out row, out col))
+            {
+                Ui.CellSetValue(this.LineCellEl(row, col), value);   // SetValue の経路（確定は CellValueChanged。M8）
+                Assert.That(() => this.LineText(row, col), Is.EqualTo(value).After(5000, 100), "値が入らない：" + id);
+                return;
+            }
             Ui.SetText(this.C(id), value);
             Assert.That(Ui.Text(this.C(id)), Is.EqualTo(value), "値が入らない：" + id);
             this.FocusAway();
@@ -180,7 +284,17 @@ namespace WSClientWin_sample.E2ETests
         protected void FocusAway() { Ui.Focus(this.C("btnAddLine")); }
 
         /// <summary>ドロップダウンで選ぶ（待たない）</summary>
-        protected void Choose(string id, string text) { Ui.ComboSelect(this.C(id), text); }
+        protected void Choose(string id, string text)
+        {
+            int row, col;
+            if (TryLineId(id, out row, out col) && col == ColProduct)
+            {
+                try { Ui.CellSetValue(this.LineCellEl(row, col), text); }
+                catch (Exception ex) { Assert.Fail("商品を選べない（その行の選択肢に無く、SetValue が受け付けられない）：" + id + "「" + text + "」 " + ex.GetType().Name); }
+                return;
+            }
+            Ui.ComboSelect(this.C(id), text);
+        }
 
         /// <summary>顧客を選ぶ（サーバを呼ぶ。完了件数の増加と、その顧客の電話になるまでを待つ）</summary>
         protected void PickCustomer(Cust k)
@@ -213,20 +327,62 @@ namespace WSClientWin_sample.E2ETests
         /// <summary>サーバを呼ばない選択（重複・空）：件数を待たない。呼び出し側が最終の状態を待つ</summary>
         protected void PickNoCall(string id, string text) { this.Choose(id, text); this.App.AssertNoDialog(); }
 
-        protected int LineCount()
+        protected int LineCount() { return this.LineRowEls().Count; }
+
+
+        protected const string MsgLastLine = "明細は 1 行以上必要です。";
+
+        /// <summary>その行の商品セルの選択肢に、表示されている同じ文字が在る（1.3 (1)：同じ文字を SetValue して例外にならず、選択も完了件数も変わらない）</summary>
+        protected void ExpectOptionPresent(int row, string displayed)
         {
-            int i = 0;
-            while (Ui.Find(this.Win, "ddlLineProduct" + (i + 1)) != null) i++;
-            return i;
+            int n = this.Proxy.Completed;
+            AutomationElement cell = this.LineCellEl(row, ColProduct);
+            Assert.DoesNotThrow(() => Ui.CellSetValue(cell, displayed), "その行の選択肢に在る（同じ文字の SetValue が受け付けられる）：行 " + row + "「" + displayed + "」");
+            System.Threading.Thread.Sleep(2000);   // 固定 2 秒を 1 回（遅れて来る商品の処理を見落とさない。35 と同じ型）
+            Assert.That(this.LineProductText(row), Is.EqualTo(displayed), "選択が変わった：行 " + row);
+            Assert.That(this.Proxy.Completed, Is.EqualTo(n), "完了件数が増えた（同じ値の SetValue が商品の処理を起こした）：行 " + row);
         }
 
-        protected void ExpectLineCount(int n) { this.Eventually(() => this.LineCount(), Is.EqualTo(n), "明細の行の数"); }
+        /// <summary>その行の商品セルの選択肢に、その商品が無い（商品列の値の型は int。規約 36 回目の決定 6。選択肢に無い文字の SetValue は例外になり、値は入らない。M5・M17）。選択も完了件数も変わらない（固定 2 秒を 1 回待つ）</summary>
+        protected void ExpectOptionAbsent(int row, string name)
+        {
+            int n = this.Proxy.Completed;
+            string before = this.LineProductText(row);
+            AutomationElement cell = this.LineCellEl(row, ColProduct);
+            Assert.That(() => Ui.CellSetValue(cell, name), Throws.Exception, "選択肢に無い値の SetValue が受け付けられた（選択肢に在る）：行 " + row + "「" + name + "」");
+            System.Threading.Thread.Sleep(2000);
+            this.App.AssertNoDialog();
+            Assert.That(this.LineProductText(row), Is.EqualTo(before), "選択が替わった：行 " + row);
+            Assert.That(this.Proxy.Completed, Is.EqualTo(n), "完了件数が増えた：行 " + row);
+        }
 
-        protected string LineProductText(int row) { return Ui.ComboSelected(this.C("ddlLineProduct" + row)) ?? ""; }
+        /// <summary>行 row の単価・割引率・数量のセルが入力できる（読み取り専用でなく、Invoke で編集コントロールが出る）。価格・在庫・明細金額は読み取り専用（実クライアントの実測。M13 の置き換え）</summary>
+        protected void ExpectCellsEditable(int row)
+        {
+            foreach (int col in new[] { ColUnit, ColDiscount, ColQuantity })
+            {
+                AutomationElement cell = this.LineCellEl(row, col);
+                Assert.That(Ui.CellReadOnly(cell), Is.False, "入力できない（読み取り専用）：行 " + row + " 列 " + col);
+                AutomationElement ed = Ui.EnterEdit(this.LinesGrid(), cell, FlaUI.Core.Definitions.ControlType.Edit);
+                Assert.That(ed, Is.Not.Null, "編集コントロールが出ない（編集を止めている）：行 " + row + " 列 " + col);
+                Ui.PostEscape(Ui.Hwnd(ed));
+                Assert.That(() => Ui.FindEditControl(this.LinesGrid(), FlaUI.Core.Definitions.ControlType.Edit) == null, Is.True.After(5000, 100), "編集コントロールが消えない（Esc の後）");
+            }
+        }
+
+        protected void ExpectCellsReadOnly(int row)
+        {
+            foreach (int col in new[] { ColPrice, ColStock, ColAmount })
+                Assert.That(Ui.CellReadOnly(this.LineCellEl(row, col)), Is.True, "入力できてしまう（出力のラベル。読み取り専用でない）：行 " + row + " 列 " + col);
+        }
+
+                protected void ExpectLineCount(int n) { this.Eventually(() => this.LineCount(), Is.EqualTo(n), "明細の行の数"); }
+
+        protected string LineProductText(int row) { return this.LineText(row, ColProduct); }
 
         protected void AddLineRow() { Ui.Invoke(this.C("btnAddLine")); this.App.AssertNoDialog(); }
 
-        protected void RemoveLineRow(int row) { Ui.Invoke(this.C("cmdLineRemove" + row)); this.App.AssertNoDialog(); }
+        protected void RemoveLineRow(int row) { Ui.Invoke(this.LineCellEl(row, ColRemove)); this.App.AssertNoDialog(); }
 
         /// <summary>行 n に商品を選び、数量を入れる（数量が null なら入れない）</summary>
         protected void FillLine(int row, Prod p, int? qty = null)
@@ -248,18 +404,17 @@ namespace WSClientWin_sample.E2ETests
             if (amount != null) this.ExpectText("lblLineAmount" + row, amount);
         }
 
-        /// <summary>項目の直下の違反（2.1 の lbl…Error の全部：受注情報 12 と明細の行の 4）のうち、nonEmpty に挙げたものだけが空でなく、ほかは空であること</summary>
+        /// <summary>項目の直下の違反（受注情報の lbl…Error の 12 件。明細の違反は表の下で読む）のうち、nonEmpty に挙げたものだけが空でなく、ほかは空であること</summary>
         protected void ExpectOnlyErrors(params string[] nonEmpty)
         {
             List<string> ids = new List<string> { "lblCustomerError", "lblEmployeeError", "lblOrderDateError", "lblRequiredDateError", "lblShipperError", "lblFreightError",
                 "lblShipNameError", "lblShipAddressError", "lblShipCityError", "lblShipRegionError", "lblShipPostalCodeError", "lblShipCountryError" };
-            for (int i = 1; i <= this.LineCount(); i++)
-                ids.AddRange(new[] { "lblLineProductError" + i, "lblLineUnitPriceError" + i, "lblLineDiscountError" + i, "lblLineQuantityError" + i });
             foreach (string id in ids)
             {
                 if (nonEmpty.Contains(id)) this.Eventually(() => this.T(id) ?? "", Is.Not.EqualTo(""), id + " が空");
                 else this.Eventually(() => this.T(id) ?? "", Is.EqualTo(""), id + " が空でない");
             }
+            this.ExpectNoLineErrors();   // 表の下の違反（決定 A-2）も 0 件
         }
 
         protected void ExpectTotals(string subtotal, string total)
@@ -323,8 +478,9 @@ namespace WSClientWin_sample.E2ETests
             foreach (string id in new[] { "ddlCustomer", "ddlEmployee", "ddlShipper", "txtOrderDate", "txtRequiredDate", "txtFreight",
                 "txtShipName", "txtShipAddress", "txtShipCity", "txtShipRegion", "txtShipPostalCode", "txtShipCountry" })
                 v.Add(id + "=" + (Ui.Text(this.C(id)) ?? ""));
-            for (int i = 1; i <= this.LineCount(); i++)
-                v.Add("L" + i + "=" + this.LineProductText(i) + "|" + this.T("txtLineUnitPrice" + i) + "|" + this.T("txtLineDiscount" + i) + "|" + this.T("txtLineQuantity" + i));
+            int lines = this.LineCount();
+            for (int i = 1; i <= lines; i++)
+                v.Add("L" + i + "=" + this.LineProductText(i) + "|" + this.LineText(i, ColUnit) + "|" + this.LineText(i, ColDiscount) + "|" + this.LineText(i, ColQuantity));
             return string.Join(";", v);
         }
 

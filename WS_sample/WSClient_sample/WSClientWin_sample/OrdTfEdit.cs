@@ -15,10 +15,13 @@
 //*  2026/12/15  実装役            新規作成（テスト先行の Red 用の土台。要素なし。機能は段 4 で作る）
 //*  2026/12/15  実装役            受注詳細（登録・編集）を実装（EV-ORD-301〜309。明細は行ごとのコントロール＝決定 1、
 //*                                項目の直下の違反は Label＝決定 2、呼び出し中の 2 回目の選択は捨てる＝決定 3）
+//*  2026/12/17  実装役            【段 2 の土台】明細入力表を、編集できる DataGridView（dgvLines）に置き換えた最小の土台（OrdTfEditGridCase5。
+//*                                列・読み込み・行の追加・保存の詰め・変更あり判定だけ。再計算・自動入力・検証・削除・選択肢の絞り込みは段 4）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
@@ -50,7 +53,7 @@ namespace WSClientWin_sample
 
     /// <summary>
     /// 受注詳細（登録・編集。SC-ORD-03）。呼び出し側（一覧の btnNew・詳細の btnEdit）が OrdTfEditInit を呼んで、戻り値を渡して開く。
-    /// 明細は行ごとのコントロール（決定 1）。金額の再計算・在庫の警告・重複の検査・変更の有無は P層。B層はサービス論理名で同期的に呼ぶ。
+    /// 明細は編集できる DataGridView（dgvLines。36 回目。土台）。金額の再計算・在庫の警告・重複の検査・変更の有無は P層。B層はサービス論理名で同期的に呼ぶ。
     /// </summary>
     public class OrdTfEdit : OrdTfBaseForm
     {
@@ -64,35 +67,6 @@ namespace WSClientWin_sample
         private const string MsgCancel = "入力内容は保存されません。よろしいですか？";
         private const string MsgOverwrite = "出荷先の入力を、顧客の既定値で上書きします。よろしいですか？";
         private const int RowHeight = 44;
-
-        /// <summary>明細の 1 行（行ごとのコントロール。名前は Relayout で行番号に振り直す）</summary>
-        private sealed class Line
-        {
-            public ComboBox Product = new ComboBox();
-            public TextBox Unit = new TextBox();
-            public TextBox Discount = new TextBox();
-            public Label Price = new Label();
-            public TextBox Quantity = new TextBox();
-            public Label Stock = new Label();
-            public Label Amount = new Label();
-            public Button Remove = new Button();
-            public Label ErrProduct = new Label();
-            public Label ErrUnit = new Label();
-            public Label ErrDiscount = new Label();
-            public Label ErrQuantity = new Label();
-
-            public int? CurrentProductId;   // 今選んでいる商品（空は null）
-            public int? StockValue;         // 在庫（空・商品マスタに無い行は null）
-            public bool Missing;            // 商品マスタに無い明細として選んでいるか
-            public int PrevIndex;           // 直前に確定した選択（重複・2 回目の選択を戻す先）
-            public decimal Amt;             // 最後に求めた明細金額
-
-            public int? OrigProductId;      // 読み込み時の商品（足した行は null）
-            public bool OrigMissing;        // 読み込み時に商品マスタに無かったか
-            public decimal? OrigUnit;
-            public decimal? OrigDiscount;
-            public int? OrigQuantity;
-        }
 
         #endregion
 
@@ -110,7 +84,9 @@ namespace WSClientWin_sample
         private bool dupError = false;
         private List<KeyValuePair<OrdTfMessageKind, string>> serverRows = new List<KeyValuePair<OrdTfMessageKind, string>>();
         private List<OrdTfOption> productOptions = new List<OrdTfOption>();
-        private readonly List<Line> lines = new List<Line>();
+        private readonly DataTable linesTable = new DataTable();
+        private readonly DataGridView dgvLines = new DataGridView();
+        private readonly DataTable productTable = new DataTable();
         private readonly List<int> deletedOriginals = new List<int>();
         private int lastCustomerIndex = 0;
         private bool cancelPending = false;
@@ -129,7 +105,7 @@ namespace WSClientWin_sample
         private readonly Label lblTotal = new Label();
         private readonly Button btnAddLine = new Button();
         private readonly Button btnCancel = new Button();
-        private readonly Panel pnlLines = new Panel();
+        private readonly Panel pnlLinesError = new Panel();
 
         private static readonly string[] ShipNames = { "ShipName", "ShipAddress", "ShipCity", "ShipRegion", "ShipPostalCode", "ShipCountry" };
         private static readonly string[] ShipCaptions = { "出荷先名称", "出荷先住所", "出荷先市区町村", "出荷先地域", "出荷先郵便番号", "出荷先国" };
@@ -195,14 +171,12 @@ namespace WSClientWin_sample
             this.btnAddLine.Text = "明細行追加";
             this.btnAddLine.SetBounds(10, 352, 110, 28);
             this.pnlContent.Controls.Add(this.btnAddLine);
-            string[] capNames = { "capLineProduct", "capLineUnitPrice", "capLineDiscount", "capLinePrice", "capLineQuantity", "capLineStock", "capLineAmount", "capLineOp" };
-            string[] capTexts = { "商品＊", "単価＊", "割引率＊", "価格", "数量＊", "在庫", "明細金額", "操作" };
-            int[] capX = { 10, 250, 340, 410, 500, 570, 640, 740 };
-            for (int i = 0; i < capNames.Length; i++) this.AddCaption(capTexts[i], capNames[i], capX[i], 386);
-            this.pnlLines.Name = "pnlLines";
-            this.pnlLines.AutoScroll = true;
-            this.pnlLines.SetBounds(10, 408, 970, RowHeight * 5 + 4);
-            this.pnlContent.Controls.Add(this.pnlLines);
+            this.BuildGrid();
+            this.dgvLines.SetBounds(10, 386, 970, 240);
+            this.pnlContent.Controls.Add(this.dgvLines);
+            this.pnlLinesError.Name = "pnlLinesError";
+            this.pnlLinesError.SetBounds(10, 630, 600, 60);
+            this.pnlContent.Controls.Add(this.pnlLinesError);
 
             // 金額（I17・I18）・キャンセル（B04。画面下部。遷移だけのボタンなのでフッタの外）
             this.AddCaption("小計", null, 620, 640);
@@ -314,12 +288,11 @@ namespace WSClientWin_sample
                 this.FillCombo(this.ddlEmployee, rv.EmployeeOptions);
                 this.FillCombo(this.ddlShipper, rv.ShipperOptions);
                 this.productOptions = rv.ProductOptions ?? new List<OrdTfOption>();
+                this.ResetProductTable();
                 this.ClearErrors();
                 this.dupError = false;
                 this.deletedOriginals.Clear();
-                foreach (Line l in this.lines) this.DisposeLine(l);
-                this.lines.Clear();
-                this.pnlLines.Controls.Clear();
+                this.linesTable.Rows.Clear();
 
                 if (this.mode == "new")
                 {
@@ -351,7 +324,6 @@ namespace WSClientWin_sample
                 this.lastCustomerIndex = this.ddlCustomer.SelectedIndex;
                 decimal f;
                 this.lastFreight = TryDecimal(this.txtFreight.Text, out f) && f >= 0 ? f : 0m;
-                this.Relayout();
                 this.RecalcAll();
                 this.loadedSnapshot = this.Snapshot();
             }
@@ -407,132 +379,88 @@ namespace WSClientWin_sample
 
         #endregion
 
-        #region 明細の行
+        #region 明細の行（編集できる DataGridView。土台：列・読み込み・行の追加だけ）
 
-        /// <summary>行を足す（el が null なら空行：割引率 0・数量 1。DEC-ORD-39）。読み込みの行は el から</summary>
+        private const string ColProduct = "ProductID", ColUnit = "UnitPrice", ColDiscount = "Discount", ColPrice = "Price",
+            ColQuantity = "Quantity", ColStock = "Stock", ColAmount = "Amount";
+
+        private void BuildGrid()
+        {
+            this.dgvLines.Name = "dgvLines";
+            this.dgvLines.AllowUserToAddRows = false;
+            this.dgvLines.AllowUserToDeleteRows = false;
+            this.dgvLines.AutoGenerateColumns = false;
+            this.dgvLines.RowHeadersVisible = true;
+            this.linesTable.Columns.Add(ColProduct, typeof(int)).AllowDBNull = true; foreach (string c in new[] { ColUnit, ColDiscount, ColPrice, ColQuantity, ColStock, ColAmount }) this.linesTable.Columns.Add(c, typeof(string));
+            this.linesTable.Columns.Add("OrigProductId", typeof(int));
+            this.linesTable.Columns.Add("OrigUnit", typeof(decimal));
+            this.linesTable.Columns.Add("OrigDiscount", typeof(decimal));
+            this.linesTable.Columns.Add("OrigQuantity", typeof(int));
+            foreach (string c in new[] { "OrigProductId", "OrigUnit", "OrigDiscount", "OrigQuantity" }) this.linesTable.Columns[c].AllowDBNull = true;
+            this.productTable.Columns.Add("Text", typeof(string));
+            this.productTable.Columns.Add("Value", typeof(int)).AllowDBNull = true;
+
+            DataGridViewComboBoxColumn cp = new DataGridViewComboBoxColumn();
+            cp.Name = "colLineProduct"; cp.HeaderText = "商品＊"; cp.DataPropertyName = ColProduct; cp.DataSource = this.productTable;
+            cp.DisplayMember = "Text"; cp.ValueMember = "Value"; cp.Width = 230; cp.FlatStyle = FlatStyle.Flat;
+            this.dgvLines.Columns.Add(cp);
+            this.AddTextColumn("colLineUnitPrice", "単価＊", ColUnit, 80, false);
+            this.AddTextColumn("colLineDiscount", "割引率＊", ColDiscount, 70, false);
+            this.AddTextColumn("colLinePrice", "価格", ColPrice, 80, true);
+            this.AddTextColumn("colLineQuantity", "数量＊", ColQuantity, 70, false);
+            this.AddTextColumn("colLineStock", "在庫", ColStock, 70, true);
+            this.AddTextColumn("colLineAmount", "明細金額", ColAmount, 100, true);
+            DataGridViewButtonColumn cr = new DataGridViewButtonColumn();
+            cr.Name = "colLineRemove"; cr.HeaderText = "操作"; cr.Text = "行削除"; cr.UseColumnTextForButtonValue = true; cr.Width = 90;
+            this.dgvLines.Columns.Add(cr);
+            this.dgvLines.DataSource = this.linesTable;
+            this.dgvLines.DataError += delegate (object s, DataGridViewDataErrorEventArgs e) { e.ThrowException = false; };
+        }
+
+        private void AddTextColumn(string name, string header, string prop, int width, bool readOnly)
+        {
+            DataGridViewTextBoxColumn c = new DataGridViewTextBoxColumn();
+            c.Name = name; c.HeaderText = header; c.DataPropertyName = prop; c.Width = width; c.ReadOnly = readOnly;
+            this.dgvLines.Columns.Add(c);
+        }
+
+        /// <summary>行を足す（el が null なら空行：割引率 0・数量 1。DEC-ORD-39）。読み込みの行は el から（バインドで入れる）</summary>
         private void AddLine(OrdTfEditLine el)
         {
-            Line l = new Line();
-            this.suppress++;
-            try
+            DataRow r = this.linesTable.NewRow();
+            r[ColProduct] = DBNull.Value; r[ColUnit] = ""; r[ColDiscount] = "0"; r[ColPrice] = ""; r[ColQuantity] = "1"; r[ColStock] = ""; r[ColAmount] = "";
+            if (el != null)
             {
-                l.Product.DropDownStyle = ComboBoxStyle.DropDownList;
-                l.Product.SetBounds(0, 0, 230, 24);
-                l.Unit.SetBounds(240, 0, 80, 22);
-                l.Discount.SetBounds(330, 0, 60, 22);
-                l.Quantity.SetBounds(490, 0, 60, 22);
-                this.StyleReadOnly(l.Price, 400, 0, 80);
-                this.StyleReadOnly(l.Stock, 560, 0, 60);
-                this.StyleReadOnly(l.Amount, 630, 0, 90);
-                l.Price.TextAlign = ContentAlignment.MiddleRight;
-                l.Amount.TextAlign = ContentAlignment.MiddleRight;
-                l.Stock.TextAlign = ContentAlignment.MiddleRight;
-                l.Remove.Text = "行削除";
-                l.Remove.SetBounds(730, 0, 80, 24);
-                l.Unit.Text = ""; l.Discount.Text = "0"; l.Quantity.Text = "1";
-                this.StyleError(l.ErrProduct, ""); this.StyleError(l.ErrUnit, ""); this.StyleError(l.ErrDiscount, ""); this.StyleError(l.ErrQuantity, "");
-                l.ErrProduct.SetBounds(0, 24, 230, 16); l.ErrUnit.SetBounds(240, 24, 80, 16); l.ErrDiscount.SetBounds(330, 24, 60, 16); l.ErrQuantity.SetBounds(490, 24, 60, 16);
-
-                // 商品の選択肢（先頭は空白。廃番でない商品）。読み込み時の廃番・商品マスタに無い商品は、その行の選択肢にだけ足して選択状態を保つ（OD-T3・DEC-ORD-76）
-                this.FillProductItems(l);
-                if (el != null)
-                {
-                    string v = el.ProductID.ToString(CultureInfo.InvariantCulture);
-                    bool inList = false;
-                    foreach (object o in l.Product.Items) if (((OrdTfComboItem)o).Value == v) inList = true;
-                    if (!inList) l.Product.Items.Add(new OrdTfComboItem(el.ProductName, v));
-                    SelectByValue(l.Product, v);
-                    l.CurrentProductId = el.ProductID;
-                    l.Missing = el.MissingProduct;
-                    l.OrigMissing = el.MissingProduct;
-                    l.StockValue = el.MissingProduct ? null : el.UnitsInStock;
-                    l.OrigProductId = el.ProductID;
-                    l.OrigUnit = el.UnitPrice; l.OrigDiscount = el.Discount; l.OrigQuantity = el.Quantity;
-                    l.Unit.Text = el.UnitPrice.ToString("0.####", CultureInfo.InvariantCulture);
-                    l.Discount.Text = el.Discount.ToString("0.####", CultureInfo.InvariantCulture);
-                    l.Quantity.Text = el.Quantity.ToString(CultureInfo.InvariantCulture);
-                    SetLabel(l.Stock, l.StockValue.HasValue ? l.StockValue.Value.ToString(CultureInfo.InvariantCulture) : "");
-                }
-                l.PrevIndex = l.Product.SelectedIndex;
+                string v = el.ProductID.ToString(CultureInfo.InvariantCulture);
+                bool inList = false;
+                foreach (DataRow p in this.productTable.Rows) if (p["Value"] != DBNull.Value && ((int)p["Value"]).ToString(CultureInfo.InvariantCulture) == v) inList = true;
+                if (!inList) this.productTable.Rows.Add(el.ProductName, el.ProductID);
+                r[ColProduct] = el.ProductID;
+                r[ColUnit] = el.UnitPrice.ToString("0.####", CultureInfo.InvariantCulture);
+                r[ColDiscount] = el.Discount.ToString("0.####", CultureInfo.InvariantCulture);
+                r[ColQuantity] = el.Quantity.ToString(CultureInfo.InvariantCulture);
+                r[ColStock] = el.MissingProduct || !el.UnitsInStock.HasValue ? "" : el.UnitsInStock.Value.ToString(CultureInfo.InvariantCulture);
+                r["OrigProductId"] = el.ProductID; r["OrigUnit"] = el.UnitPrice; r["OrigDiscount"] = el.Discount; r["OrigQuantity"] = el.Quantity;
             }
-            finally { this.suppress--; }
-
-            l.Product.SelectedIndexChanged += delegate { this.OnProductChanged(l); };
-            l.Unit.TextChanged += delegate { if (!this.Quiet()) this.OnLineText(l, "Unit"); };
-            l.Discount.TextChanged += delegate { if (!this.Quiet()) this.OnLineText(l, "Discount"); };
-            l.Quantity.TextChanged += delegate { if (!this.Quiet()) this.OnLineText(l, "Quantity"); };
-            l.Remove.Click += delegate { this.RemoveLine(l); };
-
-            foreach (Control c in new Control[] { l.Product, l.Unit, l.Discount, l.Price, l.Quantity, l.Stock, l.Amount, l.Remove, l.ErrProduct, l.ErrUnit, l.ErrDiscount, l.ErrQuantity })
-                this.pnlLines.Controls.Add(c);
-            this.lines.Add(l);
+            this.linesTable.Rows.Add(r);
         }
 
-        private void StyleReadOnly(Label l, int x, int y, int w)
+        /// <summary>商品の選択肢（先頭は空白。土台：読み込んだ行の商品だけ）</summary>
+        private void ResetProductTable()
         {
-            l.AutoSize = false;
-            l.TextAlign = ContentAlignment.MiddleLeft;
-            l.SetBounds(x, y, w, 20);
-            SetLabel(l, "");
+            this.productTable.Rows.Clear();
+            this.productTable.Rows.Add("", DBNull.Value);
         }
 
-        private void FillProductItems(Line l)
+        private static string Cell(DataRow r, string col)
         {
-            l.Product.Items.Clear();
-            foreach (OrdTfOption o in this.productOptions) l.Product.Items.Add(new OrdTfComboItem(o.Text, o.Value));
-            if (l.Product.Items.Count > 0) l.Product.SelectedIndex = 0;
-        }
-
-        private void DisposeLine(Line l)
-        {
-            foreach (Control c in new Control[] { l.Product, l.Unit, l.Discount, l.Price, l.Quantity, l.Stock, l.Amount, l.Remove, l.ErrProduct, l.ErrUnit, l.ErrDiscount, l.ErrQuantity })
-            {
-                this.pnlLines.Controls.Remove(c);
-                c.Dispose();
-            }
-        }
-
-        /// <summary>行の名前（1 始まり。詰めて振る）・位置・行削除の活性（2 行以上のとき。SC-ORD-03-B02）を振り直す</summary>
-        private void Relayout()
-        {
-            for (int i = 0; i < this.lines.Count; i++)
-            {
-                Line l = this.lines[i];
-                int n = i + 1;
-                int y = i * RowHeight;
-                l.Product.Name = "ddlLineProduct" + n;
-                l.Unit.Name = "txtLineUnitPrice" + n;
-                l.Discount.Name = "txtLineDiscount" + n;
-                l.Price.Name = "lblLinePrice" + n;
-                l.Quantity.Name = "txtLineQuantity" + n;
-                l.Stock.Name = "lblLineStock" + n;
-                l.Amount.Name = "lblLineAmount" + n;
-                l.Remove.Name = "cmdLineRemove" + n;
-                l.ErrProduct.Name = "lblLineProductError" + n;
-                l.ErrUnit.Name = "lblLineUnitPriceError" + n;
-                l.ErrDiscount.Name = "lblLineDiscountError" + n;
-                l.ErrQuantity.Name = "lblLineQuantityError" + n;
-                foreach (Control c in new Control[] { l.Product, l.Unit, l.Discount, l.Price, l.Quantity, l.Stock, l.Amount, l.Remove, l.ErrProduct, l.ErrUnit, l.ErrDiscount, l.ErrQuantity })
-                    c.Top = (c == l.ErrProduct || c == l.ErrUnit || c == l.ErrDiscount || c == l.ErrQuantity ? 24 : 0) + y;
-                l.Remove.Enabled = this.lines.Count >= 2;
-            }
-        }
-
-        private void RemoveLine(Line l)
-        {
-            if (this.lines.Count < 2) return;   // 明細は 1 行以上（ORD-T5。ボタンは非活性）
-            if (l.OrigProductId.HasValue) this.deletedOriginals.Add(l.OrigProductId.Value);
-            this.lines.Remove(l);
-            this.DisposeLine(l);
-            this.dupError = false;
-            this.Relayout();
-            this.RecalcAll();
-            this.RefreshMessages();
+            return r[col] == DBNull.Value ? "" : Convert.ToString(r[col], CultureInfo.InvariantCulture);
         }
 
         #endregion
 
         #region 再計算・メッセージ
+
 
         private static bool TryDecimal(string s, out decimal value)
         {
@@ -551,35 +479,13 @@ namespace WSClientWin_sample
         /// <summary>金額の再計算（DB アクセスなし。10 進数で、明細金額は小数第 3 位を四捨五入。共通仕様 3 節）。入力に違反のある行は再計算しない</summary>
         private void RecalcAll()
         {
-            decimal sub = 0m;
-            foreach (Line l in this.lines)
-            {
-                if (!l.CurrentProductId.HasValue)
-                {
-                    SetLabel(l.Price, ""); SetLabel(l.Amount, ""); l.Amt = 0m;
-                    continue;
-                }
-                decimal u, d; int q;
-                bool hasError = l.ErrUnit.Text != "" || l.ErrDiscount.Text != "" || l.ErrQuantity.Text != "";
-                if (!hasError)
-                {
-                    if (UnitOk(l.Unit.Text, out u) && DiscountOk(l.Discount.Text, out d) && QuantityOk(l.Quantity.Text, out q))
-                    {
-                        decimal price = u * (1m - d);
-                        decimal amount = Math.Round(price * q, 2, MidpointRounding.AwayFromZero);
-                        SetLabel(l.Price, ToMoney(Math.Round(price, 2, MidpointRounding.AwayFromZero)));
-                        SetLabel(l.Amount, ToMoney(amount));
-                        l.Amt = amount;
-                    }
-                    else { SetLabel(l.Price, ""); SetLabel(l.Amount, ""); l.Amt = 0m; }
-                }
-                sub += l.Amt;
-            }
-            SetLabel(this.lblSubtotal, ToMoney(sub));
-            SetLabel(this.lblTotal, ToMoney(sub + this.lastFreight));
+            // 土台：明細の再計算は置かない（段 4）。小計は 0、合計は送料
+            SetLabel(this.lblSubtotal, ToMoney(0m));
+            SetLabel(this.lblTotal, ToMoney(this.lastFreight));
         }
 
-        private void SetServerRows(List<KeyValuePair<OrdTfMessageKind, string>> rows)
+        private void SetServerRows
+(List<KeyValuePair<OrdTfMessageKind, string>> rows)
         {
             this.serverRows = rows;
             this.RefreshMessages();
@@ -590,22 +496,13 @@ namespace WSClientWin_sample
         {
             List<KeyValuePair<OrdTfMessageKind, string>> m = new List<KeyValuePair<OrdTfMessageKind, string>>(this.serverRows);
             if (this.dupError) m.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Error, MsgDup));
-            bool over = false, missing = false;
-            foreach (Line l in this.lines)
-            {
-                int q;
-                if (l.StockValue.HasValue && QuantityOk(l.Quantity.Text, out q) && q > l.StockValue.Value) over = true;
-                if (l.Missing) missing = true;
-            }
-            if (over) m.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Warning, MsgStock));
-            if (missing) m.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Warning, MsgMissing));
+            // 土台：在庫超過・商品マスタに無い明細の警告は置かない（段 4）
             this.SetMessages(m);
         }
 
         private void ClearErrors()
         {
             foreach (Label e in this.errors.Values) SetLabel(e, "");
-            foreach (Line l in this.lines) { SetLabel(l.ErrProduct, ""); SetLabel(l.ErrUnit, ""); SetLabel(l.ErrDiscount, ""); SetLabel(l.ErrQuantity, ""); }
         }
 
         /// <summary>送料の変更（EV-ORD-303）：違反なら項目の直下にエラーを出して再計算しない。空は 0 として扱う（DEC-ORD-01）</summary>
@@ -624,106 +521,14 @@ namespace WSClientWin_sample
             this.RecalcAll();
         }
 
-        /// <summary>明細の単価・割引率・数量の変更（EV-ORD-307）</summary>
-        private void OnLineText(Line l, string field)
-        {
-            decimal d; int q;
-            if (field == "Unit")
-            {
-                bool ok = UnitOk(l.Unit.Text, out d) || (l.Unit.Text ?? "").Trim() == "";
-                SetLabel(l.ErrUnit, ok ? "" : "単価は 0 以上の数値で指定してください。");
-            }
-            else if (field == "Discount")
-            {
-                SetLabel(l.ErrDiscount, DiscountOk(l.Discount.Text, out d) ? "" : "割引率は 0 以上 1 以下の数値で指定してください。");
-            }
-            else
-            {
-                SetLabel(l.ErrQuantity, QuantityOk(l.Quantity.Text, out q) ? "" : "数量は 1 以上の整数で指定してください。");
-            }
-            this.RecalcAll();
-            this.RefreshMessages();
-        }
-
         #endregion
 
         #region 商品・顧客の選択
-
-        /// <summary>明細の商品選択の変更（EV-ORD-306）。呼び出しの間の 2 回目の選択は捨て、1 回目の選択に戻す（決定 3）</summary>
-        private void OnProductChanged(Line l)
-        {
-            if (this.Quiet()) return;
-            if (this.IsBusy) { this.SetIndex(l.Product, l.PrevIndex); return; }
-            if (l.Product.SelectedIndex == l.PrevIndex) return;   // 同じ選択の通知が続けて来ても、1 回だけ処理する
-
-            OrdTfComboItem item = l.Product.SelectedItem as OrdTfComboItem;
-            string value = item == null ? "" : item.Value;
-            this.dupError = false;
-            SetLabel(l.ErrProduct, "");
-
-            // 手順 1：空に戻す（単価・在庫・価格・明細金額を空にする。サーバを呼ばない）
-            if (value == "")
-            {
-                l.CurrentProductId = null; l.StockValue = null; l.Missing = false; l.PrevIndex = l.Product.SelectedIndex;
-                this.SuppressedSetText(l.Unit, "");
-                SetLabel(l.Stock, "");
-                this.RecalcAll(); this.RefreshMessages();
-                return;
-            }
-            int pid = int.Parse(value, CultureInfo.InvariantCulture);
-
-            // 手順 2：重複（元に戻してエラー。サーバを呼ばない。OD-T1）
-            foreach (Line o in this.lines)
-            {
-                if (o != l && o.CurrentProductId.HasValue && o.CurrentProductId.Value == pid)
-                {
-                    this.SetIndex(l.Product, l.PrevIndex);
-                    this.dupError = true;
-                    this.RefreshMessages();
-                    return;
-                }
-            }
-
-            // 読み込み時に商品マスタに無かった商品の選び直し：読み込み時の行に戻す（商品の情報を取りに行かない。DEC-ORD-83）
-            if (l.OrigMissing && l.OrigProductId.HasValue && l.OrigProductId.Value == pid)
-            {
-                l.CurrentProductId = pid; l.Missing = true; l.StockValue = null; l.PrevIndex = l.Product.SelectedIndex;
-                SetLabel(l.Stock, "");
-                this.RecalcAll(); this.RefreshMessages();
-                return;
-            }
-
-            // 手順 3〜4：商品の情報を取り、単価・在庫を反映する（OD-T2）
-            this.RunGuarded(delegate
-            {
-                OrdTfParameterValue pv = new OrdTfParameterValue(this.Name, "-", "OrdTfProduct", "SQL", MyBaseControllerWin.UserInfo);
-                pv.ProductID = pid;
-                OrdTfReturnValue rv = this.CallBusiness(pv);
-                if (rv.ErrorFlag)
-                {
-                    this.BackToListWith(rv, null);   // ERR-NOTFOUND：保持された一覧状態の一覧へ（DEC-ORD-40）
-                    return;
-                }
-                l.CurrentProductId = pid; l.Missing = false; l.StockValue = rv.UnitsInStock; l.PrevIndex = l.Product.SelectedIndex;
-                this.SuppressedSetText(l.Unit, rv.UnitPrice.HasValue ? rv.UnitPrice.Value.ToString("0.####", CultureInfo.InvariantCulture) : "");
-                SetLabel(l.Stock, rv.UnitsInStock.HasValue ? rv.UnitsInStock.Value.ToString(CultureInfo.InvariantCulture) : "");
-                SetLabel(l.ErrUnit, "");
-                this.RecalcAll();
-                this.RefreshMessages();
-            });
-        }
 
         private void SetIndex(ComboBox combo, int index)
         {
             this.suppress++;
             try { combo.SelectedIndex = index; }
-            finally { this.suppress--; }
-        }
-
-        private void SuppressedSetText(TextBox t, string text)
-        {
-            this.suppress++;
-            try { t.Text = text; }
             finally { this.suppress--; }
         }
 
@@ -795,9 +600,7 @@ namespace WSClientWin_sample
         protected void UOC_btnAddLine_Click(RcFxEventArgs rcFxEventArgs)
         {
             this.AddLine(null);
-            this.Relayout();
             this.RecalcAll();
-            this.RefreshMessages();
         }
 
         /// <summary>保存（EV-ORD-308。SC-ORD-03-B03。メインボタン 1）</summary>
@@ -842,7 +645,8 @@ namespace WSClientWin_sample
                 this.txtOrderDate.Text, this.txtRequiredDate.Text, this.txtFreight.Text,
             };
             foreach (TextBox t in this.txtShip) v.Add(t.Text);
-            foreach (Line l in this.lines) { v.Add("L"); v.Add(ValueOf(l.Product)); v.Add(l.Unit.Text); v.Add(l.Discount.Text); v.Add(l.Quantity.Text); }
+            this.dgvLines.EndEdit();
+            foreach (DataRow r in this.linesTable.Rows) { v.Add("L"); v.Add(Cell(r, ColProduct)); v.Add(Cell(r, ColUnit)); v.Add(Cell(r, ColDiscount)); v.Add(Cell(r, ColQuantity)); }
             return string.Join("\u0001", v);
         }
 
@@ -893,12 +697,16 @@ namespace WSClientWin_sample
             pv.FreightText = this.txtFreight.Text;
             pv.ShipName = this.txtShip[0].Text; pv.ShipAddress = this.txtShip[1].Text; pv.ShipCity = this.txtShip[2].Text;
             pv.ShipRegion = this.txtShip[3].Text; pv.ShipPostalCode = this.txtShip[4].Text; pv.ShipCountry = this.txtShip[5].Text;
-            foreach (Line l in this.lines)
+            this.dgvLines.EndEdit();
+            foreach (DataRow r in this.linesTable.Rows)
             {
                 OrdTfSaveLine s = new OrdTfSaveLine();
-                s.ProductIDText = ValueOf(l.Product);
-                s.UnitPriceText = l.Unit.Text; s.DiscountText = l.Discount.Text; s.QuantityText = l.Quantity.Text;
-                s.OriginalProductID = l.OrigProductId; s.OriginalUnitPrice = l.OrigUnit; s.OriginalDiscount = l.OrigDiscount; s.OriginalQuantity = l.OrigQuantity;
+                s.ProductIDText = Cell(r, ColProduct);
+                s.UnitPriceText = Cell(r, ColUnit); s.DiscountText = Cell(r, ColDiscount); s.QuantityText = Cell(r, ColQuantity);
+                s.OriginalProductID = r["OrigProductId"] == DBNull.Value ? (int?)null : (int)r["OrigProductId"];
+                s.OriginalUnitPrice = r["OrigUnit"] == DBNull.Value ? (decimal?)null : (decimal)r["OrigUnit"];
+                s.OriginalDiscount = r["OrigDiscount"] == DBNull.Value ? (decimal?)null : (decimal)r["OrigDiscount"];
+                s.OriginalQuantity = r["OrigQuantity"] == DBNull.Value ? (int?)null : (int)r["OrigQuantity"];
                 pv.SaveLines.Add(s);
             }
             pv.DeletedProductIDs.AddRange(this.deletedOriginals);
@@ -984,19 +792,7 @@ namespace WSClientWin_sample
             Label target;
             if (this.errors.TryGetValue(key, out target)) { SetLabel(target, text); return; }
 
-            // Lines[i].ProductID・UnitPrice・Discount・Quantity
-            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(field, @"^Lines\[(\d+)\]\.(\w+)$");
-            if (!m.Success) return;
-            int idx = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
-            if (idx < 0 || idx >= this.lines.Count) return;
-            Line l = this.lines[idx];
-            switch (m.Groups[2].Value)
-            {
-                case "ProductID": SetLabel(l.ErrProduct, text); break;
-                case "UnitPrice": SetLabel(l.ErrUnit, text); break;
-                case "Discount": SetLabel(l.ErrDiscount, text); break;
-                case "Quantity": SetLabel(l.ErrQuantity, text); break;
-            }
+            // 土台：明細のセルの違反（Lines[i].*）は表示しない（段 4）
         }
 
         #endregion

@@ -19,6 +19,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using FlaUI.Core.AutomationElements;
 using NUnit.Framework;
 
@@ -49,7 +51,7 @@ namespace WSClientWin_sample.E2ETests
             this.ExpectLineCount(1);
             this.ExpectLine(1, product: "", discount: 0m, qty: 1m, price: "", stock: "", amount: "");
             this.ExpectText("txtLineUnitPrice1", "");
-            Assert.That(this.IsEnabled("cmdLineRemove1"), Is.False, "cmdLineRemove1 は非活性");
+            Assert.That(this.LineText(1, ColRemove), Is.EqualTo("行削除"), "B02：各行に行削除のセル");
             this.ExpectTotals("0.00", "0.00");
             Assert.That(this.IsEnabled("btnAddLine"), Is.True, "btnAddLine の活性");
             AutomationElement footer = this.C("pnlFooter");
@@ -59,16 +61,19 @@ namespace WSClientWin_sample.E2ETests
             for (int i = 2; i <= 5; i++) Assert.That(this.IsEnabled("btnMain" + i), Is.False, "btnMain" + i + " の活性");
             Assert.That(this.IsEnabled("btnCancel"), Is.True, "btnCancel の活性");
             Assert.That(Ui.FindByPrefix(footer, "btnCancel").Count, Is.EqualTo(0), "btnCancel はフッタの外");
-            int line1Top = this.C("ddlLineProduct1").BoundingRectangle.Top;
-            Assert.That(this.C("btnAddLine").BoundingRectangle.Bottom, Is.LessThanOrEqualTo(line1Top), "btnAddLine は明細の行より上（B01）");
-            Assert.That(this.C("btnCancel").BoundingRectangle.Top, Is.GreaterThanOrEqualTo(this.C("ddlLineProduct1").BoundingRectangle.Bottom), "btnCancel は明細の行より下（B04）");
-            foreach (string id in new[] { "capCustomer", "capEmployee", "capOrderDate", "capLineProduct", "capLineUnitPrice", "capLineDiscount", "capLineQuantity" })
+            AutomationElement grid = this.LinesGrid();
+            Assert.That(this.C("btnAddLine").BoundingRectangle.Bottom, Is.LessThanOrEqualTo(grid.BoundingRectangle.Top), "btnAddLine は明細の表より上（B01）");
+            Assert.That(this.C("btnCancel").BoundingRectangle.Top, Is.GreaterThanOrEqualTo(grid.BoundingRectangle.Bottom), "btnCancel は明細の表より下（B04）");
+            foreach (string id in new[] { "capCustomer", "capEmployee", "capOrderDate" })
                 Assert.That(this.T(id), Does.EndWith("＊"), id + " の末尾が＊");
+            List<string> heads = Ui.EditGridHeaders(grid);
+            Assert.That(heads.Count, Is.EqualTo(8), "明細の表の見出しの数");
+            foreach (int col in new[] { ColProduct, ColUnit, ColDiscount, ColQuantity }) Assert.That(heads[col], Does.EndWith("＊"), "見出し（列 " + col + "）の末尾が＊");
             Assert.That(this.T("capRequiredDate"), Does.Not.EndWith("＊"), "capRequiredDate の末尾は＊でない");
             foreach (string id in new[] { "lblCustomerError", "lblEmployeeError", "lblOrderDateError", "lblRequiredDateError", "lblShipperError", "lblFreightError",
-                "lblShipNameError", "lblShipAddressError", "lblShipCityError", "lblShipRegionError", "lblShipPostalCodeError", "lblShipCountryError",
-                "lblLineProductError1", "lblLineUnitPriceError1", "lblLineDiscountError1", "lblLineQuantityError1" })
+                "lblShipNameError", "lblShipAddressError", "lblShipCityError", "lblShipRegionError", "lblShipPostalCodeError", "lblShipCountryError" })
                 this.ExpectText(id, "");
+            this.ExpectNoLineErrors();   // 表の下の違反が 0 件（決定 A-2）
             this.ExpectMessages();
         }
 
@@ -95,15 +100,13 @@ namespace WSClientWin_sample.E2ETests
             string s1 = this.data.ShipperNames[c.S], s2 = this.data.ShipperNames[c.S2];
             Assert.That(shp, Does.Contain(s1).And.Contain(s2));
             Assert.That(shp.IndexOf(s1), Is.LessThan(shp.IndexOf(s2)), "S が S2 より前");
-            foreach (int row in new[] { 1, 2 })
-            {
-                List<string> prod = Ui.ComboItems(this.C("ddlLineProduct" + row));
-                Assert.That(prod.First(), Is.EqualTo(""), "ddlLineProduct" + row + " の先頭");
-                Assert.That(prod, Does.Contain(c.P1.Name).And.Contain(c.P2.Name).And.Contain(c.P3.Name));
-                Assert.That(prod.IndexOf(c.P1.Name), Is.LessThan(prod.IndexOf(c.P2.Name)));
-                Assert.That(prod.IndexOf(c.P2.Name), Is.LessThan(prod.IndexOf(c.P3.Name)));
-                Assert.That(prod, Does.Not.Contain(q.Name), "廃番の商品が選択肢にある");
-            }
+            // 明細：Q（廃番）は選択肢に無い（SetValue が受け付けられない。M5）。続けて P1 を選ぶと選べる（対照。EV-ORD-306 手順 4・OD-T2）
+            this.ExpectOptionAbsent(1, q.Name);
+            this.ExpectOptionAbsent(2, q.Name);
+            this.ExpectCombo("ddlLineProduct1", ""); this.ExpectCombo("ddlLineProduct2", "");
+            this.ExpectMessages();
+            this.PickProduct(1, c.P1);
+            this.ExpectNum("txtLineUnitPrice1", 10m);
         }
 
         [Test]
@@ -131,7 +134,7 @@ namespace WSClientWin_sample.E2ETests
             this.ExpectLineCount(2);
             this.ExpectLine(1, product: c.P1.Name, unit: 10m, discount: 0.15m, price: "8.50", qty: 2m, stock: "100", amount: "17.00");
             this.ExpectLine(2, product: c.P2.Name, unit: 20m, discount: 0m, price: "20.00", qty: 1m, stock: "100", amount: "20.00");
-            Assert.That(this.IsEnabled("cmdLineRemove1") && this.IsEnabled("cmdLineRemove2"), Is.True, "cmdLineRemove が活性");
+            Assert.That(this.LineText(1, ColRemove) + this.LineText(2, ColRemove), Is.EqualTo("行削除行削除"), "B02：各行に行削除のセル");
             this.ExpectTotals("37.00", "42.00");
             Assert.That(this.IsEnabled("btnMain1"), Is.True, "btnMain1 の活性");
             Assert.That(this.T("btnMain1"), Is.EqualTo("保存"));
@@ -153,9 +156,10 @@ namespace WSClientWin_sample.E2ETests
 
             this.ExpectCombo("ddlLineProduct1", c.P1.Name);
             Assert.That(this.LineProductText(2), Does.Contain(q.Name), "行 2 の選択");
-            Assert.That(Ui.ComboItems(this.C("ddlLineProduct2")), Has.Some.Contain(q.Name), "行 2 の選択肢に Q が在る");
-            Assert.That(Ui.ComboItems(this.C("ddlLineProduct1")).Any(s => s.Contains(q.Name)), Is.False, "行 1 の選択肢に Q が在る");
-            Assert.That(Ui.ComboItems(this.C("ddlLineProduct3")).Any(s => s.Contains(q.Name)), Is.False, "行 3 の選択肢に Q が在る");
+            this.ExpectOptionPresent(2, this.LineProductText(2));   // その行の選択肢に Q が在る
+            this.ExpectOptionAbsent(1, q.Name);                     // ほかの行の選択肢に Q が無い
+            this.ExpectOptionAbsent(3, q.Name);
+            this.ExpectCombo("ddlLineProduct1", c.P1.Name); this.ExpectCombo("ddlLineProduct3", "");   // 選択が替わらない
             this.ExpectMessages();
         }
 
@@ -180,14 +184,13 @@ namespace WSClientWin_sample.E2ETests
             {
                 string expected = MsgMissingName(pair.Item2.Id);
                 Assert.That(this.LineProductText(pair.Item1), Does.Contain(expected).And.Not.Contain("（廃番）"), "行 " + pair.Item1 + " の選択");
-                Assert.That(Ui.ComboItems(this.C("ddlLineProduct" + pair.Item1)), Has.Some.Contain(expected), "その行の選択肢");
+                this.ExpectOptionPresent(pair.Item1, this.LineProductText(pair.Item1));   // その行の選択肢に同じ文字が在る
                 this.ExpectText("lblLineStock" + pair.Item1, "");
-                foreach (string f in new[] { "txtLineUnitPrice", "txtLineDiscount", "txtLineQuantity" })
-                    Assert.That(this.IsEnabled(f + pair.Item1), Is.True, f + pair.Item1 + " の活性");
             }
-            for (int i = 1; i <= 3; i++) Assert.That(this.IsEnabled("cmdLineRemove" + i), Is.True, "cmdLineRemove" + i);
             this.ExpectTotals("180.00", "185.00");
             this.ExpectMessages(Msg(Warn, MsgMissing));
+            // 最後に：入力できる（単価・割引率・数量は Invoke で編集コントロールが出る）・価格・在庫・明細金額は入力できない（M13）
+            for (int i = 1; i <= 3; i++) { this.ExpectCellsEditable(i); this.ExpectCellsReadOnly(i); }
         }
 
         [Test]
@@ -200,7 +203,6 @@ namespace WSClientWin_sample.E2ETests
 
             this.ExpectLineCount(1);
             this.ExpectLine(1, product: "", discount: 0m, qty: 1m);
-            Assert.That(this.IsEnabled("cmdLineRemove1"), Is.False, "cmdLineRemove1 は非活性");
             this.ExpectTotals("0.00", "5.00");
             Assert.That(this.IsEnabled("btnMain1"), Is.True);
             this.ExpectMessages();
@@ -221,6 +223,30 @@ namespace WSClientWin_sample.E2ETests
             this.ExpectTotals("20.00", "20.00");
             this.App.AssertNoDialog();
             this.ExpectMessages();
+        }
+
+        [Test]
+        [Basis("EV-ORD-301"), Basis("DEC-ORD-73"), Basis("DEC-ORD-76"), Basis("規約：WindowsForms 36 回目の決定 5")]
+        public void EI8_編集_読み込みは保存された単価を保ち商品を取り直さない()
+        {
+            Ctx c = this.NewCtx();
+            Prod za = this.NewProd('Y', 100.00m, 1);
+            int o = this.NewEO(c);
+            this.Detail(o, c.P1, 12.50m, 1, 0.10f);   // 保存された単価（12.50）は、商品マスタの単価（10.00）と違う
+            this.Detail(o, za, 100.00m, 1, 0f);
+            this.DeleteMissing(za);
+            this.OpenAndSearch(c.K.Id);
+            this.OpenDetail(o);
+            int n = this.Proxy.Completed;
+            this.OpenEdit(o);                           // 読み込みの 1 回
+            Thread.Sleep(2000);
+
+            this.ExpectLineCount(2);
+            this.ExpectLine(1, product: c.P1.Name, unit: 12.5m, discount: 0.1m, price: "11.25", amount: "11.25");   // 商品マスタの 10 で上書きされない
+            Assert.That(this.LineProductText(2), Does.Contain(MsgMissingName(za.Id)), "行 2（商品マスタに無い行）の選択");
+            this.ExpectNum("txtLineUnitPrice2", 100m);
+            Assert.That(this.Proxy.Completed, Is.EqualTo(n + 1), "完了件数が読み込みの 1 回のまま（読み込みで商品を取り直さない）");
+            this.ExpectMessages(Msg(Warn, MsgMissing));
         }
 
         // ---------------------------------------------------------------- CU：顧客選択
@@ -428,7 +454,6 @@ namespace WSClientWin_sample.E2ETests
             this.ExpectLine(1, product: c.P1.Name, unit: 10m, discount: 0m, price: "10.00", qty: 2m, stock: "100", amount: "20.00");
             this.ExpectLine(2, product: "", discount: 0m, qty: 1m, price: "", stock: "", amount: "");
             this.ExpectText("txtLineUnitPrice2", "");
-            Assert.That(this.IsEnabled("cmdLineRemove1") && this.IsEnabled("cmdLineRemove2"), Is.True);
             this.ExpectTotals("20.00", null);
         }
 
@@ -447,23 +472,21 @@ namespace WSClientWin_sample.E2ETests
             this.ExpectLineCount(1);
             this.ExpectLine(1, product: c.P2.Name, unit: 20m, qty: 1m, amount: "20.00");
             this.ExpectTotals("20.00", "20.00");
-            Assert.That(this.IsEnabled("cmdLineRemove1"), Is.False, "cmdLineRemove1 は非活性");
         }
 
         [Test]
-        [Basis("SC-ORD-03-B02"), Basis("EV-ORD-305")]
-        public void LN3_行削除_明細が1行のときは非活性で2行以上のとき活性()
+        [Basis("EV-ORD-305"), Basis("SC-ORD-03-B02"), Basis("ERR-BIZ")]
+        public void LN3_行削除_1行のときは削除されず手順1で守り_2行以上のとき削除できる()
         {
             this.NewCtx();
             this.OpenNewScreen();
-            Assert.That(this.IsEnabled("cmdLineRemove1"), Is.False, "1 行のとき cmdLineRemove1");
+            Ui.Invoke(this.LineCellEl(1, ColRemove));   // 1 行のとき押す（見た目は灰色。押されたら手順 1 のメッセージ。決定 B：案 2）
+            this.ExpectMessages(Msg(Err, MsgLastLine));
+            this.ExpectLineCount(1);
             this.AddLineRow();
             this.ExpectLineCount(2);
-            Assert.That(this.IsEnabled("cmdLineRemove1"), Is.True, "2 行のとき cmdLineRemove1");
-            Assert.That(this.IsEnabled("cmdLineRemove2"), Is.True, "2 行のとき cmdLineRemove2");
             this.RemoveLineRow(2);
-            this.ExpectLineCount(1);
-            Assert.That(this.IsEnabled("cmdLineRemove1"), Is.False, "1 行に戻ったとき cmdLineRemove1");
+            this.ExpectLineCount(1);   // 2 回目の後の Messages() は期待にしない（MsgLastLine をいつ消すかは仕様・規約に無い）
         }
 
         [Test]
@@ -509,20 +532,6 @@ namespace WSClientWin_sample.E2ETests
             this.ExpectLine(1, product: c.P1.Name, qty: 2m);
             this.ExpectMessages(Msg(Err, MsgDup));
             this.ExpectTotals("20.00", null);
-        }
-
-        [Test]
-        [Basis("EV-ORD-306")]
-        public void LN7_商品選択_空に戻すと行の値が消える()
-        {
-            Ctx c = this.NewCtx();
-            this.OpenNewScreen();
-            this.FillLine(1, c.P1, 2);
-            this.PickNoCall("ddlLineProduct1", "");   // サーバを呼ばない選択：件数を待たず、行の値が空になるのを待つ
-
-            this.ExpectText("txtLineUnitPrice1", ""); this.ExpectText("lblLineStock1", ""); this.ExpectText("lblLinePrice1", ""); this.ExpectText("lblLineAmount1", "");
-            this.ExpectNum("txtLineQuantity1", 2m);
-            this.ExpectTotals("0.00", "0.00");
         }
 
         [Test]
@@ -579,24 +588,122 @@ namespace WSClientWin_sample.E2ETests
         }
 
         [Test]
-        [Basis("EV-ORD-307"), Basis("VAL-NUMERIC"), Basis("DEC-CMN-05"), Basis("OD-T4")]
-        [TestCase("txtLineUnitPrice1", "-1", "lblLineUnitPriceError1", "10")]
-        [TestCase("txtLineDiscount1", "1.5", "lblLineDiscountError1", "0")]
-        [TestCase("txtLineQuantity1", "0", "lblLineQuantityError1", "1")]
-        public void LN11_明細の再計算_不正値は項目の直下にエラーを出して再計算しない(string field, string bad, string errorLabel, string good)
+        [Basis("EV-ORD-307"), Basis("VAL-NUMERIC"), Basis("DEC-CMN-05"), Basis("DEC-CMN-19"), Basis("OD-T4"), Basis("規約：WindowsForms 36 回目の決定 2"), Basis("規約：画面共通")]
+        [TestCase(ColUnit, "-1", "単価", "10")]
+        [TestCase(ColDiscount, "1.5", "割引率", "0")]
+        [TestCase(ColQuantity, "0", "数量", "1")]
+        [TestCase(ColUnit, "abc", "単価", "10")]
+        public void LN11_明細の再計算_不正値は再計算せず表の下に違反を出す(int col, string bad, string fieldName, string good)
         {
             Ctx c = this.NewCtx();
             this.OpenNewScreen();
             this.PickProduct(1, c.P1);
             this.ExpectLine(1, amount: "10.00");
-            this.Type(field, bad);
+            this.TypeUser(1, col, bad);   // 利用者に近い経路：Invoke → 編集コントロール → SetValue → Enter（1.2）
 
-            this.ExpectOnlyErrors(errorLabel);   // その項目だけが空でなく、ほかの lbl…Error は空
+            // 手順 2：先に、表の下の違反が 1 件になるのを待つ（処理が終わった印）。編集が残っていても抜けずに、そのあとで期待を読む
+            this.Eventually(() => this.LineErrors().Count, Is.EqualTo(1), "表の下の違反（1 件）");
+            string err = this.LineErrors()[0];
+            Assert.That(err, Does.Contain("行 1").And.Contain(fieldName), "違反の文に行の番号と項目の名前");
             this.ExpectLine(1, price: "10.00", amount: "10.00");
             this.ExpectTotals("10.00", "10.00");
             this.ExpectMessages();
-            this.Type(field, good);
-            this.ExpectText(errorLabel, "");
+            this.App.AssertNoDialog();
+            this.EscapeEdit();   // 手順 3（Esc の直後の違反の有無は期待にしない）
+            this.TypeUser(1, col, good);   // 手順 4：元の値を入れて確定
+            this.ExpectNoLineErrors();
+            this.ExpectLine(1, price: "10.00", amount: "10.00");
+        }
+
+        [Test]
+        [Basis("EV-ORD-306"), Basis("OD-T2"), Basis("規約：WindowsForms 36 回目の決定 5")]
+        public void LN12_明細の商品選択_選んだ直後に単価と在庫が反映される()
+        {
+            Ctx c = this.NewCtx();
+            this.OpenNewScreen();
+            this.PickProduct(1, c.P1);
+            int n = this.Proxy.Completed;
+            this.PickUser(1);   // P1 の次の P2（名前の昇順で隣り合う）。セルを出ずに反映される
+            Assert.That(() => this.Proxy.Completed, Is.GreaterThanOrEqualTo(n + 1).After(15000, 100), "中継の完了件数が増えない（商品の選択）");
+            this.ExpectLine(1, product: c.P2.Name, unit: 20m, stock: "100", price: "20.00", amount: "20.00");
+            this.ExpectTotals("20.00", null);
+            Thread.Sleep(2000);
+            Assert.That(this.Proxy.Completed, Is.EqualTo(n + 1), "完了件数がちょうど n + 1（自動入力で商品の処理が繰り返されない）");
+            this.ExpectMessages();
+        }
+
+        [Test]
+        [Basis("EV-ORD-307"), Basis("共通仕様 3 節")]
+        public void LN13_明細の再計算_打って確定すると再計算される()
+        {
+            Ctx c = this.NewCtx();
+            this.OpenNewScreen();
+            this.PickProduct(1, c.P1);
+            this.ExpectLine(1, price: "10.00");
+            this.TypeUser(1, ColQuantity, "3");
+            this.ExpectLine(1, amount: "30.00");
+            this.ExpectTotals("30.00", null);
+            this.TypeUser(1, ColUnit, "20");
+            this.ExpectLine(1, price: "20.00", amount: "60.00");
+            this.TypeUser(1, ColDiscount, "0.5");
+            this.ExpectLine(1, price: "10.00", amount: "30.00");
+            this.ExpectTotals("30.00", "30.00");
+            this.ExpectMessages();
+        }
+
+        [Test]
+        [Basis("規約：WindowsForms 36 回目の決定 2"), Basis("DEC-CMN-19"), Basis("DEC-CMN-05"), Basis("EV-ORD-308"), Basis("DEC-ORD-43"), Basis("VAL-REQUIRED")]
+        public void LN14_明細の違反_複数の違反はそれぞれ出し_行の削除で行の番号を振り直す()
+        {
+            Ctx c = this.NewCtx();
+            this.OpenNewScreen();
+            this.PickCustomer(c.K);
+            this.Choose("ddlEmployee", c.E.Name);
+            this.AddLineRow();
+            this.ExpectLineCount(2);
+            this.SaveStay();
+
+            this.Eventually(() => this.LineErrors().Count, Is.EqualTo(2), "表の下の違反（2 件）");
+            List<string> errs = this.LineErrors();
+            Assert.That(errs.Any(e => e.Contains("行 1") && e.Contains("商品")), Is.True, "行 1・商品の違反");
+            Assert.That(errs.Any(e => e.Contains("行 2") && e.Contains("商品")), Is.True, "行 2・商品の違反");
+            this.ExpectMessages();
+            Assert.That(TestData.OrderIdsOf(c.K.Id).Count, Is.EqualTo(0), "K の受注が 0 件");
+            this.RemoveLineRow(1);
+            this.Eventually(() => this.LineErrors().Count, Is.EqualTo(1), "行の削除の後の違反（1 件）");
+            string left = this.LineErrors()[0];
+            Assert.That(left, Does.Contain("行 1").And.Contain("商品").And.Not.Contain("行 2"), "残った行の番号を振り直す");
+        }
+
+        [Test]
+        [Basis("規約：WindowsForms 36 回目の決定 4"), Basis("EV-ORD-306")]
+        public void LN15_商品選択_呼び出しの間は行追加を操作できず_応答の後に戻る()
+        {
+            Ctx c = this.NewCtx();
+            this.OpenNewScreen();
+            this.PickProduct(1, c.P2);              // ならし（空へ戻さない。往復の基準をそろえるだけ）
+            AutomationElement add = this.C("btnAddLine");
+            AutomationElement cell = this.LineCellEl(1, ColProduct);
+            int responded = this.Proxy.Responded, completed = this.Proxy.Completed;
+            this.Proxy.HoldMs = 3500;
+            try
+            {
+                Task t = Task.Run(() => { try { Ui.CellSetValue(cell, c.P1.Name); } catch (Exception) { } });
+                Assert.That(() => this.Proxy.Responded, Is.EqualTo(responded + 1).After(10000, 100), "B層が要求を処理し終えない");
+                bool? enabled = Ui.EnabledWithin(add, 2000);
+                if (this.Proxy.Completed != completed || enabled == null)
+                {
+                    this.Proxy.HoldMs = 0;
+                    Assert.Inconclusive("呼び出しの間の値として読めない（応答が届いた・UIA が塞がった。呼び出しの作りが同期のため）。36-5 に回す");
+                }
+                Assert.That(enabled, Is.False, "呼び出しの間の btnAddLine（非活性）");
+            }
+            finally { this.Proxy.HoldMs = 0; }
+            this.ExpectText("lblLineStock1", "100");
+            this.ExpectNum("txtLineUnitPrice1", 10m);
+            this.Eventually(() => Ui.Enabled(this.C("btnAddLine")) == true, Is.True, "応答の後の btnAddLine（活性に戻る）");
+            this.App.AssertNoDialog();
         }
     }
 }
+

@@ -290,11 +290,11 @@ namespace WSClientWin_sample.E2ETests
             Assert.That(m, Does.Contain(Msg(Err, MsgDiscontinued)));
             Assert.That(m.All(x => x.StartsWith(Err + "：")), Is.True, "すべてエラー");
             Assert.That(m.Count(x => x != Msg(Err, MsgDiscontinued) && x.Length > (Err + "：").Length), Is.EqualTo(1), "もう 1 件は空でない別の文言");
-            this.ExpectOnlyErrors();   // lbl…Error がすべて空（受注情報 12・明細の行 4）
+            this.ExpectOnlyErrors();   // lbl…Error（受注情報 12）がすべて空・表の下の違反が 0 件
             this.ExpectCombo("ddlCustomer", c.K.Name); this.ExpectCombo("ddlEmployee", c.E.Name);
             this.ExpectText("txtOrderDate", "2197/04/02"); this.ExpectText("txtRequiredDate", "2197/04/01");
             Assert.That(this.LineProductText(1), Does.Contain(p.Name), "廃番にした P の選択が残る");
-            Assert.That(Ui.ComboItems(this.C("ddlLineProduct1")), Has.Some.Contain(p.Name), "その行の選択肢に P が在る");
+            this.ExpectOptionPresent(1, this.LineProductText(1));   // その行の選択肢に P が在る
             Assert.That(TestData.CountOrdersOfCustomer(c.K.Id), Is.EqualTo(0));
         }
 
@@ -318,13 +318,13 @@ namespace WSClientWin_sample.E2ETests
             this.ExpectText("lblOrderId", Id(o));
             this.ExpectMessages(Msg(Err, MsgDiscontinued));
             Assert.That(this.LineProductText(row), Does.Contain(target.Name), "その行の選択が残る");
-            Assert.That(Ui.ComboItems(this.C("ddlLineProduct" + row)), Has.Some.Contain(target.Name), "その行の選択肢に在る");
+            this.ExpectOptionPresent(row, this.LineProductText(row));   // その行の選択肢に在る
             Assert.That(TestData.GetOrder(o).ShipCity, Is.EqualTo("Chuo"));
             Assert.That(TestData.GetDetails(o).Select(x => x.ProductID).ToList(), Is.EqualTo(new List<int> { c.P1.Id }), "DB の明細は P1 のまま");
         }
 
         [Test]
-        [Basis("EV-ORD-308"), Basis("ERR-VALIDATION"), Basis("VAL-REQUIRED"), Basis("DEC-CMN-04"), Basis("DEC-CMN-05"), Basis("DEC-ORD-43"), Basis("DEC-ORD-30"), Basis("DEC-ORD-31")]
+        [Basis("EV-ORD-308"), Basis("ERR-VALIDATION"), Basis("VAL-REQUIRED"), Basis("DEC-CMN-04"), Basis("DEC-CMN-05"), Basis("DEC-ORD-43"), Basis("DEC-ORD-30"), Basis("DEC-ORD-31"), Basis("DEC-CMN-19"), Basis("規約：WindowsForms 36 回目の決定 2")]
         public void SV12_保存_項目単位は項目の直下_関連チェックは共通メッセージ領域に出て留まり直せば保存できる()
         {
             Ctx c = this.NewCtx();
@@ -335,7 +335,9 @@ namespace WSClientWin_sample.E2ETests
             this.SaveStay();
 
             this.ExpectText("lblOrderId", NewLabel);
-            foreach (string e in new[] { "lblEmployeeError", "lblLineProductError1" }) this.Eventually(() => this.T(e), Is.Not.EqualTo(""), e);
+            this.Eventually(() => this.T("lblEmployeeError"), Is.Not.EqualTo(""), "lblEmployeeError");
+            this.Eventually(() => this.LineErrors().Count, Is.EqualTo(1), "表の下の違反（商品が空の行 1）");
+            Assert.That(this.LineErrors()[0], Does.Contain("行 1").And.Contain("商品"), "違反の文に行の番号と項目の名前");
             foreach (string e in new[] { "lblCustomerError", "lblOrderDateError", "lblRequiredDateError" }) this.ExpectText(e, "");
             this.Eventually(() => this.Messages().Count, Is.EqualTo(1), "共通メッセージ領域の行（関連チェックの 1 件）");
             string m = this.Messages()[0];
@@ -440,7 +442,8 @@ namespace WSClientWin_sample.E2ETests
             Ctx c = this.NewCtx();
             Prod za;
             int o = this.OpenMsEdit(c, out za);
-            string missing = Ui.ComboItems(this.C("ddlLineProduct2")).First(s => s.Contains(MsgMissingName(za.Id)));
+            string missing = this.LineProductText(2);   // 読み込み時の行の選択の文字（MsgMissingName を含む）
+            Assert.That(missing, Does.Contain(MsgMissingName(za.Id)));
             this.PickProduct(2, c.P2);
             this.Type("txtLineUnitPrice2", "25");
             this.Type("txtLineQuantity2", "2");

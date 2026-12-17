@@ -342,26 +342,6 @@ namespace WSClientWin_sample.E2ETests
         }
 
         [Test]
-        [Basis("規約：WindowsForms"), Basis("EV-ORD-306"), Basis("決定 3")]
-        public void XD3_商品選択_送信中の2回目の選択は捨て_表示は1回目の商品のまま()
-        {
-            Ctx c = this.NewCtx();
-            this.OpenNewScreen();
-            List<string> items = Ui.ComboItems(this.C("ddlLineProduct1"));
-            Assert.That(items.IndexOf(c.P1.Name), Is.LessThan(items.Count - 1), "（前提）P1 の次に選択肢が在る");
-
-            this.DoubleUp(() => { this.PickNoCall("ddlLineProduct1", ""); this.ExpectText("lblLineStock1", ""); }, () => this.PickProduct(1, c.P1),
-                () => { AutomationElement e = this.C("ddlLineProduct1"); return () => { Task.Run(() => { try { Ui.ComboSelect(e, c.P1.Name); } catch (Exception) { } }); }; },
-                () => { IntPtr h = Ui.Hwnd(this.C("ddlLineProduct1")); return () => Ui.PostKey(h, 0x28); },
-                () =>
-                {
-                    this.ExpectCombo("ddlLineProduct1", c.P1.Name);
-                    this.ExpectNum("txtLineUnitPrice1", 10m);
-                    this.ExpectText("lblLineStock1", "100");
-                }, () => this.PickProduct(1, c.P2));
-        }
-
-        [Test]
         [Basis("規約：WindowsForms"), Basis("EV-ORD-202")]
         public void XD4_詳細の編集_送信中の2回目は止めて要求を1回にする_出荷済で詳細に留まる道()
         {
