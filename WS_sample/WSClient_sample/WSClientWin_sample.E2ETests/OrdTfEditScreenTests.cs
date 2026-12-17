@@ -238,6 +238,7 @@ namespace WSClientWin_sample.E2ETests
             this.OpenAndSearch(c.K.Id);
             this.OpenDetail(o);
             this.OpenEdit(o);                           // 詳細の読み直し 1 回と編集の読み込み 1 回が終わるまで
+            Assert.That(() => this.Proxy.Received == this.Proxy.Completed, Is.True.After(10000, 100), "中継に未完了の要求が残っている（受信件数と完了件数が等しくならない）");
             int m = this.Proxy.Completed;
             Thread.Sleep(2000);
 
