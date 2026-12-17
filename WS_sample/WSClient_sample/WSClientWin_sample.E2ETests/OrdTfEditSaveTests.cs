@@ -336,8 +336,10 @@ namespace WSClientWin_sample.E2ETests
 
             this.ExpectText("lblOrderId", NewLabel);
             this.Eventually(() => this.T("lblEmployeeError"), Is.Not.EqualTo(""), "lblEmployeeError");
-            this.Eventually(() => this.LineErrors().Count, Is.EqualTo(1), "表の下の違反（商品が空の行 1）");
-            Assert.That(this.LineErrors()[0], Does.Contain("行 1").And.Contain("商品"), "違反の文に行の番号と項目の名前");
+            this.Eventually(() => this.LineErrors().Count, Is.EqualTo(2), "表の下の違反（商品が空の行 1：商品と単価）");
+            List<string> lineErrs = this.LineErrors();
+            Assert.That(lineErrs.Count(e => e.Contains("行 1") && e.Contains("商品")), Is.EqualTo(1), "違反の文に行の番号と項目の名前（商品）");
+            Assert.That(lineErrs.Count(e => e.Contains("行 1") && e.Contains("単価")), Is.EqualTo(1), "違反の文に行の番号と項目の名前（単価）");
             foreach (string e in new[] { "lblCustomerError", "lblOrderDateError", "lblRequiredDateError" }) this.ExpectText(e, "");
             this.Eventually(() => this.Messages().Count, Is.EqualTo(1), "共通メッセージ領域の行（関連チェックの 1 件）");
             string m = this.Messages()[0];

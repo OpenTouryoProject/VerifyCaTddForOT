@@ -237,15 +237,15 @@ namespace WSClientWin_sample.E2ETests
             this.DeleteMissing(za);
             this.OpenAndSearch(c.K.Id);
             this.OpenDetail(o);
-            int n = this.Proxy.Completed;
-            this.OpenEdit(o);                           // 読み込みの 1 回
+            this.OpenEdit(o);                           // 詳細の読み直し 1 回と編集の読み込み 1 回が終わるまで
+            int m = this.Proxy.Completed;
             Thread.Sleep(2000);
 
             this.ExpectLineCount(2);
             this.ExpectLine(1, product: c.P1.Name, unit: 12.5m, discount: 0.1m, price: "11.25", amount: "11.25");   // 商品マスタの 10 で上書きされない
             Assert.That(this.LineProductText(2), Does.Contain(MsgMissingName(za.Id)), "行 2（商品マスタに無い行）の選択");
             this.ExpectNum("txtLineUnitPrice2", 100m);
-            Assert.That(this.Proxy.Completed, Is.EqualTo(n + 1), "完了件数が読み込みの 1 回のまま（読み込みで商品を取り直さない）");
+            Assert.That(this.Proxy.Completed, Is.EqualTo(m), "完了件数が、編集を開いた後のまま増えない（読み込みで商品を取り直さない）");
             this.ExpectMessages(Msg(Warn, MsgMissing));
         }
 
@@ -663,16 +663,19 @@ namespace WSClientWin_sample.E2ETests
             this.ExpectLineCount(2);
             this.SaveStay();
 
-            this.Eventually(() => this.LineErrors().Count, Is.EqualTo(2), "表の下の違反（2 件）");
+            this.Eventually(() => this.LineErrors().Count, Is.EqualTo(4), "表の下の違反（4 件：行 1・行 2 のそれぞれに商品と単価）");
             List<string> errs = this.LineErrors();
-            Assert.That(errs.Any(e => e.Contains("行 1") && e.Contains("商品")), Is.True, "行 1・商品の違反");
-            Assert.That(errs.Any(e => e.Contains("行 2") && e.Contains("商品")), Is.True, "行 2・商品の違反");
+            foreach (string row in new[] { "行 1", "行 2" })
+                foreach (string item in new[] { "商品", "単価" })
+                    Assert.That(errs.Count(e => e.Contains(row) && e.Contains(item)), Is.EqualTo(1), row + "・" + item + "の違反");
             this.ExpectMessages();
             Assert.That(TestData.OrderIdsOf(c.K.Id).Count, Is.EqualTo(0), "K の受注が 0 件");
             this.RemoveLineRow(1);
-            this.Eventually(() => this.LineErrors().Count, Is.EqualTo(1), "行の削除の後の違反（1 件）");
-            string left = this.LineErrors()[0];
-            Assert.That(left, Does.Contain("行 1").And.Contain("商品").And.Not.Contain("行 2"), "残った行の番号を振り直す");
+            this.Eventually(() => this.LineErrors().Count, Is.EqualTo(2), "行の削除の後の違反（2 件：行 1 の商品と単価）");
+            List<string> left = this.LineErrors();
+            Assert.That(left.All(e => e.Contains("行 1") && !e.Contains("行 2")), Is.True, "残った行の番号を振り直す（どちらも行 1。行 2 を含む文は無い）");
+            Assert.That(left.Count(e => e.Contains("商品")), Is.EqualTo(1), "行 1・商品の違反");
+            Assert.That(left.Count(e => e.Contains("単価")), Is.EqualTo(1), "行 1・単価の違反");
         }
 
         [Test]
