@@ -217,11 +217,26 @@ namespace WSClientWin_sample.E2ETests
 
         // ---------------------------------------------------------------- 元画面の読み取り（ダイアログが開いている間は元画面が無効）
 
-        /// <summary>元画面（有効かを問わない）の要素</summary>
+        /// <summary>元画面（有効かを問わない）の要素。ダイアログは元画面の子孫にいるので、ダイアログの部分木の要素は除く（最初の Window の祖先が元画面のもの。テスト仕様 2.3）</summary>
+        private static AutomationElement FindOwn(Window top, string id, string ownerId)
+        {
+            foreach (AutomationElement c in top.FindAllDescendants(cf => cf.ByAutomationId(id)))
+            {
+                try
+                {
+                    AutomationElement p = c.Parent;
+                    while (p != null && p.Properties.ControlType.ValueOrDefault != ControlType.Window) p = p.Parent;
+                    if (p != null && p.Properties.AutomationId.ValueOrDefault == ownerId) return c;
+                }
+                catch (Exception) { }
+            }
+            return null;
+        }
+
         protected AutomationElement PC(string id)
         {
             AutomationElement e = null;
-            Assert.That(() => { Window w = this.App.Window(this.parent); e = w == null ? null : Ui.Find(w, id); return e != null; }, Is.True.After(10000, 100), "要素が無い（元画面）：" + id);
+            Assert.That(() => { Window w = this.App.Window(this.parent); e = w == null ? null : FindOwn(w, id, this.parent); return e != null; }, Is.True.After(10000, 100), "要素が無い（元画面）：" + id);
             return e;
         }
 

@@ -68,7 +68,7 @@ namespace WSClientWin_sample.E2ETests
             Assert.That(this.App.UsableWindow(ScrShip), Is.Not.Null, "ダイアログが残る");
             Assert.That(this.Messages(), Is.Empty, "ダイアログの共通メッセージ領域が空（項目単位は出さない）");
             Assert.That(this.T("txtFreight"), Is.EqualTo("-1"), "入力が保持される");
-            Assert.That(Ui.Find(this.App.Window(ScrList), "msgError1"), Is.Null, "元画面の共通メッセージ領域が空");
+            Assert.That(Ui.FindByPrefix(this.PC("pnlMessageArea"), "msg").Count, Is.EqualTo(0), "元画面の共通メッセージ領域が空");
             ExpectDb(e.O, null, null, 1);
             ExpectStock(e, 10, 5);
         }
@@ -208,7 +208,7 @@ namespace WSClientWin_sample.E2ETests
             Assert.That(m, Does.Not.Contain(e.P1Name), "不足でない商品名を含まない");
             Assert.That(this.T("txtShippedDate"), Is.EqualTo("2198/05/01"), "入力が保持される");
             Assert.That(this.App.UsableWindow(ScrShip), Is.Not.Null, "ダイアログが残る");
-            Assert.That(Ui.Find(this.App.Window(ScrList), "msgError1"), Is.Null, "元画面の共通メッセージ領域が空");
+            Assert.That(Ui.FindByPrefix(this.PC("pnlMessageArea"), "msg").Count, Is.EqualTo(0), "元画面の共通メッセージ領域が空");
             ExpectDb(e.O, null, null, 1);
             ExpectStock(e, 10, 1);
 

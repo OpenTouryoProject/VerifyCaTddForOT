@@ -60,6 +60,7 @@ namespace WSClientWin_sample.E2ETests
         public void SW48_閉じる_詳細の再読み込みの後の削除は競合しない()
         {
             Es e = this.NewEs();
+            int o2 = this.NewPlainOrder(e.K, null, new DateTime(2198, 3, 2));   // 削除の後の一覧が 0 件にならないように、同じ顧客の別の受注を置く（DEC-CMN-10 の 0 件の知らせを出さない）
             this.OpenDetailOf(e.K, e.O);
             this.OpenShipFromDetail(e.O);
             TestData.BumpOrder(e.O, 99m);
@@ -72,6 +73,7 @@ namespace WSClientWin_sample.E2ETests
             this.ExpectListShown();
             this.ExpectMessages(Msg(Info, MsgDeleted(e.O)));
             Assert.That(TestData.CountOrders(e.O), Is.EqualTo(0), "DB に o が無い");
+            this.ExpectRows(new[] { o2 });
         }
 
         [Test]
@@ -356,7 +358,7 @@ namespace WSClientWin_sample.E2ETests
             this.Eventually(() => this.Messages().Count, Is.EqualTo(1), "ダイアログの共通メッセージ領域が在庫不足のエラー 1 行");
             Assert.That(this.Messages()[0], Does.StartWith(Err + "：" + MsgShort).And.Contain(e.P2Name), "在庫不足のエラー");
             this.ExpectReceived(n + 1, "受信件数 n + 1（再検索は無い）");
-            Assert.That(this.LogCount(mark, ScrShip, "----->", "btnMain1"), Is.EqualTo(1), "ACCESS ログの btnMain1 の ----->");
+            Assert.That(() => this.LogCount(mark, ScrShip, "<-----", "btnMain1") == this.LogCount(mark, ScrShip, "----->", "btnMain1"), Is.True.After(10000, 100), "積まれた押下の処理が終わらない（btnMain1 の ----> と <----- の数が合わない）");
             Assert.That(this.App.UsableWindow(ScrShip), Is.Not.Null, "ダイアログが残る");
             ExpectDb(e.O, null, null, 1);
             ExpectStock(e, 10, 1);
@@ -385,7 +387,7 @@ namespace WSClientWin_sample.E2ETests
             this.Eventually(() => this.Messages(), Is.EqualTo(new List<string> { Msg(Err, MsgConflict) }), "競合のエラー 1 行");
             this.ExpectReceived(n + 2, "受信件数 n + 2（取消 1 件と競合の再表示 1 件。M9 で確定）");
             this.App.AssertNoDialog();   // 止めを解いて固定 2 秒を待った後も、積まれた 2 回目の確認が出ない
-            Assert.That(this.LogCount(mark, ScrShip, "----->", "btnMain2"), Is.EqualTo(1), "ACCESS ログの btnMain2 の ----->");
+            Assert.That(() => this.LogCount(mark, ScrShip, "<-----", "btnMain2") == this.LogCount(mark, ScrShip, "----->", "btnMain2"), Is.True.After(10000, 100), "積まれた押下の処理が終わらない（btnMain2 の ----> と <----- の数が合わない）");
             Assert.That(this.App.UsableWindow(ScrShip), Is.Not.Null, "ダイアログが残る");
             ExpectDb(e.O, new DateTime(2198, 4, 5), 99m, 2);
             ExpectStock(e, 7, 3);
@@ -413,7 +415,7 @@ namespace WSClientWin_sample.E2ETests
             this.ExpectShipClosed();
             this.ExpectMessages(Msg(Info, MsgUpdated(e.O)));
             this.ExpectReceived(n + 2, "受信件数 n + 2（確定 1 件と一覧の再検索 1 件。M9 で確定）");
-            Assert.That(this.LogCount(mark, ScrShip, "----->", "btnMain1"), Is.EqualTo(1), "ACCESS ログの btnMain1 の ----->");
+            Assert.That(() => this.LogCount(mark, ScrShip, "<-----", "btnMain1") == this.LogCount(mark, ScrShip, "----->", "btnMain1"), Is.True.After(10000, 100), "積まれた押下の処理が終わらない（btnMain1 の ----> と <----- の数が合わない）");
             ExpectDb(e.O, May1(), 20.00m, 2);
             ExpectStock(e, 7, 3);
         }
@@ -438,7 +440,7 @@ namespace WSClientWin_sample.E2ETests
             this.ExpectShipClosed();
             this.ExpectMessages(Msg(Info, MsgCancelled(e.O)));
             this.ExpectReceived(n + 2, "受信件数 n + 2（取消 1 件と一覧の再検索 1 件。M9 で確定）");
-            Assert.That(this.LogCount(mark, ScrShip, "----->", "btnMain2"), Is.EqualTo(1), "ACCESS ログの btnMain2 の ----->");
+            Assert.That(() => this.LogCount(mark, ScrShip, "<-----", "btnMain2") == this.LogCount(mark, ScrShip, "----->", "btnMain2"), Is.True.After(10000, 100), "積まれた押下の処理が終わらない（btnMain2 の ----> と <----- の数が合わない）");
             ExpectDb(e.O, null, 7.25m, 2);
             ExpectStock(e, 10, 5);
         }
@@ -625,7 +627,15 @@ namespace WSClientWin_sample.E2ETests
             string ctl = cancel ? "btnMain2" : "btnMain1";
             this.WaitProxyIdle();
             int c1 = this.Proxy.Completed;
-            if (cancel) this.ConfirmCancel(true, () => { this.Proxy.FailNext = 1; });
+            if (cancel)
+            {
+                // 確認ダイアログを閉じる補助（ConfirmCancel）を使わない：失敗で出る ThreadException のダイアログと衝突する（前例 OrdTfHiddenBtnTests の HB12。DEC-CMN-07）
+                this.ButtonPress("btnMain2")();
+                AutomationElement cdlg = this.App.WaitDialog();
+                Assert.That(ClientApp.DialogText(cdlg), Is.EqualTo(ConfirmCancelText), "確認ダイアログの本文");
+                this.Proxy.FailNext = 1;
+                Task.Run(() => { try { ClientApp.PressDialogButton(cdlg, "6"); } catch (Exception) { } });
+            }
             else { this.Proxy.FailNext = 1; this.PressMain("btnMain1"); }
             Assert.That(() => this.Proxy.Completed, Is.GreaterThanOrEqualTo(c1 + 1).After(10000, 100), "失敗の要求が中継に届かない");
             this.CloseErrorDialogIfAny();

@@ -72,6 +72,7 @@ namespace WSClientWin_sample.E2ETests
         public void SW42_取消_詳細から取り消した後の削除は競合しない()
         {
             Es e = this.NewEs(shipped: true);
+            int o2 = this.NewPlainOrder(e.K, new DateTime(2198, 4, 5), new DateTime(2198, 3, 2));   // 削除の後の一覧が 0 件にならないように、同じ顧客の別の受注を置く（DEC-CMN-10 の 0 件の知らせを出さない）
             this.OpenDetailOf(e.K, e.O);
             this.OpenShipFromDetail(e.O);
             this.ConfirmCancel(true);
@@ -83,6 +84,7 @@ namespace WSClientWin_sample.E2ETests
             this.ExpectListShown();
             this.ExpectMessages(Msg(Info, MsgDeleted(e.O)));
             Assert.That(TestData.CountOrders(e.O), Is.EqualTo(0), "DB に o が無い");
+            this.ExpectRows(new[] { o2 });
         }
 
         [Test]
