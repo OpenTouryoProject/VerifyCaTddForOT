@@ -87,16 +87,16 @@
 | `NewSavableOrder()`（`OrdTfShipScreenTests`。EC-10 の `保存`・EC-11 が使う） | `NewCustomer`・`data.NewEmployee`・`NewShipper`・`NewProduct`・`data.NewOrder`（担当者・送料 5.00・出荷先 5 項目）・`NewDetail`（数量 1）で、編集できる受注を作って返す。**既存の `NewEs`・`NewEsOrder` は変えない**。`TestData.cs` に足さない |
 | `SaveEditedAsync(int o, Action beforeSave)`（`OrdTfShipScreenTests`。EC-10 の `保存`・EC-11 の保存 2 ケースが使う） | 編集の画面（`/Aspx/OrdTf/OrdTfEdit.aspx?mode=edit&id=o`）を**直接開き**（EC-10 の `保存`・EC-11 とも同じ。詳細の `#btnEdit` からは入らない）、`#orderId` = o を確かめ、`#Freight` を `7` に変えて（ポストバック）、`beforeSave`（EC-11 が他の利用者の更新を模す）を呼び、`#btnMain1`（保存）を押して、詳細が出る（`#detailList` が見える・`#CustomerID` が無い）まで待つ。ポストバックの待ちは `OrdTfEditScreenTests` の `PostbackAsync`・`ClickSaveAndWaitPostAsync` と同じ中身（`window.__pbOld` の印と POST の応答） |
 | `ClickEditAsync()`（`OrdTfShipScreenTests`。EC-10 の `詳細の編集のエラー`が使う） | 詳細の `#btnEdit` を押し、ポストバックの応答を待つ。`OrdTfDetailScreenTests` の同名の既存メソッド（`window.__pbOld` の印と POST の応答。遷移する場合に応答が無いときは待ちを切る）と同じ中身。**既存は変えない** |
-| `OpenAndCloseThenExpectNoCarriedAsync(int o, params MsgRow[] rowsAfterClose)`（`OrdTfShipScreenTests`。EC-10・EC-11 の共通の後半） | 前提の確かめ（知らせが出ていること）の後に、`OpenByAsync(Loc("#btnShip"))`（子画面が見える）→ `BumpOrder(o, 99.00)` → `CloseDialogAsync(dlg)` → 親が再読み込みされ（`ExpectParentReloadedAsync`）・`#freight` =「99.00」（待ちは既存の `閉じる_詳細は再読み込みする` と同じ 15 秒）・`#orderId` = o・`#messageArea` が `rowsAfterClose` の行（無ければ空）。定数 2 つ（`MsgShipped`＝「出荷済の受注は編集できません。」〔`OrdTfEditScreenTests` の同名と同じ。`OrdTfDetailScreenTests` の `MsgShippedEdit` は長い文を指すので、この名前は使わない〕・`MsgShippedFromDetail`＝「出荷済の受注は編集できません。出荷を取り消してから編集してください。」）も同じクラスに足す（`MsgConflict` は既存） |
+| `OpenAndCloseThenExpectNoCarriedAsync(int o, params MsgRow[] rowsAfterClose)`（`OrdTfShipScreenTests`。EC-10・EC-11 の共通の後半） | 前提の確かめ（知らせが出ていること）の後に、`OpenByAsync(Loc("#btnShip"))`（子画面が見える）→ `BumpOrder(o, 99.00)` → `CloseDialogAsync(dlg)` → 親の再読み込みは `#freight` =「99.00」（待ちは既存の `閉じる_詳細は再読み込みする` と同じ 15 秒）で待つ（**`ExpectParentReloadedAsync` は使わない**）・`#orderId` = o・`#messageArea` が `rowsAfterClose` の行（無ければ空）。定数 2 つ（`MsgShipped`＝「出荷済の受注は編集できません。」〔`OrdTfEditScreenTests` の同名と同じ。`OrdTfDetailScreenTests` の `MsgShippedEdit` は長い文を指すので、この名前は使わない〕・`MsgShippedFromDetail`＝「出荷済の受注は編集できません。出荷を取り消してから編集してください。」）も同じクラスに足す（`MsgConflict` は既存） |
 
 ### 4.2 `DEC-ORD-107`：既存の 2 ケースに最新の表示の期待を足す（期待を強める変更）
 
-| # | ケース | 根拠 | 前提 | 操作 | 期待（**既存の `Expect`・`Assert` は変えず、後ろに足す**） | ケース 1 との違い |
+| # | ケース | 根拠 | 前提 | 操作 | 期待（**既存の `Expect`・`Assert` は変えず足す。EC-8 は末尾、EC-9 は `#CustomerID` の期待の後（最後の `ExpectRowsAsync` の前）**） | ケース 1 との違い |
 | --- | --- | --- | --- | --- | --- | --- |
 | EC-8 | `詳細の編集_表示後に出荷確定されたら遷移せずエラー`（既存。`OrdTfDetailScreenTests`）に足す | 既存の根拠に、**`DEC-ORD-107`・`EV-ORD-201` 手順 8・`DEC-ORD-78`・`ORD-T7`** を `[Basis]` で足す | 既存のまま（`NewEditableOrder`。詳細を開き `#btnEdit` が活性。`TestData.ShipOrder(o)`＝出荷日が今日） | 既存のまま（`ClickEditAsync`） | 既存（エラーの 1 行・`#orderId` が `o`・`#CustomerID` が無い）に**足す**：`#shippedDate` =**今日**（`yyyy/MM/dd`）・`#status` =「出荷済」・**`#btnEdit` が非活性・`#btnMain1`（削除）が非活性**。`#messageArea` は引き続きエラーの 1 行だけ | ケース 1 は詳細の再 GET（Redirect）、**ケース 3 は同じポストバックの応答で `UOC_btnEdit_Click` が `Show(latest)` で描き直す**。読み直さない作りは、出荷日が空・ボタンが活性（ViewState の古い値）のまま残り、足した行で落ちる |
 | EC-9 | `詳細の編集_出荷済のエラーと商品マスタに無い明細の警告が両方出る`（既存）に足す | 既存の根拠に、**`DEC-ORD-107`・`DEC-ORD-78`** を足す | 既存のまま（`NewOrderWithMissing`） | 既存のまま | 既存（エラーが先・警告が後の 2 行。`#CustomerID` が無い）に**足す**：`#shippedDate` =**今日**・**`#btnEdit`・`#btnMain1` が非活性**。警告は 1 行のまま（重ねて出さない） | EC-8 のエラーに警告が同居する形。`Show` は共通メッセージ領域を作り直す（前の警告を重ねない）ので、警告は 1 行のまま |
 
-- 足す `Expect` は、`ToHaveTextAsync`（`#shippedDate`・`#status`）・`ToBeDisabledAsync`（`#btnEdit`・`#btnMain1`）。既存のケースの末尾に足す。
+- 足す `Expect` は、`ToHaveTextAsync`（`#shippedDate`・`#status`）・`ToBeDisabledAsync`（`#btnEdit`・`#btnMain1`）。**EC-8 は既存の最後の `#CustomerID` の期待の後（テストの末尾）、EC-9 は既存の `#CustomerID` の期待の後（最後の `ExpectRowsAsync(…, ErrorRow, WarningRow)` の前）に足す**（既存の行は変えず、消さず、順も変えない）。
 
 ### 4.3 `DEC-ORD-106`：登録・編集から一覧へ戻る 6 本の道（保持したページが無くなっていたら最終ページ）
 
@@ -239,6 +239,109 @@
 - **B層のテストは流さない**（B層・SQL・`Shared\` を変えない）。
 - テストのファイル：`WebForms_Sample\WebForms_Sample.E2ETests\OrdTfEditScreenTests.cs`（EC-1〜EC-4・EC-6・EC-7 と 4.1 の 2 つのメソッド）・`OrdTfDetailScreenTests.cs`（EC-5・EC-8・EC-9）・`OrdTfShipScreenTests.cs`（EC-10・EC-11 と 4.1 の 4 つのメソッド・定数 2 つ）。`TestData.cs`・`AppHost.cs`・`MessageRows.cs`・`DeleteRace.cs` は変えない。
 
-## 9. 段 2（Red）の結果（段 2 の実装役が書く）
+## 9. 段 2（Red）の結果（実装役。2026-12-19。仕様 NorthwindDbSampleSpec@1520a56。時刻は 05:39〜07:00）
 
-（段 1 では書かない。）
+### 9.1 結論
+
+- **足した 22 ケース（E2E 9 メソッド）と、強めた既存の 2 ケース（EC-8・EC-9）は、すべて最初から通った**（Red の落ちるテストは無い。代行役の読みどおり、作りは 4 つの決定に合っている）。**作りの誤りでもテストの誤りでもない。段 3・4 は無い**。`--list-tests` は 360 件の出力行（既存 + 足した 22）。
+- 通ったテストが実装を見ていることを、**壊す確かめ**（9.3）で示した。**8 章の M-1〜M-18・M-20〜M-21 を 1 つずつ当て、足したケースが意図した行で落ちた**。ただし (a) **M-19・M-20・M-21 は、8 章の書き方（一覧の表示を常に壊す）だと「戻った一覧」より前の前提の確かめで落ちるので、「戻った一覧（`?back=1`）のときだけ壊す」形（M-19b・M-20b・M-21b）に替えた**（理由は 9.3 の末尾）。(b) **M-15 は 3 ケース（確定・取消・確定と警告）が前提の確かめで先に落ちるので、M-15b を足して意図した行で落とした**。
+- **探り (1)〜(7)**：(1)〜(6) は足したテストが通ったことで確かめた（9.4）。(7)（`DEC-CMN-21` の経路の実測。記録だけ・期待にしない）は 9.4 に結果を書いた。
+- 戻した後：`OrdTf.aspx.cs`・`OrdTfEdit.aspx.cs`・`OrdTfDetail.aspx.cs`・`OrdTfShip.aspx.cs` の md5 が壊す前と同じ（`b663515e98055565221b46f74c04f6ba`・`873cff5d9a840e91596b11307ae15c5b`・`485621eb633b0eca161c1214e6d2d290`・`d36af2639c3c1569b3a38ef4a433e356`）。`git diff --stat WebForms_Sample\WebForms_Sample` が空。更新時刻を今にして Web を組み直した（BUILD OK 06:39:39）。`git status` は E2E のテスト 3 ファイルとこのテスト仕様だけ。
+- テストのファイル：`OrdTfEditScreenTests.cs`（EC-1〜EC-4・EC-6・EC-7 と private 2 つ）・`OrdTfDetailScreenTests.cs`（EC-5。EC-8・EC-9 は既存 2 ケースに 4 行・3 行〔EC-8 は末尾、EC-9 は `#CustomerID` の期待の後〕と `[Basis]`）・`OrdTfShipScreenTests.cs`（EC-10・EC-11。private 4 つ〔`NewSavableOrder`・`ClickEditAsync`・`SaveEditedAsync`・`OpenAndCloseThenExpectNoCarriedAsync`〕と定数 2 つ〔`MsgShipped`・`MsgShippedFromDetail`〕）。**補助のファイル（`TestData.cs`・`AppHost.cs`・`MessageRows.cs`・`DeleteRace.cs` など）は変えていない**。
+
+### 9.2 足したテストの最初の流し（HEAD の実装。`dotnet test --no-build`）
+
+| 流し | 開始〜終了 | 件数・結果 |
+| --- | --- | --- |
+| `OrdTfEditScreenTests` の足した 12 ケース（EC-1〜EC-4・EC-6・EC-7） | 05:41:46〜05:43:13 | 12 件中 12 合格 |
+| `OrdTfDetailScreenTests` の `詳細の編集_`（EC-5 の 2 ケースと、強めた EC-8・EC-9 を含む 6 件） | 05:43:20〜05:44:00 | 6 件中 6 合格 |
+| `OrdTfShipScreenTests` の足した 8 ケース（EC-10 の 5・EC-11 の 3） | 05:44:02〜05:44:57 | 8 件中 8 合格 |
+
+- 件数（`scripts/db-counts.ps1`）：段の始め（05:39）・足したテストの流しの後（05:45）・壊す確かめの全部の後（07:00）とも `Orders=830 OrderDetails=2155 Customers=91 Products=77 UnitsInStock=3119 Unshipped=21 MaxOrderID=11077`（始めの値どおり。残ったテストのデータなし）。
+- **M-14pre（段 2 の最初の実測：積む側で同じ `Put` を重ねるだけ）**：`OrdTfDetailNotice.Put` の本体で、同じ知らせを 2 回積むようにした（積む側に「残す」印を足すだけに当たる）。EC-10・EC-11 の 8 ケースを流した（05:47:14〜05:48:17）：**8 件中 8 合格**。`Take` が全部消し、`AddMessage` が同じ種類・同じ文言を重ねないので、**積む側に重ねるだけでは落ちない**（ケース 1 の `TempData.Keep` と同じ結果）。そのため M-14b〜g は、積む側を別の置き場（Session の `OrdTfDetailStale`）に置き換える形にした。
+
+### 9.3 壊す確かめ（`Aspx\OrdTf\*.aspx.cs` を 1 か所ずつ一時的に壊し、`WebForms_Sample.csproj` を組み直し〔毎回 BUILD OK を確かめた〕、足したケースを流し、戻した）
+
+「行」は、落ちた `Expect` の行（`OrdTfEditScreenTests.cs`＝Edit、`OrdTfDetailScreenTests.cs`＝Detail、`OrdTfShipScreenTests.cs`＝Ship）。**前提の確かめを通り、意図した最後の行で落ちたものだけを「落ちた」に数えた**。
+
+| 壊し | 壊した箇所 | 落ちたケース（件数） | 落ちた行・落ち方の例 |
+| --- | --- | --- | --- |
+| M-1 | `OrdTf.aspx.cs` の `UOC_FormInit`：`pageNo = st.PageNo < 1 ? 1 : st.PageNo;` を `pageNo = 1;` | EC-1〜EC-6 の全 12 ケース（05:48:34〜05:50:52） | Edit 2738（Detail 1316。EC-5）：`Locator expected to have text '2 / 2 ページ' But was: '1 / 2 ページ'`（`#pageInfo`） |
+| M-2 | 同：`ExecuteSearch(pageNo)` の後に `if (st != null) this.PPageNo = st.PageNo;`（ViewState だけ元のページ 3） | 「前へ」6 ケース（「復帰」6 ケースは通った。05:51:09〜05:53:07） | Edit 2747（Detail 1323）：`expected '1 / 2 ページ' But was: '2 / 2 ページ'`（「前へ」の後の `#pageInfo`） |
+| M-3 | 同：`ExecuteSearch(pageNo)` の後に、Session の一覧状態の `PageNo` を元のページ 3 に戻して `Save` | 「復帰」6 ケース（「前へ」6 ケースは通った。05:53:21〜05:55:18） | Edit 2763（Detail 1334）：`expected '2 / 3 ページ' But was: '3 / 3 ページ'`（足した受注の後の復帰の `#pageInfo`） |
+| M-4 | `OrdTfEdit.aspx.cs` の `CancelUrl`：登録の戻り先を `?back=1` なしの一覧 `~/Aspx/OrdTf/OrdTf.aspx` に | EC-1 の 2 ケース（05:55:29〜05:56:17） | Edit 2737：`Locator expected to have value 'CVRUS' But was: ''`（「復帰」）・`'HWUKI' But was: ''`（「前へ」）（戻った一覧の `#CustomerID`＝既定の一覧。`#messageArea` が空の行は通った） |
+| M-5a | `CustomerID_Changed` の ERR-NOTFOUND の `FxRedirect(ListBackUrl)` を同上の一覧に | EC-2 の 2 ケース（05:56:30〜05:57:19） | Edit 2735：`行の数が違う（期待 1：Error:対象のデータは存在しません。／実際 0：[]）` |
+| M-5b | `LineProduct_Changed` の ERR-NOTFOUND の `FxRedirect(ListBackUrl)` を同上に | EC-3 の 2 ケース（05:57:30〜05:58:20） | Edit 2735：同上（期待 1／実際 0） |
+| M-6 | 保存の ERR-NOTFOUND の `return ListBackUrl;` を同上に | EC-4 の 2 ケース（05:58:32〜05:59:22） | Edit 2735：同上 |
+| M-7 | `OrdTfDetail.aspx.cs` の `UOC_btnEdit_Click` の ERR-NOTFOUND の `return BackUrl;` を同上に | EC-5 の 2 ケース（05:59:36〜06:00:24） | Detail 1314：同上（期待 1／実際 0） |
+| M-8 | `OrdTfEdit.aspx.cs` の `UOC_FormInit` の ERR-NOTFOUND の `FxRedirect(ListBackUrl)` を同上に | EC-6 の 2 ケース（06:00:42〜06:01:29） | Edit 2735：同上 |
+| M-9a | `OrdTfDetail.aspx.cs` の `Show` の `this.btnEdit.Enabled = rv.CanEdit;` を `true` に | EC-8・EC-9（06:01:41〜06:02:26） | EC-8 は Detail 1042、EC-9 は Detail 1059（足した `#btnEdit` の行）：`Locator expected to be disabled` |
+| M-9b | `Show` の `SetFooterButtons(rv.CanEdit)` を `SetFooterButtons(true)` に（削除だけ） | EC-8・EC-9（06:02:40〜06:03:24） | EC-8 は Detail 1043、EC-9 は 1060（足した `#btnMain1` の行）：`Locator expected to be disabled` |
+| M-10 | `Show` の `this.shippedDate.Text = Date(rv.ShippedDate);` を空に | EC-8・EC-9（06:03:35〜06:04:19） | EC-8 は Detail 1040、EC-9 は 1058（足した `#shippedDate` の行）：`Locator expected to have text '2026/12/19' But was: ''` |
+| M-11 | `UOC_btnEdit_Click` の `!CanEdit` の分岐の `this.Show(latest);` を消す（読み直さない形） | EC-8・EC-9（06:04:31〜06:05:15） | M-10 と同じ行・同じ値（EC-8 は 1040、EC-9 は 1058：`expected '2026/12/19' But was: ''`。既存の「エラーの行」の期待は通った） |
+| M-17 | `Show` の `this.status.Text` を `未出荷` に固定 | EC-8 だけ（EC-9 は通った。06:05:26〜06:06:05） | Detail 1041：`Locator expected to have text '出荷済' But was: '未出荷'` |
+| M-12 | `OrdTfEdit.aspx.cs` の `Freight_Changed` の `bool ok = t == "" \|\| (…)` から `t == "" \|\|` を外す | EC-7 の 2 ケース（06:06:16〜06:07:00） | Edit 2890：`Locator expected to have text matching regex '^\s*$' But was: '送料は 0 以上の数値で入力してください。'`（`#FreightError`） |
+| M-13 | 送料の取り込みの `if (t == "") m.FreightValue = 0m;` を `if (t == "") { }` に | EC-7 の 2 ケース（06:07:18〜06:08:03） | Edit 2891：`登録`＝`expected '20.00' But was: '25.50'`、`編集`＝`expected '20.00' But was: '25.00'`（`#FreightError` の行は通った） |
+| M-14 | `OrdTfDetailNotice.Take` の `Session.Remove(Key)` を外す（取り出し側） | EC-10 の `確定`・`取消`・`確定と警告`・`保存`、EC-11 の 3 ケースの 7 ケース。`詳細の編集のエラー`は通った（積まないので。06:08:18〜06:13:00） | Ship 1952（`確定と警告` は 1953。最後の `#messageArea`）：`確定`＝`期待 0：／実際 1：[(text-info) 受注 ID 135365 の出荷情報を更新しました。]`、`取消`＝`期待 0／実際 1：[(text-info) 受注 ID 135366 の出荷を取り消しました。]`、`確定と警告`＝`期待 1：Warning:商品マスタに無い商品の明細があります。／実際 2：[(text-warning) 商品マスタに無い商品の明細があります。 \| (text-info) 受注 ID 1353nn の出荷情報を更新しました。]`、`保存`＝`期待 0／実際 1：[(text-info) 受注 ID 135368 を保存しました。]`、`保存の出荷済`・`編集の読み込みの出荷済`＝`期待 0／実際 1：[(text-danger) 出荷済の受注は編集できません。]`、`保存の衝突と出荷済`＝`期待 0／実際 2：[(text-danger) 他の利用者によって更新されています。最新の内容を読み込み直してください。 \| (text-danger) 出荷済の受注は編集できません。]`（前提の確かめと `#freight` =「99.00」は通った） |
+| M-14b | 保存の成功の `OrdTfDetailNotice.Put(false, …)` を `PutStale`（Session の別キー `OrdTfDetailStale` にだけ書き、詳細の `UOC_FormInit` が消さずに毎回足す）に置き換える（積み手 (iii)） | EC-10 の `保存` だけ（7 ケースは通った。06:13:19〜06:14:26） | Ship 1952：`行の数が違う（期待 0：／実際 1：[(text-info) 受注 ID 135376 を保存しました。]）`（前提の確かめは 1 行で通った） |
+| M-14c | `UOC_btnEdit_Click` の `AddMessage(MsgKind.Error, MsgShippedFromDetail)` の直後に、同じ文言を `OrdTfDetailStale` にも書く（積み手 (iv)。描き直しの応答は `UOC_FormInit` を通らないので、前提の確かめは 1 行で通る） | EC-10 の `詳細の編集のエラー` だけ（06:14:38〜06:15:44） | Ship 1952：`期待 0：／実際 1：[(text-danger) 出荷済の受注は編集できません。出荷を取り消してから編集してください。]`（前提の確かめは 1 行で通り、最後の `#messageArea` で落ちた） |
+| M-14d | `OrdTfShip.aspx.cs` の `Done` の `OrdTfDetailNotice.Put(false, message)`（詳細から）を `PutStale` に（積み手 (i)(ii)） | EC-10 の `確定`・`取消`・`確定と警告` の 3 ケース（06:15:56〜06:17:14） | Ship 1952（`確定と警告` は 1953）：`確定`＝`期待 0／実際 1：[(text-info) 受注 ID 135389 の出荷情報を更新しました。]`、`取消`＝`期待 0／実際 1：[(text-info) 受注 ID 135390 の出荷を取り消しました。]`、`確定と警告`＝`期待 1：Warning:商品マスタに無い商品の明細があります。／実際 2：[(text-warning) 商品マスタに無い商品の明細があります。 \| (text-info) 受注 ID nnn の出荷情報を更新しました。]` |
+| M-14e | 保存の衝突と出荷済の `Put(true, …)` ×2 を `PutStale` に（積み手 (v)） | EC-11 の `保存の衝突と出荷済` だけ（06:17:28〜06:18:34） | Ship 1952：`期待 0：／実際 2：[(text-danger) 他の利用者によって更新されています。最新の内容を読み込み直してください。 \| (text-danger) 出荷済の受注は編集できません。]` |
+| M-14f | 保存の出荷済 `ERR-BIZ` の `Put(true, …)` を `PutStale` に（積み手 (vi-a)） | EC-11 の `保存の出荷済` だけ（06:18:46〜06:19:54） | Ship 1952：`期待 0：／実際 1：[(text-danger) 出荷済の受注は編集できません。]` |
+| M-14g | `OrdTfEdit.aspx.cs` の `UOC_FormInit` の出荷済の `Put(true, …)` を `PutStale` に（積み手 (vi-b)） | EC-11 の `編集の読み込みの出荷済` だけ（06:20:05〜06:21:12） | Ship 1952：同上（期待 0／実際 1：[(text-danger) 出荷済の受注は編集できません。]） |
+| M-15 | `OrdTfDetail.aspx.cs` の `UOC_ModalDialog_End` の `FxRedirect(…)` を外す（親を再読み込みしない） | 8 ケースすべて失敗（06:21:26〜06:23:51）。**ただし意図した行（`#freight`）で落ちたのは 5 ケース**：`保存`・`詳細の編集のエラー`・EC-11 の 3 ケース | Ship 1950（`#freight`）：`Locator expected to have text '99.00' But was: '7.00'`（`保存`）・`'12.50'`（`詳細の編集のエラー`）・`'5.00'`（EC-11 の 3 ケース）。**`確定`・`取消`・`確定と警告` は、子画面を閉じたあとの前提の確かめ（親の再読み込みで完了の知らせが親に出ること）で先に落ちた**（`行の数が違う（期待 1：Info:受注 ID … ／実際 0：[]）`。`確定と警告` は `期待 2／実際 1`）ので、「落ちた」に数えない |
+| M-15b | `UOC_ModalDialog_End` の先頭に「2 回目以降は何もしない」（Session の印で、最初の閉じるだけ親を再読み込みする）を足す | EC-10 の `確定`・`取消`・`確定と警告` の 3 ケース（`保存`・`詳細の編集のエラー` は通った。06:24:09〜06:25:43） | Ship 1950（`#freight`。前提の確かめを通ってから）：`expected '99.00' But was: '20.00'`（`確定`・`確定と警告`）・`'7.25'`（`取消`） |
+| M-16 | 保存の ERR-NOTFOUND の分岐の `return ListBackUrl;` の前に `pv.Mode = "new"; new OrdTfBusiness().DoBusinessLogic(pv, Iso);`（消えた受注を登録として作り直す。B層は変えない） | EC-4 の 2 ケース（06:25:54〜06:26:42） | Edit 2738（`#pageInfo`。受注数 40 の行より前）：`expected '2 / 2 ページ' But was: '3 / 3 ページ'`（作り直した受注は編集の画面の受注日〔消した i = 1 と同じ〕で 3 ページ目の 1 件になり、41 件・3 ページに戻る。ケース 1 と同じ結果。受注数の行そのものには届かなかったが、受注を作り直す作りは捕まった） |
+| M-18 | `UOC_btnCancel_Click` の「変更が無ければ確認なしで `CancelUrl` を返す」分岐を外す（いつも確認を出す） | EC-1 の 2 ケース（06:26:57〜06:29:35。`#orderList` の待ちが `Long`＝60 秒なので長い） | Edit 2733：`Locator expected to be visible Error: element(s) not found`（`#orderList`。**画面は編集の画面（`受注 ID （登録時に採番）`）に留まり、失敗時の aria snapshot の末尾に `- iframe`（YES/NO 擬似ダイアログの iframe）が出ていた**＝確認が出て答えられず止まった。`#AjaxYesNoPseudoDialog` 自体の可視は、失敗の応答の snapshot の `iframe` で確かめた） |
+| M-19b | `ShowList` の `#totalCount` の件数を、`?back=1` のときだけ 1 つ減らす | EC-1〜EC-6 の全 12 ケース（06:32:19〜06:34:34） | Edit 2739（Detail 1316 の次。`#totalCount`）：`Locator expected to have text '全 40 件' But was: '全 39 件'`（`#pageInfo` の行は通ってから） |
+| M-20b | `ShowList` で、`?back=1` のときだけ一覧の先頭の 1 行を除く（`rows.RemoveAt(0)`） | EC-1〜EC-6 の全 12 ケース（06:34:46〜06:37:01） | Edit 2740（Detail 1317。`ExpectListAsync` の行の数）：`Locator expected to have count '20' But was: '19'`（`#pageInfo`・`#totalCount` の行は通ってから） |
+| M-21b | `ShowList` の `#pageNo` を、`?back=1` のときだけ `1` に固定 | EC-1〜EC-6 の全 12 ケース（06:37:12〜06:39:28） | Edit 2741（Detail 1318）：`Locator expected to have value '2' But was: '1'`（`#pageInfo`・`#totalCount`・一覧の行の行は通ってから） |
+
+- **M-19・M-20・M-21 を b に替えた理由**：8 章の書き方（`ShowList` を常に壊す）で最初に流した M-19（06:29:56〜06:32:02）は、12 ケースすべてが**前提の確かめ**（`OpenLastPageAsync` の `#totalCount` =「全 41 件」。Edit 2721）で先に落ちた（`expected '全 41 件' But was: '全 40 件'`）。**意図した「戻った一覧」の行で落ちていない**ので「落ちた」に数えず、戻った一覧（`?back=1`）のときだけ壊す M-19b に替えた。M-20・M-21 も同じ理由で最初から b の形で当てた（M-20・M-21 の「常に壊す」形は流していない）。
+- **M-14・M-14b〜g で、落ちるケースの集合が違う**：取り出し側は 7 ケース、積む側は積み手ごとに 1〜3 ケース（`保存`／`詳細の編集のエラー`／`確定`・`取消`・`確定と警告`／`保存の衝突と出荷済`／`保存の出荷済`／`編集の読み込みの出荷済`）。**積み手ごとにケースを分けた理由が、この結果で裏付けられた**。M-14（取り出し側）は `詳細の編集のエラー`を落とさない（入れ物に積まないので）。
+- **補助を変えた確かめ（テストのクラスの private なメソッド）**：Edit クラスの `ExpectLastPageReturnAsync` が読む `#pageInfo`・`#totalCount`・`#pageNo`・`#CustomerID`・`#messageArea` は、**戻った一覧のもの**であることを、M-4（戻り先を既定の一覧に変えると `#CustomerID` が空で落ちる＝一覧の復元の結果を読んでいる）・M-5〜M-8・M-1〜M-3・M-19b〜M-21b で確かめた。先に `#orderList` が見える・`#orderId` が 0 件を確かめている（登録・編集の画面の同名の要素と取り違えない）。Ship クラスの `OpenAndCloseThenExpectNoCarriedAsync` が読む `#freight`・`#messageArea` は親（詳細。`page`）のもので、子画面（`dlg`）の要素でないことを、M-15・M-15b（親を再読み込みしないと `#freight` が前の値のままで落ちる）で確かめた。**Detail クラスの既存の `ExpectLastPageReturnAsync` は変えていない**。
+- **壊す確かめにしていない期待**：`#subtotal`・`#messageArea`（EC-7）と `#orderId`（EC-10・EC-11）は、8 章に書いたとおり単独では落とせない補助の確かめ。EC-4 の受注数 40 は M-16 では受注数の行に届かず、`#pageInfo` で先に落ちた（ケース 1 と同じ）。
+
+### 9.4 探り (1)〜(7)
+
+- (1) 登録の `#btnCancel`（変更なし）が、確認を出さず一覧（`?back=1`）へ移る：EC-1 が通った（M-18 で確認を出すと一覧が出ず止まる）。
+- (2) 顧客・商品の選択の `ERR-NOTFOUND` が一覧へ戻る：EC-2・EC-3 が通った。
+- (3) 編集の URL の直接の GET（EC-6）が保持した一覧状態で一覧へ戻る：EC-6 が通った。
+- (4) 空の送料の合計：EC-7 が通った（`25.50`／`25.00` → `20.00`。ポストバック）。
+- (5) 詳細の「編集」の後の `#shippedDate` が今日・`#btnEdit`・`#btnMain1` が非活性：EC-8・EC-9 が通った。
+- (6) 出荷済の受注（`ShipOrder` の後）でも `#btnShip` で子画面が開く：EC-10 の `詳細の編集のエラー`が通った。
+- **(7) `DEC-CMN-21` の経路の実測（記録だけ。期待にしない）**：一時の探りのテスト（`ProbeTmp.cs`。05:45:33〜05:45:58。**使い終わったら消し、組み直して、差分に残っていないことを確かめた**）で、未出荷の受注（`NewSavableOrder` と同じ作り）の編集を直接開き、`#Freight` を `7` に変えて保存し、詳細に「受注 ID o を保存しました。」を出した状態で、詳細の削除（`#btnMain1`）を押した。結果：**確認の擬似ダイアログが見えるとき、`#messageArea` は「受注 ID 133133 を保存しました。」のまま（前の知らせが残る）。続けて確認の「いいえ」を答えた後も、`#messageArea` は「受注 ID 133133 を保存しました。」のまま。擬似ダイアログは消え、受注は 1 件のまま**（削除されない）。コードから読んだ見込み（共通メッセージ領域が ViewState で持ち越される）どおり。`DEC-CMN-21`（当たらない。残ってよい）と矛盾しない。期待にしない。
+
+### 9.5 戻した後の流し（足した・変えた 3 つのクラス。全件は流していない）
+
+壊す確かめの後、4 つのファイルを元に戻し（md5 一致）、更新時刻を今にして Web を組み直した（06:39:39）。そのあと、3 つのクラスを `--filter` で分けて流した（分けた回の件数の合計が `--list-tests` と一致：Edit 30+17+11+19+6+28 = 111、Detail 25+27 = 52、Ship 27+21+28 = 76）。
+
+| 回 | 内容（フィルター） | 開始〜終了 | 結果 |
+| --- | --- | --- | --- |
+| E1 | `OrdTfEditScreenTests`：`.登録_`・`.顧客選択_`・`.送料_`・`.明細`・`.日付入力途中_` | 06:40:44〜06:42:51 | 30 件中 30 合格 |
+| E2 | 同：`.商品選択_`・`.在庫超過_`・`.警告_` | 06:42:58〜06:44:09 | 17 件中 17 合格 |
+| E3 | 同：`.キャンセル_` | 06:44:12〜06:45:06 | 11 件中 11 合格 |
+| E4 | 同：`.編集_` | 06:45:09〜06:46:31 | 19 件中 19 合格 |
+| E5 | 同：`.保存_ERR` | 06:46:35〜06:47:37 | 6 件中 6 合格 |
+| E6 | 同：`.保存_` から `.保存_ERR` を除く | 06:47:44〜06:50:10 | 28 件中 28 合格 |
+| D1 | `OrdTfDetailScreenTests`：`.詳細_`・`.一覧_` | 06:50:13〜06:51:32 | 25 件中 25 合格 |
+| D2 | 同：`.削除_`・`.詳細の編集_`・`.次の操作_`・`.クリア_` | 06:51:35〜06:53:56 | 27 件中 27 合格 |
+| S1 | `OrdTfShipScreenTests`：`.確定_` | 06:54:16〜06:56:20 | 27 件中 27 合格 |
+| S2 | 同：`.取消_`・`.一覧_`・`.詳細_`・`.出荷_`・`.子画面_` | 06:56:23〜06:57:58 | 21 件中 21 合格 |
+| S3 | 同：`.閉じる_`・`.表示_` | 06:58:01〜06:59:58 | 28 件中 28 合格 |
+
+- **合計 239 件中 239 合格・失敗 0**（既存 217 件と足した 22 件。強めた EC-8・EC-9 を含む）。**揺れ 0 件**。
+- 各回の前後：外の E2E（`MultiPurposeAuthSite|BrowserE2E|ASPNETWebService|vite`・`C:\MultiPurposeAuthSite\*`・`C:\OpenTouryo\*`）0 件、`iisexpress`・`testhost`・`vstest` の残り 0 件、メモリの空き 7.6〜8.2 GB。途中に始まった外のプロセスは無い。デスクトップの操作との重なりは無い（この回は Web のみ）。
+
+### 9.6 流し方の記録（逸脱）
+
+- 「壊す・組み立て・流しをつながない」は、すべて別のコマンドで行った（壊す＝壊し方の適用と置いた行の確認、組み立て＝BUILD OK の確認、流し）。**起動の前の外の E2E・メモリの確かめ（`ext.ps1`）は、流しと同じコマンドの先頭で行った**（指示は「別のコマンド」）。結果の読み方に影響は無いが、指示に反する。
+- M-14 の流し（06:08:18〜06:13:00）は、180 秒を超えてバックグラウンドの実行になった（待ちの確認は出力ファイルの末尾の `end` で行い、完了の通知を受けた）。
+- M-19 の最初の流し（06:29:56〜06:32:02）は、前提の確かめで落ちたので**無効**（9.3 末尾）。M-19b に替えて流し直した。
+- 一時の探りのテスト（`ProbeTmp.cs`）を足して使い、**消した**（`git status` に残っていない）。
+
+### 9.7 段 2 の判定のための申告
+
+- 足したテストは 22 ケースとも**最初から通った**ので、Red（落ちる確かめ）は無い。壊す確かめは上のとおり。
+- 表に無い条件・期待は足していない。**テスト仕様の表との差**：4.1 の `SaveEditedAsync` の `#Freight` のポストバックの待ちは、`OrdTfEditScreenTests` の `PostbackAsync` を足さず、Ship クラスの中で `window.__pbOld` の印と POST の応答を直接書いた（表の「同じ中身」）。
+- **実物との差（段 2 の承認の後に、文書を実物に合わせた）**：(a) **EC-9 の足した 3 行（`#shippedDate`・`#btnEdit`・`#btnMain1`）は、既存の最後の `ExpectRowsAsync(…, ErrorRow(MsgShippedEdit), WarningRow(MsgMissing))` の前（既存の `#CustomerID` の期待の後）に挟まっている**（表の「後ろに足す」「末尾」とは違う）。既存の行は変えず、消さず、順も変えていないので、期待は弱まっていない（EC-8 は末尾に足した）。4.2・9.1 を実物に合わせて書き直した。(b) **`OpenAndCloseThenExpectNoCarriedAsync` は `ExpectParentReloadedAsync` を呼ばない**。親の再読み込みは `#freight` =「99.00」（15 秒）で待つ（M-15 が `#freight` の行で落ちるのはこのため）。4.1 を実物に合わせて書き直した。**テストのコードは変えていない**（全件の流しの後にコードを動かさないため、文書側を直した）。

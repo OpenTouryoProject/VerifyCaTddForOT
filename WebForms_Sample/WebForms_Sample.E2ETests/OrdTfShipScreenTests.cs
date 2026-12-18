@@ -1877,5 +1877,174 @@ namespace WebForms_Sample.E2ETests
             await Expect(RowOf(e.O)).ToHaveCountAsync(0);
             await Expect(RowOf(o2)).ToHaveCountAsync(1);
         }
+
+        // ================================================================ 詳細の知らせを DEC-CMN-20 に合わせる（OrdTfEditCatchup。EC-10・EC-11）
+        // 仕様：docs/spec/test3-testfirst-OrdTfEditCatchup-webforms-tests.md の 4.5。
+
+        private const string MsgShipped = "出荷済の受注は編集できません。";
+        private const string MsgShippedFromDetail = "出荷済の受注は編集できません。出荷を取り消してから編集してください。";
+
+        /// <summary>保存できる受注（K・担当者・配送業者・商品 P の明細 1 行・送料 5.00・出荷先あり）をテストの中で作って返す（NewEs は変えない）</summary>
+        private int NewSavableOrder()
+        {
+            string k = data.NewCustomer('K', phone: "03-1111-1111", address: "A1", city: "C1", region: "R1", postalCode: "P1", country: "Jp");
+            int emp = data.NewEmployee(TestData.NewLastName('E'), TestData.NewFirstName('F'));
+            int sh = data.NewShipper();
+            int p = data.NewProduct(mark: 'A', unitPrice: 10.00m, unitsInStock: 100);
+            int o = data.NewOrder(customerId: k, employeeId: emp, orderDate: new DateTime(2198, 3, 5), requiredDate: new DateTime(2198, 4, 1),
+                shipVia: sh, freight: 5.00m, shipName: "ShipTo Co", shipAddress: "4-5-6 Ginza", shipCity: "Chuo", shipRegion: "Tokyo",
+                shipPostalCode: "104-0061", shipCountry: "Japan");
+            data.NewDetail(o, p, 10.00m, 1, 0f);
+            return o;
+        }
+
+        /// <summary>詳細の #btnEdit を押し、ポストバックの応答（印が消えて新しい文書に替わる）を待つ（OrdTfDetailScreenTests の同名と同じ中身）</summary>
+        private async Task ClickEditAsync()
+        {
+            await Expect(Loc("#btnEdit")).ToBeEnabledAsync();
+            await page.EvaluateAsync("() => { window.__pbOld = true; }");
+            try
+            {
+                await page.RunAndWaitForResponseAsync(() => page.ClickAsync("#btnEdit"), r => r.Request.Method == "POST",
+                    new PageRunAndWaitForResponseOptions { Timeout = 15000 });
+            }
+            catch (TimeoutException)
+            {
+                Assert.Fail("#btnEdit を押してもポストバックしない（POST の応答が無い。EV-ORD-202）");
+            }
+            await page.WaitForFunctionAsync("() => !window.__pbOld", null, new PageWaitForFunctionOptions { Timeout = 60000 });
+        }
+
+        /// <summary>
+        /// 編集の画面（URL を直接開く）で #Freight を 7 に変え（ポストバック）、beforeSave（他の利用者の更新を模す）を呼んでから保存し、詳細が出るまで待つ
+        /// </summary>
+        private async Task SaveEditedAsync(int o, Action beforeSave)
+        {
+            await page.GotoAsync("/Aspx/OrdTf/OrdTfEdit.aspx?mode=edit&id=" + o);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString(), new LocatorAssertionsToHaveTextOptions { Timeout = 60000 });
+            await Expect(Loc("#Freight")).ToBeVisibleAsync();
+            await Loc("#Freight").FillAsync("7");
+            await page.EvaluateAsync("() => { window.__pbOld = true; }");
+            await page.RunAndWaitForResponseAsync(() => Loc("#Freight").BlurAsync(), r => r.Request.Method == "POST",
+                new PageRunAndWaitForResponseOptions { Timeout = 60000 });
+            await page.WaitForFunctionAsync("() => !window.__pbOld", null, new PageWaitForFunctionOptions { Timeout = 60000 });
+            if (beforeSave != null) beforeSave();
+            await Expect(Loc("#btnMain1")).ToBeEnabledAsync();
+            await page.RunAndWaitForResponseAsync(() => page.ClickAsync("#btnMain1"), r => r.Request.Method == "POST" && r.Url.Contains("OrdTfEdit.aspx"),
+                new PageRunAndWaitForResponseOptions { Timeout = 60000 });
+            await Expect(Loc("#detailList")).ToBeVisibleAsync(Long);
+            await Expect(Loc("#CustomerID")).ToHaveCountAsync(0);
+        }
+
+        /// <summary>
+        /// 詳細に出ている知らせの後に、子画面を開いて閉じる（EC-10・EC-11 共通）。
+        /// 他の利用者の更新（BumpOrder）で親の再読み込みが起きたことを示し、前の知らせが残らないことを確かめる。rowsAfterClose が無ければ領域は空
+        /// </summary>
+        private async Task OpenAndCloseThenExpectNoCarriedAsync(int o, params MsgRow[] rowsAfterClose)
+        {
+            IPage dlg = await OpenByAsync(Loc("#btnShip"));
+            TestData.BumpOrder(o, 99.00m);   // 親の再読み込みが起きたことの印
+
+            await CloseDialogAsync(dlg);
+
+            await Expect(Loc("#freight")).ToHaveTextAsync("99.00", new LocatorAssertionsToHaveTextOptions { Timeout = 15000 });
+            await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
+            if (rowsAfterClose.Length == 0) await ExpectNoRowsAsync(Loc("#messageArea"));
+            else await ExpectRowsAsync(Loc("#messageArea"), rowsAfterClose);
+        }
+
+        [Test, Basis("DEC-CMN-20"), Basis("EV-ORD-205"), Basis("EV-ORD-201"), Basis("EV-ORD-402"), Basis("EV-ORD-403"), Basis("EV-ORD-404"), Basis("DEC-ORD-55"), Basis("DEC-CMN-17"), Basis("DEC-ORD-73"),
+            Basis("EV-ORD-308"), Basis("EV-ORD-202"), Basis("ORD-T4")]
+        [TestCase("確定")]
+        [TestCase("取消")]
+        [TestCase("確定と警告")]
+        [TestCase("保存")]
+        [TestCase("詳細の編集のエラー")]
+        public async Task 閉じる_詳細の完了の知らせは次の操作の後に残らない(string kind)
+        {
+            int o;
+            MsgRow[] after = new MsgRow[0];
+            if (kind == "確定" || kind == "確定と警告")
+            {
+                Es e = NewEs();
+                o = e.O;
+                if (kind == "確定と警告")
+                {
+                    int z = data.NewProduct(mark: 'Z', unitsInStock: 5);
+                    data.NewDetail(o, z, 100.00m, 1, 0f);
+                    data.DeleteProduct(z);   // 商品マスタに無い明細
+                }
+                IPage dlg = await OpenFromDetailAsync(o);
+                await FillShipAsync(dlg, "2198-05-01", e.S1, "20");
+                await PostAsync(dlg, "#btnMain1");
+                await ExpectDialogClosedAsync(dlg);
+                if (kind == "確定")
+                    await ExpectListMessageAsync(o, "の出荷情報を更新しました。");
+                else
+                {
+                    await ExpectParentReloadedAsync();
+                    await ExpectRowsAsync(Loc("#messageArea"), WarningRow(MsgMissing), InfoRow("受注 ID " + o + " の出荷情報を更新しました。"));
+                    after = new[] { WarningRow(MsgMissing) };
+                }
+            }
+            else if (kind == "取消")
+            {
+                Es e = NewEs(7, 3, Shipped0405, 7.25m);
+                o = e.O;
+                IPage dlg = await OpenFromDetailAsync(o);
+                await AskCancelAsync(dlg);
+                await AnswerAsync(dlg, true);
+                await ExpectListMessageAsync(o, "の出荷を取り消しました。");
+            }
+            else if (kind == "保存")
+            {
+                o = NewSavableOrder();
+                await SaveEditedAsync(o, null);
+                await ExpectRowsAsync(Loc("#messageArea"), InfoRow("受注 ID " + o + " を保存しました。"));
+            }
+            else
+            {
+                Es e = NewEs();
+                o = e.O;
+                await OpenDetailAsync(o);
+                await Expect(Loc("#btnEdit")).ToBeEnabledAsync();
+                TestData.ShipOrder(o);
+                await ClickEditAsync();   // 遷移せずエラー（詳細を最新に表示し直す）
+                await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgShippedFromDetail));
+            }
+
+            await OpenAndCloseThenExpectNoCarriedAsync(o, after);
+        }
+
+        [Test, Basis("DEC-CMN-20"), Basis("DEC-CMN-17"), Basis("EV-ORD-205"), Basis("EV-ORD-404"), Basis("EV-ORD-201"), Basis("DEC-ORD-87"), Basis("DEC-ORD-100"), Basis("DEC-ORD-101"),
+            Basis("EV-ORD-308"), Basis("EV-ORD-301"), Basis("ERR-CONFLICT"), Basis("ERR-BIZ"), Basis("ORD-T4")]
+        [TestCase("保存の衝突と出荷済")]
+        [TestCase("保存の出荷済")]
+        [TestCase("編集の読み込みの出荷済")]
+        public async Task 閉じる_保存と編集の出荷済のエラーは次の操作の後に残らない(string kind)
+        {
+            int o = NewSavableOrder();
+            if (kind == "編集の読み込みの出荷済")
+            {
+                TestData.SetShippedDate(o, DateTime.Today);   // 出荷済の受注の編集を開く
+                await page.GotoAsync("/Aspx/OrdTf/OrdTfEdit.aspx?mode=edit&id=" + o);
+                await Expect(Loc("#detailList")).ToBeVisibleAsync(Long);
+                await Expect(Loc("#CustomerID")).ToHaveCountAsync(0);
+                await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgShipped));
+            }
+            else
+            {
+                if (kind == "保存の衝突と出荷済")
+                    await SaveEditedAsync(o, () => TestData.ShipOrder(o));   // 出荷日が入り RowVersion + 1（衝突と出荷済が同時）
+                else
+                    await SaveEditedAsync(o, () => TestData.SetShippedDate(o, DateTime.Today));   // 出荷日だけ（RowVersion は変えない。DEC-ORD-100）
+                if (kind == "保存の衝突と出荷済")
+                    await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgConflict), ErrorRow(MsgShipped));
+                else
+                    await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgShipped));
+            }
+
+            await OpenAndCloseThenExpectNoCarriedAsync(o);
+        }
     }
 }
