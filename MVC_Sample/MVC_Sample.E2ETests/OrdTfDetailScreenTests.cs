@@ -947,7 +947,7 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
         }
 
-        [Test, Basis("EV-ORD-202"), Basis("ORD-T4"), Basis("ERR-BIZ"), Basis("規約：同時に当たるメッセージ")]
+        [Test, Basis("EV-ORD-202"), Basis("ORD-T4"), Basis("ERR-BIZ"), Basis("規約：同時に当たるメッセージ"), Basis("DEC-ORD-107"), Basis("DEC-ORD-78"), Basis("EV-ORD-201"), Basis("ORD-T7")]
         public async Task 詳細の編集_表示後に出荷確定されたら遷移せずエラー()
         {
             string k;
@@ -961,9 +961,13 @@ namespace MVC_Sample.E2ETests
             await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgShippedEdit));
             await Expect(Loc("#orderId")).ToHaveTextAsync(o.ToString());
             await Expect(Loc("#CustomerID")).ToHaveCountAsync(0);
+            await Expect(Loc("#shippedDate")).ToHaveTextAsync(DateTime.Today.ToString("yyyy/MM/dd"));   // DEC-ORD-107：詳細を最新に表示し直す（出荷日）
+            await Expect(Loc("#status")).ToHaveTextAsync("出荷済");   // ORD-T7
+            await Expect(Loc("#btnEdit")).ToBeDisabledAsync();   // EV-ORD-201 手順 8
+            await Expect(Loc("#btnMain1")).ToBeDisabledAsync();   // DEC-ORD-78：出荷済は削除できない（削除は非活性）
         }
 
-        [Test, Basis("規約：同時に当たるメッセージ"), Basis("EV-ORD-202"), Basis("ORD-T4"), Basis("ERR-BIZ"), Basis("DEC-ORD-73")]
+        [Test, Basis("規約：同時に当たるメッセージ"), Basis("EV-ORD-202"), Basis("ORD-T4"), Basis("ERR-BIZ"), Basis("DEC-ORD-73"), Basis("DEC-ORD-107"), Basis("DEC-ORD-78")]
         public async Task 詳細の編集_出荷済のエラーと商品マスタに無い明細の警告が両方出る()
         {
             int o = NewOrderWithMissing();
@@ -976,6 +980,9 @@ namespace MVC_Sample.E2ETests
 
             await Expect(Loc("#CustomerID")).ToHaveCountAsync(0);
             await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgShippedEdit), WarningRow(MsgMissing));
+            await Expect(Loc("#shippedDate")).ToHaveTextAsync(DateTime.Today.ToString("yyyy/MM/dd"));   // DEC-ORD-107：詳細を最新に表示し直す（出荷日）
+            await Expect(Loc("#btnEdit")).ToBeDisabledAsync();
+            await Expect(Loc("#btnMain1")).ToBeDisabledAsync();   // DEC-ORD-78：出荷済は削除できない（削除は非活性）
         }
 
         [Test, Basis("EV-ORD-202"), Basis("EV-ORD-301"), Basis("画面遷移 F-4"), Basis("DEC-ORD-28"), Basis("ERR-NOTFOUND")]
@@ -1335,6 +1342,30 @@ namespace MVC_Sample.E2ETests
         public async Task 削除_出荷済のERR_BIZで止まり読み直しで受注が消えていたらERR_NOTFOUNDの1行で一覧へ戻る()
         {
             await DeleteVanishedAsync(DeleteRace.Mode.Shipped, ErrorRow(MsgNotFound));
+        }
+
+        // ================================================================ 詳細の編集を DEC-ORD-106 に合わせる（OrdTfEditCatchup。EC-5）
+        // 仕様：docs/spec/test3-testfirst-OrdTfEditCatchup-mvc-tests.md の 4.3。EC-8・EC-9 は上の既存の 2 ケースに足した
+
+        [Test, Basis("EV-ORD-202"), Basis("ERR-NOTFOUND"), Basis("DEC-ORD-106"), Basis("DEC-ORD-28"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
+        [TestCase("前へ")]
+        [TestCase("復帰")]
+        public async Task 詳細の編集_ERR_NOTFOUNDでページが無くなっていたら最終ページ(string check)
+        {
+            string k = data.NewCustomer('K');
+            int e = data.NewEmployee(TestData.NewLastName('E'), TestData.NewFirstName('F'));
+            List<int> ids = data.NewOrdersSequence(k, 41, Start2198, employeeId: e);
+            await OpenAndSearchAsync(k);
+            await ClickAsync("#btnPageLast");
+            await ExpectPageAsync("3 / 3 ページ", "全 41 件");
+            await ClickOrderIdAsync(0);
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[0].ToString());
+            await Expect(Loc("#btnEdit")).ToBeEnabledAsync();
+            TestData.DeleteOrder(ids[0]);
+
+            await page.ClickAsync("#btnEdit");   // 編集への遷移が ERR-NOTFOUND
+
+            await ExpectLastPageReturnAsync(k, ids, check);
         }
     }
 }
