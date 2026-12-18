@@ -21,6 +21,21 @@ namespace WSClientWin_sample.E2ETests
         private int responded;
         private volatile bool disposed;
 
+        private int failNext;
+
+        /// <summary>次の n 件の要求を、ホストへ送らず HTTP 500 で返す（B層の呼び出しの失敗の注入。OrdTfHiddenBtnCase5 のテスト仕様 2 章）。既定は 0（無し）</summary>
+        public int FailNext { get { return Volatile.Read(ref this.failNext); } set { Volatile.Write(ref this.failNext, value); } }
+
+        private bool TakeFail()
+        {
+            while (true)
+            {
+                int f = Volatile.Read(ref this.failNext);
+                if (f <= 0) return false;
+                if (Interlocked.CompareExchange(ref this.failNext, f - 1, f) == f) return true;
+            }
+        }
+
         /// <summary>応答を止める時間（ミリ秒）。0 なら止めない</summary>
         public volatile int HoldMs;
 
@@ -61,6 +76,7 @@ namespace WSClientWin_sample.E2ETests
             Interlocked.Increment(ref this.received);
             try
             {
+                if (this.TakeFail()) { ctx.Response.StatusCode = 500; ctx.Response.Close(); return; }   // 失敗の注入（既定は無し）
                 HttpRequestMessage req = new HttpRequestMessage(new HttpMethod(ctx.Request.HttpMethod), this.target + ctx.Request.RawUrl);
                 if (ctx.Request.HasEntityBody)
                 {

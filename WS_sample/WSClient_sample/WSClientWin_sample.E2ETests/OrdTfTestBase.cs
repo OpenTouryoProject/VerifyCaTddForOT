@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
+using System.Text;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -38,12 +40,14 @@ namespace WSClientWin_sample.E2ETests
         {
             this.data = new TestData();
             this.Proxy.HoldMs = 0;
+            this.Proxy.FailNext = 0;
         }
 
         [TearDown]
         public void BaseTearDown()
         {
             this.Proxy.HoldMs = 0;
+            this.Proxy.FailNext = 0;
             try { if (this.app != null) this.app.Dispose(); }
             finally
             {
@@ -378,6 +382,94 @@ namespace WSClientWin_sample.E2ETests
                     break;
                 default: throw new ArgumentException(kind);
             }
+        }
+
+        // ---------------------------------------------------------------- ACCESS ログの読み（OrdTfHiddenBtnCase5 のテスト仕様 1.3・2 章。HB 系だけが使う）
+
+        /// <summary>ACCESS ログの目印（ファイルの名前と、その時の長さ）</summary>
+        protected struct AccessMark { public string Path; public long Length; }
+
+        /// <summary>ACCESS ログの 1 行（<c>-----&gt;</c> 開始・<c>&lt;-----</c> 終了）。Numeric は、終了の行の末尾が「実行時間,CPU 時間」（成功の形）</summary>
+        protected sealed class AccessEntry
+        {
+            public string Arrow, Screen, Control, Line;
+            public bool IsError { get { return this.Line.Contains("[ERROR]"); } }
+            public bool Numeric { get { return Regex.IsMatch(this.Line, @"<-----,[^,]+,[^,]+,\d+,\d+\s*$"); } }
+        }
+
+        private static readonly Regex AccessRe = new Regex(@",(?<arrow>----->|<-----),(?<screen>[^,]+),(?<ctl>btn[^,\s]*)", RegexOptions.Compiled);
+
+        /// <summary>各画面の見える（隠しでない）ボタンの名前（テスト仕様 1.3）。これ以外の <c>btn…</c> は、隠しボタンの行として数える</summary>
+        protected static readonly string[] VisibleButtons =
+        {
+            "btnMain1", "btnMain2", "btnMain3", "btnMain4", "btnMain5", "btnClear", "btnNew", "btnPageFirst", "btnPagePrev", "btnPageNext", "btnPageLast",
+            "btnEdit", "btnBack", "btnAddLine", "btnCancel",
+        };
+
+        private static string AccessLogPath()
+        {
+            return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(E2EFixture.ClientExe), "ACCESS_2CS." + DateTime.Now.ToString("yyyy-MM-dd") + ".log");
+        }
+
+        /// <summary>クライアントを動かしたまま読む（log4net が書いているので FileShare.ReadWrite）。長さは開いたストリームから取る</summary>
+        private static FileStream OpenAccessLog(string path)
+        {
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        }
+
+        protected AccessMark AccessLogMark()
+        {
+            string p = AccessLogPath();
+            long len = 0;
+            if (File.Exists(p)) using (FileStream fs = OpenAccessLog(p)) len = fs.Length;
+            return new AccessMark { Path = p, Length = len };
+        }
+
+        /// <summary>目印の後に増えた行（ASCII の部分だけ読む。日本語の記号は ANSI で書かれて文字化けするので ISO-8859-1 で読む）。日付が替わっていたら Inconclusive</summary>
+        protected List<AccessEntry> AccessLogSince(AccessMark mark)
+        {
+            List<AccessEntry> list = new List<AccessEntry>();
+            if (AccessLogPath() != mark.Path) Assert.Inconclusive("ACCESS ログのファイルが日付で替わった（0 時をまたいだ）");
+            if (!File.Exists(mark.Path)) return list;
+            string text;
+            using (FileStream fs = OpenAccessLog(mark.Path))
+            {
+                if (fs.Length <= mark.Length) return list;
+                fs.Seek(mark.Length, SeekOrigin.Begin);
+                byte[] buf = new byte[fs.Length - mark.Length];
+                int n = 0;
+                while (n < buf.Length) { int r = fs.Read(buf, n, buf.Length - n); if (r <= 0) break; n += r; }
+                text = Encoding.GetEncoding("ISO-8859-1").GetString(buf, 0, n);
+            }
+            foreach (string line in text.Split('\n'))
+            {
+                Match m = AccessRe.Match(line);
+                if (!m.Success) continue;
+                list.Add(new AccessEntry { Arrow = m.Groups["arrow"].Value, Screen = m.Groups["screen"].Value, Control = m.Groups["ctl"].Value, Line = line });
+            }
+            return list;
+        }
+
+        /// <summary>目印の後の、画面 screen・矢印 arrow・コントロール名が ctl を満たす行</summary>
+        protected List<AccessEntry> AccessLines(AccessMark mark, string screen, string arrow, Func<string, bool> ctl)
+        {
+            return this.AccessLogSince(mark).Where(e => e.Screen == screen && e.Arrow == arrow && ctl(e.Control)).ToList();
+        }
+
+        protected static bool IsHiddenButton(string control) { return Array.IndexOf(VisibleButtons, control) < 0; }
+
+        /// <summary>
+        /// 成功の道の確かめ（HB1〜HB5 の共通の期待）：同じコントロール名の <c>&lt;-----</c>（成功の形）の行が出るまで待ち、その時点で、
+        /// 開始（<c>-----&gt;</c>）と終了（<c>&lt;-----</c>）が、隠しボタンの名前で 1 行以上ある
+        /// </summary>
+        protected void ExpectHiddenButtonRows(AccessMark mark, string screen)
+        {
+            Assert.That(() => this.AccessLines(mark, screen, "<-----", IsHiddenButton).Count(e => e.Numeric), Is.GreaterThanOrEqualTo(1).After(10000, 100),
+                "ACCESS ログに、隠しボタンの終了の行（<-----," + screen + ",btn…,実行時間,CPU 時間）が出ない");
+            List<AccessEntry> ends = this.AccessLines(mark, screen, "<-----", IsHiddenButton).Where(e => e.Numeric).ToList();
+            List<AccessEntry> starts = this.AccessLines(mark, screen, "----->", IsHiddenButton);
+            Assert.That(starts.Count(s => ends.Any(e => e.Control == s.Control)), Is.GreaterThanOrEqualTo(1),
+                "ACCESS ログに、同じ隠しボタンの開始の行（----->," + screen + ",btn…）が無い");
         }
 
         // ---------------------------------------------------------------- データ
