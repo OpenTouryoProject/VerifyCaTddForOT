@@ -342,5 +342,28 @@ namespace WSClientWin_sample.E2ETests
             Assert.That(Ui.ComboSelected(this.C("ddlTransmission")), Is.EqualTo("InProcess呼出（受注一覧）"), "復帰後の一覧の ddlTransmission");
             Assert.That(this.Proxy.Completed, Is.EqualTo(n), "復帰が中継を通った");
         }
+
+        // ---------------------------------------------------------------- SW-06：詳細の出荷更新ボタン（OrdTfShipCase5）
+
+        [Test]
+        [Basis("SC-ORD-02-B03"), Basis("EV-ORD-205")]
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SW06_詳細_出荷更新ボタン(bool shipped)
+        {
+            string k = this.NewCustomerK();
+            int o = this.data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 1), requiredDate: new DateTime(2198, 12, 31),
+                shippedDate: shipped ? (DateTime?)new DateTime(2198, 4, 5) : null);
+            this.AddLine(o);
+            this.OpenAndSearch(k);
+            this.OpenDetail(o);
+
+            Assert.That(this.T("btnShip"), Is.EqualTo("出荷更新"), "btnShip のキャプション");
+            Assert.That(this.IsEnabled("btnShip"), Is.True, "btnShip の活性（常時。出荷済でも）");
+            Assert.That(Ui.FindByPrefix(this.C("pnlFooter"), "btnShip").Count, Is.EqualTo(0), "btnShip はフッタの外");
+            Assert.That(this.C("btnShip").BoundingRectangle.Bottom, Is.LessThanOrEqualTo(this.C("dgvDetailList").BoundingRectangle.Top), "btnShip は dgvDetailList より上（画面上部）");
+            Assert.That(this.IsEnabled("btnEdit"), Is.EqualTo(!shipped), "btnEdit の活性は出荷日の有無のまま");
+            Assert.That(this.IsEnabled("btnMain1"), Is.EqualTo(!shipped), "btnMain1（削除）の活性は出荷日の有無のまま");
+        }
     }
 }

@@ -160,7 +160,9 @@ namespace WSClientWin_sample.E2ETests
 
             this.ExpectRows(new[] { newer, older });
             List<string[]> rows = this.Rows();
-            Assert.That(rows[0], Is.EqualTo(new[] { Id(newer), this.data.CustomerNames[k], last + " " + first, "2197/03/05", "2197/04/01", "", this.data.ShipperNames[s], "1,234.50", "未出荷" }), "先頭行");
+            Assert.That(rows[0].Take(9).ToArray(), Is.EqualTo(new[] { Id(newer), this.data.CustomerNames[k], last + " " + first, "2197/03/05", "2197/04/01", "", this.data.ShipperNames[s], "1,234.50", "未出荷" }), "先頭行");
+            Assert.That(rows[0].Length, Is.GreaterThanOrEqualTo(10), "先頭行に操作列（10 番目のセル）がある（SC-ORD-01-I06 列 10。OrdTfShipCase5 の SW-01。読めなければ 38-1）");
+            Assert.That(rows[0][9], Is.EqualTo("出荷更新"), "先頭行の操作列の文字（未出荷の行）");
             Assert.That(new[] { rows[1][2], rows[1][4], rows[1][5], rows[1][6], rows[1][7] }, Is.EqualTo(new[] { "", "", "", "", "0.00" }), "2 行目（担当者名・要求納期・出荷日・配送業者・合計金額）");
             this.ExpectView(PageInfoText(1, 1), 1, "0000", TotalText(2));
             Assert.That(Ui.ComboSelected(this.C("ddlCustomer")), Is.EqualTo(this.data.CustomerNames[k]));
@@ -528,6 +530,55 @@ namespace WSClientWin_sample.E2ETests
             Assert.That(Ui.FindByPrefix(this.C("pnlFooter"), "btnMain").Count, Is.EqualTo(5), "pnlFooter の btnMain の数");
             Assert.That(this.T("btnMain1"), Is.EqualTo("検索")); Assert.That(this.IsEnabled("btnMain1"), Is.True);
             foreach (string id in new[] { "btnMain2", "btnMain3", "btnMain4", "btnMain5" }) Assert.That(this.IsEnabled(id), Is.False, id + " の活性");
+        }
+
+        // ---------------------------------------------------------------- SW-01・SW-02：操作列（OrdTfShipCase5）
+
+        [Test]
+        [Basis("SC-ORD-01-I06"), Basis("SC-ORD-01-B04"), Basis("EV-ORD-108")]
+        public void SW01_一覧_操作列と出荷更新ボタン()
+        {
+            string k = this.NewCustomerK();
+            int a = this.data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 2), requiredDate: new DateTime(2198, 12, 31));
+            int b = this.data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 1), requiredDate: new DateTime(2001, 1, 1));
+            this.OpenOrdTf();
+            this.SelectCustomer(k);
+            this.Search();
+
+            this.ExpectRows(new[] { a, b });
+            AutomationElement grid = this.C("dgvOrderList");
+            List<string> heads = Ui.GridHeaders(grid);
+            Assert.That(heads.Count, Is.GreaterThanOrEqualTo(10), "見出しの数");
+            Assert.That(heads.Take(10).ToList(), Is.EqualTo(new List<string> { "受注 ID", "顧客名", "担当者名", "受注日", "要求納期", "出荷日", "配送業者", "合計金額", "状況", "操作" }), "列見出し");
+            List<string[]> rows = this.Rows();
+            Assert.That(rows.Count, Is.EqualTo(2), "一覧の行数");
+            foreach (string[] r in rows)
+            {
+                Assert.That(r.Length, Is.GreaterThanOrEqualTo(10), "操作列のセルがある");
+                Assert.That(r[9], Is.EqualTo("出荷更新"), "操作列の文字（未出荷の行）");
+            }
+            Assert.That(rows.Select(r => r[8]).ToList(), Is.EqualTo(new List<string> { "未出荷", "納期遅延" }), "状況の列（変わらない）");
+        }
+
+        [Test]
+        [Basis("SC-ORD-01-B04"), Basis("ORD-T2"), Basis("DEC-ORD-50")]
+        public void SW02_一覧_出荷済の行は出荷変更()
+        {
+            string k = this.NewCustomerK();
+            int c = this.data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 2), requiredDate: new DateTime(2198, 12, 31), shippedDate: new DateTime(2198, 3, 5));
+            int d = this.data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 1), requiredDate: new DateTime(2198, 3, 1), shippedDate: new DateTime(2198, 3, 5));
+            this.OpenOrdTf();
+            this.SelectCustomer(k);
+            this.Search();
+
+            this.ExpectRows(new[] { c, d });
+            List<string[]> rows = this.Rows();
+            Assert.That(rows.Select(r => r[8]).ToList(), Is.EqualTo(new List<string> { "出荷済", "納期遅延" }), "状況の列（d は出荷が遅れた納期遅延）");
+            foreach (string[] r in rows)
+            {
+                Assert.That(r.Length, Is.GreaterThanOrEqualTo(10), "操作列のセルがある");
+                Assert.That(r[9], Is.EqualTo("出荷変更"), "操作列の文字（出荷日がある行。納期遅延でも）");
+            }
         }
     }
 }

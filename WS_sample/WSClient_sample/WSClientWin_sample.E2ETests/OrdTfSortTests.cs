@@ -127,6 +127,7 @@ namespace WSClientWin_sample.E2ETests
         [Basis("EV-ORD-105"), Basis("SC-ORD-01-I06")]
         [TestCase("TotalAmount")]
         [TestCase("Status")]
+        [TestCase("Ship")]
         public void W3_並べ替え_不可の列の見出しは処理しない(string key)
         {
             string k = this.NewCustomerK();

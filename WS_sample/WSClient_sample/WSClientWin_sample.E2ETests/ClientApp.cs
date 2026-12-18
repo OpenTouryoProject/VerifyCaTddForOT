@@ -53,6 +53,7 @@ namespace WSClientWin_sample.E2ETests
             {
                 AutomationElement e = this.Auto.GetDesktop().FindFirstChild(
                     cf => cf.ByProcessId(this.Pid).And(cf.ByAutomationId(automationId)));
+                if (e == null) e = this.FindNestedWindow(automationId, false);
                 return e == null ? null : e.AsWindow();
             }
             catch (Exception ex) { this.lastError = ex.GetType().Name + ":" + ex.Message; return null; }
@@ -199,6 +200,38 @@ namespace WSClientWin_sample.E2ETests
                 }
             }
             catch (Exception) { }
+            // 所有された窓（ShowDialog(this) の子 Form。出荷ダイアログ）は、デスクトップ直下でなく所有する窓の子孫に出うる（M3 の実測で確かめる。テスト仕様 2.3）
+            AutomationElement nested = this.FindNestedWindow(automationId, true);
+            return nested == null ? null : nested.AsWindow();
+        }
+
+        /// <summary>
+        /// 最上位の窓の子孫から、AutomationId が一致する窓を探す（所有された窓。テスト仕様 2.3：「出る」「出ていない」「閉じた」と Dispose は、
+        /// デスクトップ直下だけでなく、この探し方を同じに使う）。usableOnly = true は、画面の中で有効なものだけ
+        /// </summary>
+        public AutomationElement FindNestedWindow(string automationId, bool usableOnly)
+        {
+            try
+            {
+                foreach (AutomationElement top in this.Auto.GetDesktop().FindAllChildren(cf => cf.ByProcessId(this.Pid)))
+                {
+                    try
+                    {
+                        foreach (AutomationElement d in top.FindAllDescendants(cf => cf.ByAutomationId(automationId)))
+                        {
+                            try
+                            {
+                                if (d.Properties.ControlType.ValueOrDefault != FlaUI.Core.Definitions.ControlType.Window) continue;
+                                if (usableOnly && (d.Properties.IsOffscreen.ValueOrDefault || !d.IsEnabled)) continue;
+                                return d;
+                            }
+                            catch (Exception) { }
+                        }
+                    }
+                    catch (Exception) { }
+                }
+            }
+            catch (Exception) { }
             return null;
         }
 
@@ -217,6 +250,8 @@ namespace WSClientWin_sample.E2ETests
                 if (!this.process.HasExited)
                 {
                     try { AutomationElement dlg = this.FindDialog(); if (dlg != null) PressDialogButton(dlg, "7"); } catch (Exception) { }
+                    // 出荷ダイアログ（モーダルの子 Form）が開いたままだと、主窓の Close が効かず Kill まで 5 秒待つので、先に閉じる（M4）
+                    try { AutomationElement ship = this.FindNestedWindow("OrdTfShip", false) ?? this.Window("OrdTfShip"); if (ship != null) ship.AsWindow().Close(); } catch (Exception) { }
                     try
                     {
                         foreach (AutomationElement w in this.Auto.GetDesktop().FindAllChildren(cf => cf.ByProcessId(this.Pid)))

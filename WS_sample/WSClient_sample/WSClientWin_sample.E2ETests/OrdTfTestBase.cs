@@ -231,7 +231,7 @@ namespace WSClientWin_sample.E2ETests
         {
             { "OrderID", "受注 ID" }, { "CustomerName", "顧客名" }, { "EmployeeName", "担当者名" }, { "OrderDate", "受注日" },
             { "RequiredDate", "要求納期" }, { "ShippedDate", "出荷日" }, { "ShipperName", "配送業者" },
-            { "TotalAmount", "合計金額" }, { "Status", "状況" },
+            { "TotalAmount", "合計金額" }, { "Status", "状況" }, { "Ship", "操作" },
         };
 
         protected AutomationElement Header(string key)
@@ -409,7 +409,7 @@ namespace WSClientWin_sample.E2ETests
         protected static readonly string[] VisibleButtons =
         {
             "btnMain1", "btnMain2", "btnMain3", "btnMain4", "btnMain5", "btnClear", "btnNew", "btnPageFirst", "btnPagePrev", "btnPageNext", "btnPageLast",
-            "btnEdit", "btnBack", "btnAddLine", "btnCancel",
+            "btnEdit", "btnBack", "btnAddLine", "btnCancel", "btnShip", "btnClose",
         };
 
         private static string AccessLogPath()
@@ -460,6 +460,31 @@ namespace WSClientWin_sample.E2ETests
         protected List<AccessEntry> AccessLines(AccessMark mark, string screen, string arrow, Func<string, bool> ctl)
         {
             return this.AccessLogSince(mark).Where(e => e.Screen == screen && e.Arrow == arrow && ctl(e.Control)).ToList();
+        }
+
+        /// <summary>目印の後の ACCESS ログの生の行（<c>Form_Load</c> の行は <c>btn</c> で始まらないので AccessLogSince が拾わない。基盤は成功のとき 1 行、失敗のとき <c>[ERROR]</c> の <c>&lt;-----</c> の形で出す。テスト仕様 M10）</summary>
+        protected List<string> AccessRawSince(AccessMark mark)
+        {
+            List<string> list = new List<string>();
+            if (AccessLogPath() != mark.Path || !File.Exists(mark.Path)) return list;
+            string text;
+            using (FileStream fs = OpenAccessLog(mark.Path))
+            {
+                if (fs.Length <= mark.Length) return list;
+                fs.Seek(mark.Length, SeekOrigin.Begin);
+                byte[] buf = new byte[fs.Length - mark.Length];
+                int n = 0;
+                while (n < buf.Length) { int r = fs.Read(buf, n, buf.Length - n); if (r <= 0) break; n += r; }
+                text = Encoding.GetEncoding("ISO-8859-1").GetString(buf, 0, n);
+            }
+            list.AddRange(text.Split('\n'));
+            return list;
+        }
+
+        /// <summary>画面 screen の <c>Form_Load</c> の <c>[ERROR]</c> の終了の行（<c>&lt;-----</c>）の数</summary>
+        protected int FormLoadErrors(AccessMark mark, string screen)
+        {
+            return this.AccessRawSince(mark).Count(l => l.Contains("[ERROR]") && l.Contains(",<-----," + screen + ",Form_Load"));
         }
 
         protected static bool IsHiddenButton(string control) { return Array.IndexOf(VisibleButtons, control) < 0; }
