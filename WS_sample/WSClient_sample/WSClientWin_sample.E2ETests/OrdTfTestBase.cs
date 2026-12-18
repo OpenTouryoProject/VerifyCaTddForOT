@@ -255,12 +255,18 @@ namespace WSClientWin_sample.E2ETests
             return () => Ui.PostClick(grid, new Point(r.X + r.Width / 2, r.Y + r.Height / 2));
         }
 
-        /// <summary>ボタンを、メッセージで押す返事を用意する（非活性なら届かない。UI が塞がっていても積まれる。1.8 の実測）</summary>
+        /// <summary>
+        /// ボタンを、メッセージ（WM_LBUTTONDOWN・WM_LBUTTONUP。実際のクリックと同じメッセージがメッセージ ループを通る）で押す返事を用意する
+        /// （非活性なら届かない。UI が塞がっていても積まれる。1.8 の実測）。位置は、ボタンの BoundingRectangle の中心なので、位置が読めない・
+        /// 画面の外のときは、「押せない」で落とす（押下が届かず、別の形〔確認ダイアログの待ちの時間切れ〕で落ちて原因が見えなくならないように。
+        /// OrdTfHiddenBtnCase5 のテスト仕様 14 章）
+        /// </summary>
         protected Action ButtonPress(string id)
         {
             AutomationElement b = this.C(id);
             IntPtr h = Ui.Hwnd(b);
             Rectangle r = b.BoundingRectangle;
+            Assert.That(r.IsEmpty || r.Width <= 0 || r.Height <= 0 || b.Properties.IsOffscreen.ValueOrDefault, Is.False, "押せない：" + id + " の位置が読めない（矩形が空か、画面の外）");
             return () => Ui.PostClick(h, new Point(r.X + r.Width / 2, r.Y + r.Height / 2));
         }
 

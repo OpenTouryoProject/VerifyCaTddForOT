@@ -71,7 +71,7 @@ namespace WSClientWin_sample.E2ETests
             Action second = this.ButtonPress("btnMain1");
             int b = this.Proxy.Received, nC = this.Proxy.Completed;
             this.Proxy.HoldMs = 3500;
-            Ui.InvokeAsync(this.C("btnMain1"));
+            this.ButtonPress("btnMain1")();   // メッセージで押す（確認が UOC の中＝UIA の Invoke の中で開くので、Invoke では確認が読めない。規約 37 回目の決定 1）
             AutomationElement dlg = this.App.WaitDialog();
             Assert.That(ClientApp.DialogText(dlg), Is.EqualTo(ConfirmText(t)), "確認の本文");
             Task.Run(() => { try { ClientApp.PressDialogButton(dlg, "6"); } catch (Exception) { } });   // 「はい」。削除の要求が止まる

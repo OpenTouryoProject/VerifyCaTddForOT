@@ -117,7 +117,7 @@ namespace WSClientWin_sample.E2ETests
             this.Proxy.HoldMs = 3500;
             try
             {
-                Ui.InvokeAsync(this.C("btnMain1"));
+                this.ButtonPress("btnMain1")();
                 this.ConfirmYesAsync(ConfirmText(ids[0]));
                 Assert.That(() => this.Proxy.Responded, Is.EqualTo(responded + 1).After(10000, 100), "B層が削除の要求を処理し終えない（Responded が増えない）");
                 Assert.That(this.Proxy.Completed, Is.EqualTo(completed), "（前提）応答が止まっていない（完了件数が先に増えた）");
@@ -239,7 +239,7 @@ namespace WSClientWin_sample.E2ETests
             AccessMark mark = this.AccessLogMark();
             int n = this.Proxy.Completed;
 
-            Ui.InvokeAsync(this.C("btnMain1"));
+            this.ButtonPress("btnMain1")();
             AutomationElement dlg = this.App.WaitDialog();
             Assert.That(ClientApp.DialogText(dlg), Is.EqualTo(ConfirmText(ids[0])), "確認ダイアログの本文");
             this.Proxy.FailNext = 1;

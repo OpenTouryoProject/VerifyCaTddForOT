@@ -334,3 +334,108 @@
 ### 12.5 既存クラスの回帰（補助を追加で変えたことの確かめ。代表）
 
 `OrdTfPagingTests`（24 件。`OrdTfTestBase` の `BaseSetUp`・`BaseTearDown` を通る。10:19:44〜10:24:17）：**合格 24・失敗 0・スキップ 0**（外の E2E との重なり無し：流す前後に iisexpress・testhost・vstest・node・テストの dotnet のプロセスが無い）。DB の件数は始めの値のまま。ほかのクラスは、全件の流し（段 4 のレビュー役の 1 回）に任せる。
+
+---
+
+## 13. 段 4（Green）の途中の測り（2026-12-18 10:43〜11:10。直した実装〔HEAD b8e12bc＋ワーキング ツリー〕。**確認ダイアログが E2E で読めない：決定 1 の条件 (a)(b) で止まった**）
+
+**実装**：計画 `docs/plan/test3-testfirst-OrdTfHiddenBtnCase5-winforms.md` のとおり（`OrdTfBaseForm.AddHiddenButton`、`OrdTfList` の `btnHdnSort`・`btnHdnOpenDetail`・`btnHdnPageNo`、`OrdTfEdit` の `btnHdnCustomer`・`btnHdnProduct`、削除・キャンセルは `BeginInvoke` をやめて UOC の中で確認して B層を呼ぶ〔`deletePending`・`cancelPending` を廃止。入口の `IsBusy` は保つ〕）。クライアントは `MSBuild -restore -nr:false` で組んだ（エラー 0）。テストのファイルは編集していない。
+
+### 13.1 流した結果（外の E2E との重なり無し〔各回の前後に iisexpress・testhost・vstest・node・テストの dotnet が無いことを確かめた〕・RDP の窓は出したまま・DB の件数は終わりも始めの値のまま）
+
+| 流し | 時刻 | 結果 |
+| --- | --- | --- |
+| `OrdTfHiddenBtnTests`（10 件） | 10:43:40〜10:46:35 | **合格 7（HB1〜HB5・HB8・HB9）・失敗 3（HB10・HB11・HB12）**。HB1〜HB5（隠しボタン経由で `----->`・`<-----` が出る）・HB8・HB9（失敗が `UOC_ABEND` を通り `[ERROR]` の行が出る・`btnAddLine` が戻る・P2 の単価・在庫）は **Green** |
+| `OrdTfSortTests`（20 件） | 10:48:35〜10:52:39 | 合格 20 |
+| `OrdTfDetailScreenTests`＋`OrdTfDetailReturnTests`（22 件） | 10:54:55〜10:59:51 | 合格 22（受注 ID の押下・復帰） |
+| `OrdTfDetailDeleteTests`（15 件） | 11:00:58〜11:08:44 | **失敗 15**（すべて「期待するダイアログが出ない」。`OrdTfDetailTestBase.Delete`・`DeleteThenRemoveWhileHeld` の `WaitDialog`） |
+
+HB10・HB11・HB12 も同じ「期待するダイアログが出ない」（`ClientApp.WaitDialog`）で失敗した。**直した実装の削除・キャンセルは、HB10・HB11 が見る「B層の呼び出しが UOC の中」までまだ届いていない（確認ダイアログを読めず、そこで止まる）**。ほかのクラス（ページ番号の `OrdTfPagingTests`、`OrdTfClearMessageTests`、`OrdTfEdit*Tests`、`OrdTfScreenTests`）は、止まったので流していない。
+
+### 13.2 原因の切り分け（決定 1 の条件 (a)）
+
+- **原因**：削除（`btnMain1`）・キャンセル（`btnCancel`）の押下を、テストの補助が **UIA の `Invoke`（`Ui.InvokeAsync(this.C("btnMain1"))`・`CancelPress()`）で行っている**。直した実装では確認ダイアログが `Invoke` の呼び出しの中（UI スレッドが `Invoke` を処理している間）で開くので、**`Invoke` が戻るまで外からの UIA の読みが通らず**、`FindDialog`（UIA）がダイアログを見つけられない（`BeginInvoke` を使っていた HEAD では、`Invoke` が先に戻るので読めた）。`InvokeAsync` は戻りを待たないだけで、UIA 側の呼び出しは進行中のまま。
+- **試した吸収（小さな試し。`ProbeTemp.cs`＝一時のテスト 2 件。測った後に削除した。テストのファイルは編集していない）**：押下を **メッセージ（`WM_LBUTTONDOWN`/`UP`。既存の補助 `ButtonPress(id)`＝`Ui.PostClick`）で行う**と、**ダイアログが読めた**。
+  - 削除：`PostClick(btnMain1)` の後、確認ダイアログが **85 ms** で見つかり、本文は「受注 ID … を削除します。よろしいですか？」（`ConfirmText` と一致）。
+  - キャンセル：`PostClick(btnCancel)` の後、**96 ms** で見つかり、本文は「入力内容は保存されません。よろしいですか？」（`MsgCancel` と一致）。
+  - 実際のマウス・`BM_CLICK` の `PostMessage` は、上で足りたので試していない。
+- **作りは `BeginInvoke` に戻さない**（決定 1）。
+
+### 13.3 止まった理由と、司令役への求め（条件 (b)・TESTING.md 6）
+
+**E2E の側で吸収できる**（押下の送り方を `Invoke` から `PostClick` に替えるだけ）が、**そのためにテストのファイルの編集が要る**（段 4 の実装役は編集しない）。**外す `Assert` は無い**（期待は変わらない。期待値の変更に当たらない見込み）。編集の候補（すべて押下の送り方だけ）：
+1. `OrdTfDetailTestBase.cs`：`Delete`（`Ui.InvokeAsync(this.C("btnMain1"))`）・`DeleteThenRemoveWhileHeld`（同）→ `this.ButtonPress("btnMain1")()`。
+2. `OrdTfEditTestBase.cs`：`CancelPress()`（`Ui.InvokeAsync(this.C("btnCancel"))`）→ `this.ButtonPress("btnCancel")()`。
+3. `OrdTfHiddenBtnTests.cs`：HB10・HB12 の `Ui.InvokeAsync(this.C("btnMain1"))`（HB11 は `CancelPress()` 経由）→ 同じ。
+4. 影響を受けるクラス（押下の送り方を替えたものを使う）：`OrdTfDetailDeleteTests`（15）・`OrdTfDetailMessageTests`（6。`DEL11`・`XD4`）・`OrdTfEditSaveTests`（`CN1〜CN9` の 9 件）・`OrdTfHiddenBtnTests`（HB10〜HB12）。**期待（`Assert`・`Expect`）は変えない**。この編集は、決定 1（案 2）でダイアログを `Invoke` の中で開く作りにした結果の、操作の送り方の変更で、期待値の変更ではない（検出器の規則〔`Assert.`・`Expect(` の削除〕にも当たらない見込み。`Reviewed-with` の突き合わせは司令役の判断）。
+
+---
+
+## 14. 段 4 の途中の段 2 の直し（テストの直し。実装とは別のコミットにする。2026-12-18 11:12。司令役が許した。レビュー役が直し方を認め〔前の回〕、差分を承認した〔今回〕）
+
+**何を・なぜ替えたか**：削除・キャンセルの押下の経路を、UIA の `Invoke`（`Ui.InvokeAsync(this.C("btnMain1"))`・`CancelPress()`）から、**`ButtonPress`（ボタンの窓へのマウスのメッセージ〔`WM_LBUTTONDOWN`・`WM_LBUTTONUP`。実際のクリックと同じメッセージがメッセージ ループを通る〕）**に替えた。理由は、規約 37 回目の決定 1 で確認（`MessageBox`）が UOC の中、つまり UIA の `Invoke` の中で開くようになり、`Invoke` が戻るまで外からの UIA の読みが通らないので、`Invoke` で押すと確認ダイアログが読めないため（13.2）。決定 1 の条件 (a) による吸収で、**作りは `BeginInvoke` に戻していない**。**期待（Assert・待ち・`[Basis]`）は変えていない**（8 章の「外す Assert」は無しのまま。条件 (b) には当たらない）。
+
+**替えた箇所**（押下の送り方だけ）：
+| ファイル | 箇所 |
+| --- | --- |
+| `OrdTfDetailTestBase.cs` | `Delete`（L132）・`DeleteThenRemoveWhileHeld`（L161）：`Ui.InvokeAsync(this.C("btnMain1"))` → `this.ButtonPress("btnMain1")()`。L132 のコメントも、新しい理由に書き直した |
+| `OrdTfEditTestBase.cs` | `CancelPress`（L450）：→ `this.ButtonPress("btnCancel")()` |
+| `OrdTfDetailMessageTests.cs` | `XD4` の 1 回目の削除の押下（L74）：同じく替えた（直さないと、直した作りで「期待するダイアログが出ない」で落ちる） |
+| `OrdTfHiddenBtnTests.cs` | HB10（L120）・HB12（L242）：同じく替えた。HB11 は `CancelPress` を通る |
+| `OrdTfTestBase.cs` | `ButtonPress`：**位置が読めないときの落とし方（選んだ方：(a)）**。押す前に、矩形が空か画面の外のときは `Assert` で「押せない：<id> の位置が読めない（矩形が空か、画面の外）」と落とす（押下が届かず、確認ダイアログの待ちの時間切れという別の形で落ちて原因が見えなくならないように）。BM_CLICK の補助 (b) は足していない |
+
+**替えなかったもの**：登録・編集の保存（`btnMain1`。`OrdTfEditTestBase.cs` L441・`SaveStay`・`SaveToDetail`・`OrdTfEditMessageTests`・`OrdTfEditSaveTests` の `InvokeAsync(btnMain1)`）・`btnEdit`・`btnBack`・`btnNew` の押下：確認を UOC の中で出す作りに変わっていない。
+
+**測ったこと**：一時のテスト（削除済み）で、メッセージで押すと、削除の確認が 85 ms・キャンセルの確認が 96 ms で見つかり、本文が `ConfirmText`・`MsgCancel` と一致した（13.2）。実際のマウスと `BM_CLICK` は試していない（(a) を選んだので）。
+
+**前提が変わるケース（押下の送り方だけ。期待は同じ）**：`OrdTfDetailDeleteTests` の `DEL1`〜`DEL15`（14 件。`DEL11` は `OrdTfDetailMessageTests`）、`OrdTfDetailMessageTests` の `DEL11`・`XD4`、`OrdTfEditSaveTests` の `CancelPress` を使う `CN` 系（`CN1`〜`CN9`）、`OrdTfEditNavTests` の `NW3`・`NF2`、`OrdTfEditMessageTests` の `DDL2`、`OrdTfHiddenBtnTests` の `HB10`・`HB11`・`HB12`。
+
+**メッセージで押す経路の違い**：非活性のボタンには届かない（`Invoke` は例外になった）。届かなければ確認ダイアログの待ちで落ちるので、通ってしまう側には揺れない（押せたのに押せなかったことになるだけ）。
+
+**`ButtonPress` に足した位置の `Assert` は、ほかに `ButtonPress` を使うクラスにも効く**：`OrdTfClearMessageTests`（`X1` と、`PressTwiceWhileHeld` を通るケース）・`OrdTfEditMessageTests`（`XD1`）。`OrdTfClearMessageTests`（21 件）は 15.1 のとおり 12:01〜12:06 に流して合格、`OrdTfEditMessageTests`（19 件）も 11:37〜11:43 に合格。
+
+**確かめ**：影響するクラスの結果と、新しい押下の経路での K9（`HB10`・`HB11` が `Expected: 0 But was: 1` で落ちる）は 15 章。
+
+## 15. 段 4（Green）の結果（直した実装＋14 章のテストの直し）
+
+### 15.1 流した結果（外の E2E との重なり無し〔各回の前後に iisexpress・testhost・vstest・node・テストの dotnet が 0 件〕・RDP の窓は出したまま・DB の件数は始めの値のまま）
+
+| クラス | 時刻 | 結果 |
+| --- | --- | --- |
+| `OrdTfHiddenBtnTests`（10） | 11:13:32〜11:15:33 | **合格 10**（HB1〜HB5・HB8〜HB12） |
+| `OrdTfDetailDeleteTests`（15） | 11:15:37〜11:19:09 | 合格 15 |
+| `OrdTfDetailMessageTests`（6） | 11:21:38〜11:23:20 | 合格 6 |
+| `OrdTfEditSaveTests` の `CN` 系（9）／残り（25） | 11:23:33〜11:25:59／11:26:03〜11:33:43 | 合格 9／合格 25 |
+| `OrdTfEditNavTests`（8） | 11:35:04〜11:37:27 | 合格 8 |
+| `OrdTfEditMessageTests`（19） | 11:37:31〜11:43:01 | 合格 19 |
+| `OrdTfEditScreenTests` の `LN` 系（17）／残り（20） | 11:43:47〜11:48:22／11:49:46〜11:55:29 | 合格 17／合格 20 |
+| `OrdTfPagingTests`（24） | 11:55:50〜12:00:16 | 合格 24 |
+| `OrdTfClearMessageTests`（21） | 12:01:55〜12:06:41 | 合格 21 |
+| `OrdTfScreenTests`（25） | 12:06:53〜12:10:46 | 合格 25 |
+| 13 章の流し（実装だけ。押下の送り方を替える前）：`OrdTfSortTests`（20）・`OrdTfDetailScreenTests`＋`OrdTfDetailReturnTests`（22） | 10:48〜10:59 | 合格 20・22（押下の経路が変わらないので、再流しはしていない） |
+
+**影響するクラス＝受注一覧・受注詳細・受注詳細（登録・編集）を開く全クラス（テストのクラスは 12 個）を、1 組ずつ流した**（隠しボタンの追加〔コンストラクタでコントロールを足す〕が、どの画面でも結線・ボタンの数え方を変えないことの確かめも兼ねる）。全件の流しではない（全件は段 4 のレビュー役の 1 回）。**失敗 0・揺れ 0**。
+
+### 15.2 P9〜P11 の件数（直した後。12:13〜12:14。13 章の前の測り〔HEAD〕と同じ手順・同じ臨時のテスト〔削除済み〕）
+
+0 件で `5`（P9）：Received+1・Completed+1。1 ページで `99`・`0`（P10）：+1・+1。0 件で `abc`・空、1 ページで `abc`（P11 ほか）：+0・+0。**HEAD と同じ**（12.2）。
+
+### 15.3 壊す確かめ（直した実装を 1 か所ずつ一時的に壊し、組み直して流し、戻して組み直した。壊した版は `/tmp` に退避した正本から戻し、更新時刻を今にした）
+
+| # | 壊し方 | 流したケース・結果（落ち方の例） |
+| --- | --- | --- |
+| K1 | 隠しボタンの結線を外す（名前を `btnHdn…` → `hdn…`。接頭辞 `btn` が無いので結線されない） | 失敗 12／12：`T1` 「遷移しない：OrdTfDetail の窓が出ない」`Expected: True But was: False`、`CU1` 「中継の完了件数が増えない（顧客の選択）」`Expected: >= 7 But was: 6`、`LN4`・`LN12`（商品の選択）、`HB1`・`HB3`（「…サーバが呼ばれていない」）・`HB4`・`HB5`、`P2`（2 件）・`W2`（2 件）（各 `n+1` に届かない） |
+| K2 | `DoClick()` をやめて UOC の直接呼びに戻す | 失敗 5／5（HB1・HB4・HB5・HB8・HB9）：HB1・HB4・HB5「ACCESS ログに、隠しボタンの終了の行（`<-----,…,btn…`）が出ない」`Expected: >= 1 But was: 0`。HB8・HB9「ACCESS ログに `[ERROR]` の終了の行が出ない」`>= 1 But was: 0` |
+| K3 | 多重の抑止を外す（標準のイベントの入口の `IsBusy` の判定・`RunGuarded` の `busy`・詳細の入口の判定） | 失敗 7／8：`X1`（検索・次へ・見出し・条件クリア・ページ番号の 5 件）「受信件数（送信は 1 件）」`Expected: 5 But was: 6`（以下 10→11・15→16・20→21・25→26）、`XD2`「lblCustomerPhone」`Expected: "03-1111-1111" But was: "03-2222-2222"`、`XD4`（詳細の削除の多重）。合格 1＝`XD4`〔`OrdTfEditMessageTests`〕 |
+| K4 | 行の識別（フィールド）を設定しない（`pending…` への代入を外す。UOC は null・0 で何もせず戻る） | 失敗 6／6：`T1`（窓が出ない）・`CU1`（`Expected: >= 7 But was: 6`）・`LN4`・`HB1`・`P2`（2 件）。※K1 と同じ落ち方（B層が呼ばれない）。**古い値を読む壊し方は K7** |
+| K5 | 呼び出しの間の表の停止を外す（`SetGridBusy(true)` を呼ばない） | `LN15`：「呼び出しの間の btnAddLine（非活性）」`Is.False`（`OrdTfEditScreenTests.cs` L703）`Expected: False But was: True`（HEAD で `LN15` は `Inconclusive` でなく通るので、落ちる） |
+| K6 | 失敗でも表を戻さない（`SetGridBusy(false)` を `finally` から外す） | `HB9`：「btnAddLine（失敗の後に活性に戻る）」`Expected: True But was: False` |
+| K7 | 失敗の後に古い行・商品の識別を残す（入口で設定せず、`finally` で消さない） | **効いた**：`HB9`(3)「txtLineUnitPrice1（数値）」`Expected: 20m But was: 10m`（P2 を選んでも P1 の単価）。消さずに残す（テスト仕様の「効くかを確かめ、効かなければ消す」は、効いたので残した） |
+| K8 | （案 1 用の記録。使わない） | — |
+| K9 | 確認と B層の呼び出しを `BeginInvoke` に戻す（`ButtonPress` の新しい経路で流した。HEAD での再流しの代わり） | 失敗 2／2：`HB10`・`HB11`「応答が止まっている間に、…の終了の行がもう出ている」`Expected: 0 But was: 1`（`OrdTfHiddenBtnTests.cs` L125・L155） |
+
+**戻した後**（12:32〜12:35）：4 ファイルを退避した正本から戻し（`git diff --stat` が壊す前と同じ 183 挿入・66 削除。K9 の後は `OrdTfEdit.cs`・`OrdTfDetail.cs` が正本と一致することを `diff` で確認）、クライアントを組み直し、`OrdTfHiddenBtnTests` を流して **合格 10**。K3・K5・K9 に関わる `X1`・`XD2`・`XD4`・`LN15`・`T1` の戻した後の結果は 15.4。
+
+### 15.4 戻した後の結果（12:34:46〜12:37:51）
+
+`X1`（5 件）・`XD2`・`XD4`（詳細・登録/編集の 2 件）・`LN15`・`T1`（計 10 件）：**合格 10・失敗 0**。DB の件数は始めの値のまま。外の E2E との重なり無し。

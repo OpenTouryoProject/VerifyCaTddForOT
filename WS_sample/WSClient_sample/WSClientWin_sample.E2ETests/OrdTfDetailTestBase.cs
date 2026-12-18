@@ -129,7 +129,7 @@ namespace WSClientWin_sample.E2ETests
         protected void Delete(int orderId, bool yes)
         {
             int n = this.Proxy.Completed;
-            Ui.InvokeAsync(this.C("btnMain1"));   // ハンドラが MessageBox の間ブロックするので、戻りを待たない
+            this.ButtonPress("btnMain1")();   // メッセージで押す（確認が UOC の中、つまり UIA の Invoke の中で開くので、Invoke で押すと閉じるまで確認が読めない。規約 37 回目の決定 1）
             AutomationElement dlg = this.App.WaitDialog();
             Assert.That(ClientApp.DialogText(dlg), Is.EqualTo(ConfirmText(orderId)), "確認ダイアログの本文");
             List<string> buttons = dlg.FindAllDescendants(cf => cf.ByControlType(ControlType.Button))
@@ -158,7 +158,7 @@ namespace WSClientWin_sample.E2ETests
             int responded = this.Proxy.Responded;
             int completed = this.Proxy.Completed;
             this.Proxy.HoldMs = 3500;
-            Ui.InvokeAsync(this.C("btnMain1"));
+            this.ButtonPress("btnMain1")();   // メッセージで押す（同上）
             AutomationElement dlg = this.App.WaitDialog();
             Assert.That(ClientApp.DialogText(dlg), Is.EqualTo(ConfirmText(orderId)), "確認ダイアログの本文");
             System.Threading.Tasks.Task.Run(() => { try { ClientApp.PressDialogButton(dlg, "6"); } catch (Exception) { } });   // 「はい」

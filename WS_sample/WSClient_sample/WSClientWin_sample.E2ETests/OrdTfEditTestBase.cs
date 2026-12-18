@@ -446,8 +446,8 @@ namespace WSClientWin_sample.E2ETests
             return id;
         }
 
-        /// <summary>キャンセルを押す（確認が出うる。戻りを待たない）</summary>
-        protected void CancelPress() { Ui.InvokeAsync(this.C("btnCancel")); }
+        /// <summary>キャンセルを、メッセージで押す（確認が UOC の中、つまり UIA の Invoke の中で開くので、Invoke では確認が読めない。規約 37 回目の決定 1）</summary>
+        protected void CancelPress() { this.ButtonPress("btnCancel")(); }
 
         /// <summary>確認ダイアログ（MessageBox）に答える。text が null でなければ本文も比べる（上書きの確認は null：文言は定めない）</summary>
         protected void Confirm(bool yes, string text)
