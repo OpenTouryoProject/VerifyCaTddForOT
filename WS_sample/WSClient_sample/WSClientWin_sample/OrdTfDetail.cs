@@ -15,6 +15,7 @@
 //*  2026/12/11  実装役            新規作成（テスト先行の Red 用の土台。要素なし）
 //*  2026/12/11  実装役            受注詳細を実装（EV-ORD-201・203・206。照会・削除の確認・
 //*                                ERR-CONFLICT/ERR-BIZ の読み直し・ERR-NOTFOUND・一覧への復帰）
+//*  2026/12/18  実装役            削除は BeginInvoke をやめ、UOC の中で確認して B層を呼ぶ（deletePending を廃止。規約 36 回目の決定 7・37 回目の決定 1。OrdTfHiddenBtnCase5）
 //**********************************************************************************
 
 using System;
@@ -65,7 +66,6 @@ namespace WSClientWin_sample
         private readonly OrdTfReturnValue initial;
         private int orderId;
         private int rowVersion;
-        private bool deletePending = false;   // 削除の確認〜完了の間（積まれた 2 回目の押下を捨てる）
 
         private readonly Label lblOrderId = new Label();
         private readonly Label lblStatus = new Label();
@@ -222,18 +222,11 @@ namespace WSClientWin_sample
         /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
         protected void UOC_btnMain1_Click(RcFxEventArgs rcFxEventArgs)
         {
-            // 呼び出しの最中・確認の最中の押下は捨てる。サーバの呼び出しの間に積まれた 2 回目の押下は、呼び出しの後（旗が立っている間）に
-            // ここへ来るので、確認を再び出さない（決定 2〔31 回目〕）
-            if (this.deletePending || this.IsBusy) return;
-            this.deletePending = true;
-
-            // 確認（MessageBox）は、UIA の Invoke の呼び出しの中でなく、メッセージ ループから出す（段 4 の実測：Invoke の中で出すと、
-            // 閉じるまで外からの UIA の読みが時間切れになり、テストが確認ダイアログを読めない）
-            this.BeginInvoke((MethodInvoker)delegate
-            {
-                try { this.RunGuarded(delegate { this.DoDelete(); }); }
-                finally { this.deletePending = false; }
-            });
+            // 呼び出しの間に積まれた 2 回目の押下は、確認を重ねて出さずに捨てる（規約 31 回目の決定 2・IsBusy）。
+            // 確認（MessageBox）と、その後の B層の呼び出しは、UOC の中で行う（規約 37 回目の決定 1。UOC_ABEND・アクセスログを通る。
+            // E2E の都合で BeginInvoke などでメッセージ ループへ遅らせない。確認の間は、モーダルなので 2 回目の押下は届かない）
+            if (this.IsBusy) return;
+            this.RunGuarded(delegate { this.DoDelete(); });
         }
 
         /// <summary>編集（EV-ORD-202。SC-ORD-02-B01）。土台：空の編集画面を開くだけ</summary>

@@ -17,6 +17,8 @@
 //*                                項目の直下の違反は Label＝決定 2、呼び出し中の 2 回目の選択は捨てる＝決定 3）
 //*  2026/12/17  実装役            【段 2 の土台】明細入力表を、編集できる DataGridView（dgvLines）に置き換えた最小の土台（OrdTfEditGridCase5。
 //*                                列・読み込み・行の追加・保存の詰め・変更あり判定だけ。再計算・自動入力・検証・削除・選択肢の絞り込みは段 4）
+//*  2026/12/18  実装役            B層を呼ぶ標準のイベント（顧客の選択・明細の商品の選択）を、隠しボタンの DoClick() 経由でフレームワークの結線に載せた。
+//*                                キャンセルは BeginInvoke をやめ、UOC の中で確認して B層を呼ぶ（cancelPending を廃止。規約 36 回目の決定 7・37 回目の決定 1。OrdTfHiddenBtnCase5）
 //**********************************************************************************
 
 using System;
@@ -89,7 +91,12 @@ namespace WSClientWin_sample
         private readonly DataTable productTable = new DataTable();
         private readonly List<int> deletedOriginals = new List<int>();
         private int lastCustomerIndex = 0;
-        private bool cancelPending = false;
+        // 隠しボタン（B層を呼ぶ標準のイベントから DoClick() で UOC に渡す。DoClick() は引数を渡せないので、行の識別はフィールドで受け渡す）
+        private HiddenButton btnHdnCustomer, btnHdnProduct;
+        private string pendingCustomerId = null;      // 顧客の選択：選んだ顧客 ID
+        private OrdTfReturnValue customerResult = null;   // 顧客の選択：B層の戻り値（UOC → 標準のイベント。出荷先の上書きに使う。ERR-NOTFOUND のときは null）
+        private DataRow pendingProductRow = null;     // 商品の選択：行
+        private int pendingProductId = 0;             // 商品の選択：選んだ商品 ID
 
         private readonly Label lblOrderId = new Label();
         private readonly ComboBox ddlCustomer = new ComboBox();
@@ -191,6 +198,10 @@ namespace WSClientWin_sample
             this.btnCancel.Text = "キャンセル";
             this.btnCancel.SetBounds(10, 700, 120, 28);
             this.pnlContent.Controls.Add(this.btnCancel);
+
+            // 隠しボタン（コンストラクタで足す。UOC_FormInit では結線されない。名前は btn で始める）
+            this.btnHdnCustomer = this.AddHiddenButton("btnHdnCustomer");
+            this.btnHdnProduct = this.AddHiddenButton("btnHdnProduct");
 
             this.ResumeLayout(false);
         }
@@ -674,27 +685,43 @@ namespace WSClientWin_sample
             }
 
             // 手順 3〜4：商品の情報を取り、単価・在庫を反映する（OD-T2。自動入力は行へ書き、再計算は 1 回）
+            // B層を呼ぶので、隠しボタンの DoClick() でフレームワークの結線に載せる（行・商品 ID はフィールドで渡す）。
+            // この OnProductChanged は、CellValueChanged から BeginInvoke で遅らせて呼ばれている（編集の確定〔コンボボックス列の CommitEdit〕が終わってから処理し、呼び出しの間に表を止めるため。規約 36 回目の決定 4・5）
+            this.pendingProductRow = r;
+            this.pendingProductId = pid;
             this.SetGridBusy(true);
-            try
+            try { this.btnHdnProduct.DoClick(); }
+            finally { this.SetGridBusy(false); this.pendingProductRow = null; this.pendingProductId = 0; }
+        }
+
+        /// <summary>
+        /// 商品の選択（EV-ORD-306 手順 3〜4）の B層の呼び出しと反映。隠しボタン（btnHdnProduct）の DoClick() から、フレームワークの結線で呼ばれる
+        /// （規約 36 回目の決定 7）。呼び出しの間の表の停止・失敗でも戻す処理は、呼び出し側（OnProductChanged）の finally が行う（規約 36 回目の決定 4）
+        /// </summary>
+        /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
+        protected void UOC_btnHdnProduct_Click(RcFxEventArgs rcFxEventArgs)
+        {
+            DataRow r = this.pendingProductRow;
+            int pid = this.pendingProductId;
+            if (r == null) return;
+            RowInfo ri = this.InfoOf(r);
+            if (ri == null) return;
+            this.RunGuarded(delegate
             {
-                this.RunGuarded(delegate
+                OrdTfParameterValue pv = new OrdTfParameterValue(this.Name, "-", "OrdTfProduct", "SQL", MyBaseControllerWin.UserInfo);
+                pv.ProductID = pid;
+                OrdTfReturnValue rv = this.CallBusiness(pv);
+                if (rv.ErrorFlag)
                 {
-                    OrdTfParameterValue pv = new OrdTfParameterValue(this.Name, "-", "OrdTfProduct", "SQL", MyBaseControllerWin.UserInfo);
-                    pv.ProductID = pid;
-                    OrdTfReturnValue rv = this.CallBusiness(pv);
-                    if (rv.ErrorFlag)
-                    {
-                        this.BackToListWith(rv, null);   // ERR-NOTFOUND：保持された一覧状態の一覧へ（DEC-ORD-40）
-                        return;
-                    }
-                    ri.CurrentProductId = pid; ri.Missing = false; ri.StockValue = rv.UnitsInStock; ri.PrevProductId = pid;
-                    this.WriteRow(r, ColUnit, rv.UnitPrice.HasValue ? rv.UnitPrice.Value.ToString("0.####", CultureInfo.InvariantCulture) : "");
-                    this.WriteRow(r, ColStock, rv.UnitsInStock.HasValue ? rv.UnitsInStock.Value.ToString(CultureInfo.InvariantCulture) : "");
-                    ri.Errors.Remove(ColUnit);
-                    this.RecalcAll(); this.RefreshLineErrors(); this.RefreshMessages();
-                });
-            }
-            finally { this.SetGridBusy(false); }
+                    this.BackToListWith(rv, null);   // ERR-NOTFOUND：保持された一覧状態の一覧へ（DEC-ORD-40）
+                    return;
+                }
+                ri.CurrentProductId = pid; ri.Missing = false; ri.StockValue = rv.UnitsInStock; ri.PrevProductId = pid;
+                this.WriteRow(r, ColUnit, rv.UnitPrice.HasValue ? rv.UnitPrice.Value.ToString("0.####", CultureInfo.InvariantCulture) : "");
+                this.WriteRow(r, ColStock, rv.UnitsInStock.HasValue ? rv.UnitsInStock.Value.ToString(CultureInfo.InvariantCulture) : "");
+                ri.Errors.Remove(ColUnit);
+                this.RecalcAll(); this.RefreshLineErrors(); this.RefreshMessages();
+            });
         }
 
         /// <summary>商品の選択を、直前の選択に戻す（編集の確定の後に、行のデータへ書く）</summary>
@@ -887,22 +914,12 @@ namespace WSClientWin_sample
                 return;
             }
 
-            OrdTfReturnValue rv = null;
-            this.RunGuarded(delegate
-            {
-                OrdTfParameterValue pv = new OrdTfParameterValue(this.Name, "-", "OrdTfCustomer", "SQL", MyBaseControllerWin.UserInfo);
-                pv.CustomerID = cid;
-                rv = this.CallBusiness(pv);
-                if (rv.ErrorFlag)
-                {
-                    this.BackToListWith(rv, null);   // ERR-NOTFOUND：保持された一覧状態の一覧へ（DEC-ORD-40）
-                    rv = null;
-                    return;
-                }
-                // 手順 3：電話・住所（出荷先の上書きの確認より先）
-                SetLabel(this.lblCustomerPhone, rv.CustomerPhone ?? "");
-                SetLabel(this.lblCustomerAddress, rv.CustomerAddress ?? "");
-            });
+            // B層を呼ぶので、隠しボタンの DoClick() でフレームワークの結線に載せる（顧客 ID はフィールドで渡し、戻り値もフィールドで受ける）
+            this.pendingCustomerId = cid;
+            this.customerResult = null;
+            this.btnHdnCustomer.DoClick();
+            OrdTfReturnValue rv = this.customerResult;
+            this.customerResult = null;
             if (rv == null || this.mode != "new") return;   // 手順 5：編集は出荷先を変えない
 
             // 手順 4：登録の出荷先の既定値。自動で入れた値から変えた項目があるときだけ確認する（DEC-ORD-32）
@@ -917,6 +934,36 @@ namespace WSClientWin_sample
                 DialogResult answer = MessageBox.Show(this, MsgOverwrite, "出荷先の上書き", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (answer == DialogResult.Yes) this.OverwriteShip(values);
             });
+        }
+
+        /// <summary>
+        /// 顧客の選択（EV-ORD-302 手順 2〜3）の B層の呼び出しと、電話・住所の反映。隠しボタン（btnHdnCustomer）の DoClick() から、フレームワークの結線で呼ばれる
+        /// （規約 36 回目の決定 7）。戻り値は customerResult で、呼び出し元（標準のイベント）へ渡す（出荷先の上書きに使う。ERR-NOTFOUND のときは null）
+        /// </summary>
+        /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
+        protected void UOC_btnHdnCustomer_Click(RcFxEventArgs rcFxEventArgs)
+        {
+            string cid = this.pendingCustomerId;
+            this.pendingCustomerId = null;
+            this.customerResult = null;
+            if (cid == null) return;
+            OrdTfReturnValue result = null;
+            this.RunGuarded(delegate
+            {
+                OrdTfParameterValue pv = new OrdTfParameterValue(this.Name, "-", "OrdTfCustomer", "SQL", MyBaseControllerWin.UserInfo);
+                pv.CustomerID = cid;
+                OrdTfReturnValue rv = this.CallBusiness(pv);
+                if (rv.ErrorFlag)
+                {
+                    this.BackToListWith(rv, null);   // ERR-NOTFOUND：保持された一覧状態の一覧へ（DEC-ORD-40）
+                    return;
+                }
+                // 手順 3：電話・住所（出荷先の上書きの確認より先）
+                SetLabel(this.lblCustomerPhone, rv.CustomerPhone ?? "");
+                SetLabel(this.lblCustomerAddress, rv.CustomerAddress ?? "");
+                result = rv;
+            });
+            this.customerResult = result;
         }
 
         private void OverwriteShip(string[] values)
@@ -955,22 +1002,17 @@ namespace WSClientWin_sample
         /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
         protected void UOC_btnCancel_Click(RcFxEventArgs rcFxEventArgs)
         {
-            if (this.cancelPending || this.IsBusy) return;
-            this.cancelPending = true;
-            // 確認は UIA の呼び出しの中でなく、メッセージ ループから出す（32 回目の実測）
-            this.BeginInvoke((MethodInvoker)delegate
+            // 呼び出しの間に積まれた 2 回目の押下は、確認を重ねて出さずに捨てる（規約 31 回目の決定 2・IsBusy）
+            if (this.IsBusy) return;
+
+            // 確認（MessageBox）と、その後の B層の呼び出しは、UOC の中で行う（規約 37 回目の決定 1。UOC_ABEND・アクセスログを通る。
+            // E2E の都合で BeginInvoke などでメッセージ ループへ遅らせない。確認の間は、モーダルなので 2 回目の押下は届かない）
+            if (this.Snapshot() != this.loadedSnapshot)
             {
-                try
-                {
-                    if (this.Snapshot() != this.loadedSnapshot)
-                    {
-                        DialogResult answer = MessageBox.Show(this, MsgCancel, "キャンセルの確認", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-                        if (answer != DialogResult.Yes) return;   // 取り消し：何もしない
-                    }
-                    this.RunGuarded(delegate { this.DoLeave(); });
-                }
-                finally { this.cancelPending = false; }
-            });
+                DialogResult answer = MessageBox.Show(this, MsgCancel, "キャンセルの確認", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (answer != DialogResult.Yes) return;   // 取り消し：何もしない
+            }
+            this.RunGuarded(delegate { this.DoLeave(); });
         }
 
         #endregion

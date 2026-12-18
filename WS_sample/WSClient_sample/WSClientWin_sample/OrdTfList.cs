@@ -14,6 +14,8 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/10  段 2              新規（Red の土台。要素なし）
 //*  2026/12/10  実装役            受注一覧を実装（EV-ORD-101〜105。検索・ページ移動・ページ番号の入力・並べ替え・条件クリア・共通メッセージ領域）
+//*  2026/12/18  実装役            B層を呼ぶ標準のイベント（見出し・受注 ID の押下・ページ番号の Enter）を、隠しボタンの DoClick() 経由でフレームワークの
+//*                                結線に載せた（規約 36 回目の決定 7。OrdTfHiddenBtnCase5。UOC_ABEND・アクセスログを通る）
 //**********************************************************************************
 
 using System;
@@ -112,6 +114,12 @@ namespace WSClientWin_sample
         /// <summary>直前に表示した一覧の総件数（検証エラーのとき、直前の一覧の 0 件の知らせを出し続ける）</summary>
         private int lastTotalCount = 0;
 
+        // 隠しボタン（B層を呼ぶ標準のイベントから DoClick() で UOC に渡す。DoClick() は引数を渡せないので、行の識別はフィールドで受け渡す）
+        private HiddenButton btnHdnSort, btnHdnOpenDetail, btnHdnPageNo;
+        private string pendingSortKey = null;
+        private int pendingOrderId = 0;
+        private int pendingPageNo = 0;
+
         #endregion
 
         #region 初期処理
@@ -127,6 +135,11 @@ namespace WSClientWin_sample
             this.BuildSearchPanel();
             this.BuildPager();
             this.BuildGrid();
+
+            // 隠しボタン（コンストラクタで足す。UOC_FormInit では結線されない。名前は btn で始める）
+            this.btnHdnSort = this.AddHiddenButton("btnHdnSort");
+            this.btnHdnOpenDetail = this.AddHiddenButton("btnHdnOpenDetail");
+            this.btnHdnPageNo = this.AddHiddenButton("btnHdnPageNo");
 
             // Dock：Fill（一覧）を先に、後から足すものが先に配置される
             this.pnlContent.Controls.Add(this.dgvOrderList);
@@ -304,7 +317,10 @@ namespace WSClientWin_sample
             string text = Convert.ToString(this.dgvOrderList.Rows[e.RowIndex].Cells[e.ColumnIndex].Value, CultureInfo.InvariantCulture);
             int orderId;
             if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out orderId)) return;
-            this.RunGuarded(delegate { this.DoOpenDetail(orderId); });
+            // B層を呼ぶので、隠しボタンの DoClick() でフレームワークの結線に載せる（呼び出しの間の 2 回目の押下は、ここで捨てる。行の識別はフィールドで渡す）
+            if (this.IsBusy) return;
+            this.pendingOrderId = orderId;
+            this.btnHdnOpenDetail.DoClick();
         }
 
         /// <summary>フォームの初期処理：画面ごとのボタン制御、選択肢の構築、保持した状態の復元、初期表示（EV-ORD-101）</summary>
@@ -484,6 +500,36 @@ namespace WSClientWin_sample
             this.RunGuarded(delegate { this.DoMove(this.pTotalPages); });
         }
 
+        /// <summary>見出しの押下（EV-ORD-105）の B層の呼び出し。隠しボタン（btnHdnSort）の DoClick() から、フレームワークの結線で呼ばれる（規約 36 回目の決定 7）</summary>
+        /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
+        protected void UOC_btnHdnSort_Click(RcFxEventArgs rcFxEventArgs)
+        {
+            string key = this.pendingSortKey;
+            this.pendingSortKey = null;
+            if (key == null) return;
+            this.RunGuarded(delegate { this.DoSort(key); });
+        }
+
+        /// <summary>受注 ID の押下（EV-ORD-106）の B層の呼び出し。隠しボタン（btnHdnOpenDetail）の DoClick() から呼ばれる</summary>
+        /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
+        protected void UOC_btnHdnOpenDetail_Click(RcFxEventArgs rcFxEventArgs)
+        {
+            int orderId = this.pendingOrderId;
+            this.pendingOrderId = 0;
+            if (orderId == 0) return;
+            this.RunGuarded(delegate { this.DoOpenDetail(orderId); });
+        }
+
+        /// <summary>ページ番号の Enter（DEC-CMN-08）の B層の呼び出し。隠しボタン（btnHdnPageNo）の DoClick() から呼ばれる</summary>
+        /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
+        protected void UOC_btnHdnPageNo_Click(RcFxEventArgs rcFxEventArgs)
+        {
+            int pageNo = this.pendingPageNo;
+            this.pendingPageNo = 0;
+            if (pageNo == 0) return;
+            this.RunGuarded(delegate { this.DoMove(pageNo); });
+        }
+
         /// <summary>ページ番号を入れて Enter（DEC-CMN-08）。標準の .NET イベント（DataGridView・TextBox は接頭辞の結線の対象外）</summary>
         private void txtPageNo_KeyDown(object sender, KeyEventArgs e)
         {
@@ -499,7 +545,10 @@ namespace WSClientWin_sample
                 return;
             }
             int pageNo = target.Value;
-            this.RunGuarded(delegate { this.DoMove(pageNo); });
+            // B層を呼ぶので、隠しボタンの DoClick() でフレームワークの結線に載せる（呼び出しの間の 2 回目の Enter は、ここで捨てる）
+            if (this.IsBusy) return;
+            this.pendingPageNo = pageNo;
+            this.btnHdnPageNo.DoClick();
         }
 
         /// <summary>入力欄の直下の違反の表示を書き換える（文字と、読み上げの名前を同じにする。空のとき、名前が隣のラベルの文字になるのを防ぐ）</summary>
@@ -553,7 +602,13 @@ namespace WSClientWin_sample
             if (Array.IndexOf(SortableColumns, key) < 0) return;
 
             // 列見出しのクリックの処理（グリッドのマウス処理）が終わってから動かす（処理の中で再束縛すると、次のクリックを取りこぼすことがある）
-            this.BeginInvoke((MethodInvoker)delegate { this.RunGuarded(delegate { this.DoSort(key); }); });
+            this.BeginInvoke((MethodInvoker)delegate
+            {
+                // B層を呼ぶので、隠しボタンの DoClick() でフレームワークの結線に載せる（呼び出しの間の 2 回目の押下は、ここで捨てる）
+                if (this.IsBusy) return;
+                this.pendingSortKey = key;
+                this.btnHdnSort.DoClick();
+            });
         }
 
         #endregion

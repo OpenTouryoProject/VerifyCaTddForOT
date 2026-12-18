@@ -14,6 +14,8 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/10  実装役            新規作成（規約「WindowsForms」：フッタの 5 つのメインボタン、
 //*                                画面端のサービス論理名のドロップダウン、共通メッセージ領域）
+//*  2026/12/18  実装役            隠しボタン（AddHiddenButton）を足した：B層を呼ぶ標準のイベントを、隠しボタンの DoClick() で
+//*                                フレームワークの結線に載せる（規約 36 回目の決定 7。OrdTfHiddenBtnCase5）
 //**********************************************************************************
 
 using System;
@@ -25,6 +27,7 @@ using System.Windows.Forms;
 using WSIFType_sample;
 
 using Touryo.Infrastructure.Business.RichClient.Presentation;
+using Touryo.Infrastructure.Framework.RichClient.Presentation;
 using Touryo.Infrastructure.Framework.Transmission;
 using Touryo.Infrastructure.Public.Util;
 
@@ -224,6 +227,30 @@ namespace WSClientWin_sample
                 ? new CallController(MyBaseControllerWin.UserInfo)
                 : new CallController(Program.AccessToken);
             return (OrdTfReturnValue)callCtrl.Invoke(this.LogicalName, pv);
+        }
+
+        #endregion
+
+        #region 隠しボタン（B層を呼ぶ標準のイベントを、フレームワークの結線に載せる）
+
+        /// <summary>
+        /// 隠しボタンを足す（規約「WindowsForms」36 回目の決定 7・スキル opentouryo-layer-p-winforms-event）。
+        /// 標準の .NET のイベント（DataGridView のセル・見出しの押下、TextBox の KeyDown、ComboBox の選択など。自動結線の対象外）から B層を呼ぶときは、
+        /// 標準のイベントで判定（多重・同じ値・検証）と、行の識別のフィールドへの設定だけを行い、この隠しボタンの DoClick() で
+        /// UOC_（隠しボタンの名前）_Click に渡す。B層の呼び出しは UOC の中で行う（UOC_ABEND とアクセスログを通る）。
+        /// <b>コンストラクタで呼ぶ</b>（接頭辞 btn の結線の走査は Form_Load で 1 回きり。UOC_FormInit で足すと結線されない）。
+        /// 名前は btn で始める（FxPrefixOfButton）。HiddenButton は利用者に見えず（Visible = false）、タブで止まらない。
+        /// </summary>
+        /// <param name="name">隠しボタンの名前（btn で始める）</param>
+        /// <returns>足した隠しボタン</returns>
+        protected HiddenButton AddHiddenButton(string name)
+        {
+            HiddenButton b = new HiddenButton();
+            b.Name = name;
+            b.TabStop = false;
+            b.Visible = false;
+            this.Controls.Add(b);
+            return b;
         }
 
         #endregion
