@@ -322,8 +322,9 @@ namespace WSClientWin_sample.E2ETests
             this.Fill("2198/05/01", null, null);
             int n = this.Proxy.Received;
 
-            Ui.PostEnter(Ui.Hwnd(this.C("txtShippedDate")));
-            Ui.PostEnter(Ui.Hwnd(this.C("txtFreight")));
+            IntPtr h1 = Ui.Hwnd(this.C("txtShippedDate")), h2 = Ui.Hwnd(this.C("txtFreight"));   // 1 回目の Enter でダイアログが閉じても探し直さないように、先に読む
+            Ui.PostEnter(h1);
+            Ui.PostEnter(h2);
 
             this.ExpectReceived(n, "サーバが呼ばれない（Enter で確定しない）");
             Assert.That(this.App.UsableWindow(ScrShip), Is.Not.Null, "ダイアログが残る");
@@ -590,8 +591,40 @@ namespace WSClientWin_sample.E2ETests
         [TestCase("詳細のbtnShip")]
         [TestCase("確定")]
         [TestCase("取消")]
+        [TestCase("元画面の再検索の失敗")]
+        [TestCase("詳細の最新化の失敗")]
         public void SW60_出荷_B層の呼び出しが失敗する(string kind)
         {
+            if (kind == "元画面の再検索の失敗" || kind == "詳細の最新化の失敗")
+            {
+                // ダイアログは普通に開き、閉じた後の元画面の B層（一覧の再検索・詳細の最新化）を失敗させる。元画面の UOC の RunGuarded の中で失敗するので、
+                // 失敗の後に同じボタンを押すとダイアログが開く（多重の旗が戻る。規約 31 回目の決定 2）。失敗の後の画面の出方は期待にしない（DEC-CMN-07）
+                bool det = kind == "詳細の最新化の失敗";
+                Es e2 = this.NewEs();
+                if (det) { this.OpenDetailOf(e2.K, e2.O); this.OpenShipFromDetail(e2.O); }
+                else { this.OpenList(e2.K); this.OpenShipFromList(e2.O); }
+                AccessMark mk = this.AccessLogMark();
+                this.WaitProxyIdle();
+                int cn = this.Proxy.Completed;
+                this.Proxy.FailNext = 1;
+                this.PressClose();
+                Assert.That(() => this.Proxy.Completed, Is.GreaterThanOrEqualTo(cn + 1).After(10000, 100), "失敗の要求が中継に届かない");
+                this.CloseErrorDialogIfAny();
+                Assert.That(() => this.App.UsableWindow(ScrShip) == null && this.App.Window(ScrShip) == null, Is.True.After(15000, 100), "ダイアログが閉じる");
+                Assert.That(() => det ? this.AccessLines(mk, ScrDetail, "<-----", c => c == "btnShip").Count(x => x.IsError) : this.AccessLines(mk, ScrList, "<-----", IsHiddenButton).Count(x => x.IsError), Is.GreaterThanOrEqualTo(1).After(10000, 100), "ACCESS ログに元画面の [ERROR] の終了の行が出ない（UOC_ABEND を通っていない）");
+                this.parent = det ? ScrDetail : ScrList;
+                this.UseWindow(this.parent);
+                // 失敗の後に元画面が残るかは期待にしない（DEC-CMN-07）。残っていれば、同じボタンを押すとダイアログが開く（多重の旗が戻っている）
+                bool parentUp = FlaUI.Core.Tools.Retry.WhileFalse(() => this.App.UsableWindow(this.parent) != null, TimeSpan.FromSeconds(15), TimeSpan.FromMilliseconds(100)).Success;
+                if (parentUp)
+                {
+                    Action again = det ? this.ButtonPress("btnShip") : this.ShipButtonPress(e2.O);
+                    again();
+                    this.WaitShipOpen(e2.O);
+                }
+                return;
+            }
+
             bool cancel = kind == "取消";
             Es e = this.NewEs(shipped: cancel);
             if (kind == "詳細のbtnShip") this.OpenDetailOf(e.K, e.O);
@@ -640,6 +673,26 @@ namespace WSClientWin_sample.E2ETests
             Assert.That(() => this.Proxy.Completed, Is.GreaterThanOrEqualTo(c1 + 1).After(10000, 100), "失敗の要求が中継に届かない");
             this.CloseErrorDialogIfAny();
             Assert.That(() => this.AccessLines(m1, ScrShip, "<-----", c => c == ctl).Count(x => x.IsError), Is.GreaterThanOrEqualTo(1).After(10000, 100), "ACCESS ログに [ERROR] の終了の行（<-----,OrdTfShip," + ctl + "）が出ない（UOC_ABEND を通っていない）");
+            // ダイアログが残っていれば（残るかは期待にしない：DEC-CMN-07）、失敗の後の再押下が動く（多重の旗が戻っている）
+            if (this.App.UsableWindow(ScrShip) != null)
+            {
+                this.Proxy.FailNext = 0;
+                if (cancel)
+                {
+                    this.ButtonPress("btnMain2")();
+                    AutomationElement d2 = this.App.WaitDialog();
+                    Assert.That(ClientApp.DialogText(d2), Is.EqualTo(ConfirmCancelText), "失敗の後の再押下で確認が出る");
+                    ClientApp.PressDialogButton(d2, "7");
+                    Assert.That(() => this.App.FindDialog() == null, Is.True.After(10000, 100), "確認ダイアログが閉じない");
+                }
+                else
+                {
+                    this.Fill("", null, null);   // 出荷日を空にして、検証で止まる（DB を変えずに、要求が送られることだけ見る）
+                    int rcv = this.Proxy.Received;
+                    this.PressMain("btnMain1");
+                    Assert.That(() => this.Proxy.Received, Is.GreaterThanOrEqualTo(rcv + 1).After(10000, 100), "失敗の後の再押下が要求を送らない（多重の旗が戻っていない）");
+                }
+            }
             this.CloseShipIfAny();
             if (cancel) { ExpectDb(e.O, new DateTime(2198, 4, 5), 7.25m, 1); ExpectStock(e, 7, 3); }
             else { ExpectDb(e.O, null, null, 1); ExpectStock(e, 10, 5); }
