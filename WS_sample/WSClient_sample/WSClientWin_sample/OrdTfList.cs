@@ -16,6 +16,8 @@
 //*  2026/12/10  実装役            受注一覧を実装（EV-ORD-101〜105。検索・ページ移動・ページ番号の入力・並べ替え・条件クリア・共通メッセージ領域）
 //*  2026/12/18  実装役            B層を呼ぶ標準のイベント（見出し・受注 ID の押下・ページ番号の Enter）を、隠しボタンの DoClick() 経由でフレームワークの
 //*                                結線に載せた（規約 36 回目の決定 7。OrdTfHiddenBtnCase5。UOC_ABEND・アクセスログを通る）
+//*  2026/12/18  実装役            操作列（出荷更新・出荷変更。SC-ORD-01-B04）と、出荷ダイアログを開く隠しボタン・閉じた後の再検索を足した（EV-ORD-108。
+//*                                規約 38 回目の決定 2）。10 列目を見せるため窓を広げた（列 0〜8 の幅は変えない）
 //**********************************************************************************
 
 using System;
@@ -115,10 +117,11 @@ namespace WSClientWin_sample
         private int lastTotalCount = 0;
 
         // 隠しボタン（B層を呼ぶ標準のイベントから DoClick() で UOC に渡す。DoClick() は引数を渡せないので、行の識別はフィールドで受け渡す）
-        private HiddenButton btnHdnSort, btnHdnOpenDetail, btnHdnPageNo;
+        private HiddenButton btnHdnSort, btnHdnOpenDetail, btnHdnPageNo, btnHdnShip;
         private string pendingSortKey = null;
         private int pendingOrderId = 0;
         private int pendingPageNo = 0;
+        private int pendingShipOrderId = 0;
 
         #endregion
 
@@ -131,6 +134,7 @@ namespace WSClientWin_sample
 
             this.Name = "OrdTfList";
             this.Text = "受注一覧";
+            this.ClientSize = new Size(1100, 760);   // 操作列（10 列目）を見せるため、BaseForm の既定（1000）より広げる。列 0〜8 の幅は変えない
 
             this.BuildSearchPanel();
             this.BuildPager();
@@ -140,6 +144,7 @@ namespace WSClientWin_sample
             this.btnHdnSort = this.AddHiddenButton("btnHdnSort");
             this.btnHdnOpenDetail = this.AddHiddenButton("btnHdnOpenDetail");
             this.btnHdnPageNo = this.AddHiddenButton("btnHdnPageNo");
+            this.btnHdnShip = this.AddHiddenButton("btnHdnShip");
 
             // Dock：Fill（一覧）を先に、後から足すものが先に配置される
             this.pnlContent.Controls.Add(this.dgvOrderList);
@@ -301,6 +306,14 @@ namespace WSClientWin_sample
                 this.dgvOrderList.Columns.Add(col);
             }
 
+            // 操作列（SC-ORD-01-I06 列 10。「出荷更新」ボタン SC-ORD-01-B04。行ごとの操作はボタン列。表示名は行ごと：DEC-ORD-50）。並べ替えない
+            DataGridViewButtonColumn shipCol = new DataGridViewButtonColumn();
+            shipCol.Name = "colShip";
+            shipCol.HeaderText = "操作";
+            shipCol.Width = 90;
+            shipCol.SortMode = DataGridViewColumnSortMode.Programmatic;
+            this.dgvOrderList.Columns.Add(shipCol);
+
             // 見出しの選択は、MouseDown と MouseUp が同じ見出しの上で起きたことで判断する
             // （ColumnHeaderMouseClick は、再束縛の直後などに MouseDown・MouseUp が届いても起きないことがあった：段 4 の実測）
             this.dgvOrderList.MouseDown += this.dgvOrderList_MouseDown;
@@ -313,6 +326,16 @@ namespace WSClientWin_sample
         /// </summary>
         private void dgvOrderList_CellContentClick(object sender, DataGridViewCellEventArgs e)
         {
+            if (e.RowIndex >= 0 && e.ColumnIndex == this.dgvOrderList.Columns["colShip"].Index)
+            {
+                // 行の出荷更新（EV-ORD-108）。自動結線の対象外なので、判定と行の識別の設定だけを行い、隠しボタンの DoClick() でフレームワークの結線に載せる
+                int shipId;
+                if (!int.TryParse(Convert.ToString(this.dgvOrderList.Rows[e.RowIndex].Cells[0].Value, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out shipId)) return;
+                if (this.IsBusy) return;
+                this.pendingShipOrderId = shipId;
+                this.btnHdnShip.DoClick();
+                return;
+            }
             if (e.RowIndex < 0 || e.ColumnIndex != 0) return;
             string text = Convert.ToString(this.dgvOrderList.Rows[e.RowIndex].Cells[e.ColumnIndex].Value, CultureInfo.InvariantCulture);
             int orderId;
@@ -520,6 +543,16 @@ namespace WSClientWin_sample
             this.RunGuarded(delegate { this.DoOpenDetail(orderId); });
         }
 
+        /// <summary>行の出荷更新（EV-ORD-108）。隠しボタン（btnHdnShip）の DoClick() から、フレームワークの結線で呼ばれる。ダイアログ（子画面）をこの UOC の中で開き、閉じた後の再検索もこの UOC の中で行う（規約 38 回目の決定 2。子画面の B層は子画面自身の UOC）</summary>
+        /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
+        protected void UOC_btnHdnShip_Click(RcFxEventArgs rcFxEventArgs)
+        {
+            int orderId = this.pendingShipOrderId;
+            this.pendingShipOrderId = 0;
+            if (orderId == 0) return;
+            this.RunGuarded(delegate { this.DoShip(orderId); });
+        }
+
         /// <summary>ページ番号の Enter（DEC-CMN-08）の B層の呼び出し。隠しボタン（btnHdnPageNo）の DoClick() から呼ばれる</summary>
         /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
         protected void UOC_btnHdnPageNo_Click(RcFxEventArgs rcFxEventArgs)
@@ -702,6 +735,23 @@ namespace WSClientWin_sample
             this.SetMessages(messages);
         }
 
+        /// <summary>
+        /// 出荷ダイアログを開き、閉じた後に、保持した一覧状態（実行した検索の条件・ページ・並べ替え。入力欄の今の値でない）で再検索する
+        /// （EV-ORD-108 手順 2・F-5・DEC-ORD-51）。完了の知らせ・ERR-NOTFOUND は、この一覧の共通メッセージ領域に出す（DEC-ORD-52・55）
+        /// </summary>
+        /// <param name="orderId">受注 ID</param>
+        private void DoShip(int orderId)
+        {
+            OrdTfShip dlg = new OrdTfShip(orderId);
+            dlg.ShowDialog(this);
+
+            List<KeyValuePair<OrdTfMessageKind, string>> prefix = new List<KeyValuePair<OrdTfMessageKind, string>>();
+            if (dlg.Outcome == OrdTfShipOutcome.Done) prefix.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Info, dlg.ResultMessage));
+            else if (dlg.Outcome == OrdTfShipOutcome.NotFound) prefix.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Error, dlg.ResultMessage));
+            dlg.Dispose();
+            this.DoSearchRetained(this.pPageNo, prefix);
+        }
+
         /// <summary>ページ移動（保持された検索条件・並べ替えで移る。入力欄は入力のまま。EV-ORD-104）</summary>
         /// <param name="pageNo">移動先のページ</param>
         private void DoMove(int pageNo)
@@ -855,6 +905,7 @@ namespace WSClientWin_sample
 
             for (int i = 0; i < rows.Count && i < this.dgvOrderList.Rows.Count; i++)
             {
+                this.dgvOrderList.Rows[i].Cells["colShip"].Value = rows[i].ShippedDate.HasValue ? "出荷変更" : "出荷更新";   // DEC-ORD-50：出荷日がある行は「出荷変更」（状況の文字でない）
                 if (rows[i].Status == "納期遅延")
                 {
                     this.dgvOrderList.Rows[i].DefaultCellStyle.BackColor = LateColor;

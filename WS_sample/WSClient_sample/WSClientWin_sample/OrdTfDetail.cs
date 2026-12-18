@@ -1,4 +1,4 @@
-﻿﻿//**********************************************************************************
+﻿//**********************************************************************************
 //* ３層型 サンプル アプリ（受注詳細）
 //**********************************************************************************
 
@@ -16,6 +16,8 @@
 //*  2026/12/11  実装役            受注詳細を実装（EV-ORD-201・203・206。照会・削除の確認・
 //*                                ERR-CONFLICT/ERR-BIZ の読み直し・ERR-NOTFOUND・一覧への復帰）
 //*  2026/12/18  実装役            削除は BeginInvoke をやめ、UOC の中で確認して B層を呼ぶ（deletePending を廃止。規約 36 回目の決定 7・37 回目の決定 1。OrdTfHiddenBtnCase5）
+//*  2026/12/18  実装役            出荷更新ボタン（btnShip。SC-ORD-02-B03）を足した：ダイアログを UOC の中で開き、閉じた後の最新化（EV-ORD-205 手順 2）もその UOC の中で行う（規約 38 回目の決定 2）。
+//*                                先頭の BOM の 2 重を 1 つに直した
 //**********************************************************************************
 
 using System;
@@ -89,6 +91,7 @@ namespace WSClientWin_sample
         private readonly DataGridView dgvDetailList = new DataGridView();
         private readonly Button btnBack = new Button();
         private readonly Button btnEdit = new Button();
+        private readonly Button btnShip = new Button();
 
         #endregion
 
@@ -148,6 +151,12 @@ namespace WSClientWin_sample
             this.btnEdit.Text = "編集";
             this.btnEdit.SetBounds(860, 150, 110, 28);
             this.pnlContent.Controls.Add(this.btnEdit);
+
+            // 出荷更新（SC-ORD-02-B03。画面上部。遷移だけのボタンなのでフッタの外。常時活性）
+            this.btnShip.Name = "btnShip";
+            this.btnShip.Text = "出荷更新";
+            this.btnShip.SetBounds(860, 186, 110, 28);
+            this.pnlContent.Controls.Add(this.btnShip);
 
             this.ResumeLayout(false);
         }
@@ -236,6 +245,13 @@ namespace WSClientWin_sample
             this.RunGuarded(delegate { this.DoEdit(); });
         }
 
+        /// <summary>出荷更新（EV-ORD-205。SC-ORD-02-B03）：出荷ダイアログ（子画面）をこの UOC の中で開き、閉じた後に詳細を最新化する（子画面の B層は子画面自身の UOC。規約 38 回目の決定 2）</summary>
+        /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
+        protected void UOC_btnShip_Click(RcFxEventArgs rcFxEventArgs)
+        {
+            this.RunGuarded(delegate { this.DoShip(); });
+        }
+
         /// <summary>一覧へ戻る（EV-ORD-206。SC-ORD-02-B06）</summary>
         /// <param name="rcFxEventArgs">イベントハンドラの共通引数</param>
         protected void UOC_btnBack_Click(RcFxEventArgs rcFxEventArgs)
@@ -296,6 +312,41 @@ namespace WSClientWin_sample
                 return;
             }
             OrdTfNavigator.Switch(this, new OrdTfEdit("edit", this.orderId, init));
+        }
+
+        /// <summary>
+        /// 出荷ダイアログを開き、閉じた後に詳細を最新化する（EV-ORD-205 手順 2・EV-ORD-201。保持する RowVersion も更新）。完了の知らせは詳細の共通メッセージ領域に出す（DEC-ORD-55。
+        /// 前の知らせは出さない：DEC-CMN-20）。受注が消えていたら、保持された一覧状態の一覧へ（DEC-ORD-28・52。確定・取消の後なら完了の知らせも一覧に出す：DEC-ORD-91）
+        /// </summary>
+        private void DoShip()
+        {
+            OrdTfShip dlg = new OrdTfShip(this.orderId);
+            dlg.ShowDialog(this);
+            OrdTfShipOutcome outcome = dlg.Outcome;
+            string message = dlg.ResultMessage;
+            dlg.Dispose();
+
+            List<KeyValuePair<OrdTfMessageKind, string>> notices = new List<KeyValuePair<OrdTfMessageKind, string>>();
+            if (outcome == OrdTfShipOutcome.Done) notices.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Info, message));
+
+            if (outcome == OrdTfShipOutcome.NotFound)
+            {
+                OrdTfState.Pending.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Error, message));
+                OrdTfNavigator.Switch(this, new OrdTfList());
+                return;
+            }
+
+            OrdTfParameterValue pd = new OrdTfParameterValue(this.Name, "-", "OrdTfDetail", "SQL", MyBaseControllerWin.UserInfo);
+            pd.OrderID = this.orderId;
+            OrdTfReturnValue latest = this.CallBusiness(pd);
+            if (latest.ErrorFlag)
+            {
+                OrdTfState.Pending.Add(new KeyValuePair<OrdTfMessageKind, string>(OrdTfMessageKind.Error, latest.ErrorMessage));
+                foreach (KeyValuePair<OrdTfMessageKind, string> n in notices) OrdTfState.Pending.Add(n);
+                OrdTfNavigator.Switch(this, new OrdTfList());
+                return;
+            }
+            this.ShowDetail(latest, notices);
         }
 
         /// <summary>削除：確認 → 削除 → 一覧へ（EV-ORD-203）</summary>
