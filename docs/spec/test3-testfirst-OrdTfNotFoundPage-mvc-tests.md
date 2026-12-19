@@ -1,6 +1,6 @@
 # テスト仕様：出荷ダイアログの ERR-NOTFOUND の戻りで、保持したページが無くなっている道（DEC-ORD-51・52・91）・ケース 1 OrdTfNotFoundPage（ケース1：MVC_Sample ＝ net48 ASP.NET MVC 5）
 
-起こした仕様の版：NorthwindDbSampleSpec@caff0dd（ブランチ proxy/ord-management。`git rev-parse --short HEAD` で確かめた。クローンは読むだけ）。本文 `LLD/EventSpec/Orders.md`（`EV-ORD-108`・`205`・`401`〜`404`）・`HLD/Common.md`（7 節 `ERR-NOTFOUND`）と、決定記録 `LLD/Decisions/Orders.md`（`DEC-ORD-06`・`23`・`28`・`40`・`51`・`52`・`91`・`96`・`104`・`106`・`111`・`112`）・`LLD/Decisions/Common.md`（`DEC-CMN-08`・`17`・`20`・`21`）を合わせて読んだ（版 1520a56 から caff0dd への差分は、決定記録に `DEC-ORD-111`・`112` を足しただけ。この 2 つで 6 章の決定待ちが決まり、期待・ケース・壊し方は変えていない）。食い違うときは決定記録が正。`LLD/ImplementationNotes*`（実装の記録）は読んでおらず、期待に使っていない。
+起こした仕様の版：NorthwindDbSampleSpec@ea5860d（ブランチ proxy/ord-management。`git rev-parse --short HEAD` で確かめた。クローンは読むだけ）。本文 `LLD/EventSpec/Orders.md`（`EV-ORD-108`・`205`・`401`〜`404`）・`HLD/Common.md`（7 節 `ERR-NOTFOUND`）と、決定記録 `LLD/Decisions/Orders.md`（`DEC-ORD-06`・`23`・`28`・`40`・`51`・`52`・`91`・`96`・`104`・`106`・`111`・`112`）・`LLD/Decisions/Common.md`（`DEC-CMN-08`・`17`・`20`・`21`）を合わせて読んだ（版 1520a56 から ea5860d への差分は、決定記録に `DEC-ORD-111`・`112` を足したことと、`DEC-ORD-112` の「決定」「出どころ」の書き足し（B層の返す順を含まない）だけ。この 2 つで 6 章の決定待ちが決まり、期待・ケース・壊し方は変えていない）。食い違うときは決定記録が正。`LLD/ImplementationNotes*`（実装の記録）は読んでおらず、期待に使っていない。
 規約：`docs/spec/cmn-framework.md` の「画面共通」「MVC」、スキル `opentouryo-test-e2e-web`（`references/break-checks.md` を読んだ）、`docs/spec/cmn-testfirst.md`、対象の仕様 `docs/spec/test3-testfirst-OrdTfNotFoundPage.md`、`docs/plan/cmn-testfirst.md`。
 形の参考（**期待は仕様と規約から起こした**。写した形は「写し元との違い」の列で 1 件ずつ突き合わせた）：39 回目の [OrdTfEditCatchup のケース 1](./test3-testfirst-OrdTfEditCatchup-mvc-tests.md)（EC-1〜EC-6＝ページが無くなる道の作り方・「前へ」と「復帰」の分け方・壊す確かめ）。ケース 5 の実装は写していない。決定のレポート：[test3-testfirst-OrdTfNotFoundPage-decisions.md](./test3-testfirst-OrdTfNotFoundPage-decisions.md)（司令役が書く）。
 
@@ -69,6 +69,8 @@
 | `OpenLastPageAsync(string k, List<int> ids)` | 既存の `ListSearchAsync(k)` → `#btnPageLast` →「3 / 3 ページ」・「全 41 件」・1 行 = i = 1（`ExpectListAsync`）まで（`OrdTfEditScreenTests.OpenLastPageAsync` の写し）。**削除の前に、戻りの確かめと同じ要素（`#pageInfo`・`#totalCount`・一覧の行）を既存の画面で読むので、読む先の確かめを兼ねる**（8 章） |
 | `ClickFirstRowLinkAsync()` | 一覧の先頭行（`ListCell(0, 0)`）の受注 ID の `<a>` が見えるのを待って押す（`OrdTfDetailScreenTests.ClickOrderIdAsync(0)` の写し。既存の `RowOf(o).Locator("td:first-child a")` でもよいが、「復帰」の先頭行で使うので 1 つにまとめる） |
 | `ExpectLastPageReturnAsync(string k, List<int> ids, string check, params MsgRow[] rows)` | 1.2 の共通の確かめ。先頭で `ExpectDialogClosedAsync()`（既存）・`#orderList` が見える・`#orderId` が 0 件。`#messageArea` は `rows` が無ければ空（`ExpectNoRowsAsync`）、あればその行（`ExpectRowsAsync`。`MsgNotFound` のエラー〔＋完了の情報〕）。`#CustomerID` = K・`#pageInfo`・`#totalCount`・`ExpectListAsync(Range(ids, 21, 2))`・`#pageNo` = `2`。「前へ」「復帰」は 1.2 のとおり |
+| `OpenDetailFromLastPageAsync(List<int> ids)` | 最後のページの先頭行（i = 1）のリンクを押して詳細を開き、`#orderId` = i = 1 の受注 ID と `#btnShip` が活性になるまで待つ（NP-2・4・6・7・8・9 が使う。段 2 で足した。仕様の 4.1 の 5 つに加える） |
+| `RouteDeleteAfterFirstPostAsync(int orderId)` | NP-8・NP-9 の route の仕掛け：`page.RouteAsync("**/*", …)` で、確定・取消の POST の最初の 1 回だけを捕まえ、サーバにコミットさせてから受注を消し、成功の応答を返す。既存の `確定_取消_再読み込みの前に受注が消されても古い完了メッセージが次の画面に残らない` と同じ仕掛け（`hook`・`routed`・`HookGuard` を使う。route の中の例外は `hook` に控える）（段 2 で足した） |
 
 `NewSavableOrder`・`NewEs` などの既存の private は変えない。`Es`（`NewEs`）は使わない（K の 41 件を使うため）。
 
@@ -144,7 +146,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 決定 | 3。どちらを先に出すかは定めない（実装に任せ、テストの期待にしない。確定・取消の両方）。テスト仕様の推奨どおり |
+| 決定 | 3。どちらを先に出すかは定めない（実装に任せ、テストの期待にしない。確定・取消の両方）。テスト仕様の推奨どおり。ea5860d で書き足された：定めないのは画面がどちらを先に出すかだけで、B層の確定（`OrdTfShipSave`）は `EV-ORD-402` の手順の並びどおり検証の違反を先に返す（7 章 O-4）。 |
 | 影響するケース | 無い（この回は作らない。4.2 の 12・5 章・7 章 O-2 の「期待が決まらない」は `DEC-ORD-112`＝定めない、のこと） |
 | 既存のケースの確かめ | 「検証の違反の入力」と「消えた受注」が重なる形を期待にしている既存のケースが、ケース 1 の E2E に無いか調べた結果を 7 章 O-4 に書いた |
 
@@ -156,13 +158,13 @@
   - **O-2（`ShipSave`・`ShipCancel` のダイアログに留まる再表示で受注が消えていた道）**：`ERR-CONFLICT`・`ERR-BIZ`（取消の「出荷されていません」）・検証の違反の後の `CallShipInit` が `ERR-NOTFOUND` になると `ShipNotFound`（1〜6 と同じ関数）へ行く（`OrdTfController.cs:466-470`・`527-531`）。`ERR-CONFLICT`・`ERR-BIZ` の後は、B層の呼び出しと再表示の間に受注を消す必要があり、E2E から確定的に起こせない（`DeleteRace` のような DB のロックの順番づけが要る）。検証の違反の後は起こせるが、`DEC-ORD-112` が先後を定めないので期待にしない（6 章）。E2E では守られていない（既存にも無い）。
   - **O-4（`DEC-ORD-112`〔定めない〕と、既存のケースの確かめ）**：検証の違反の入力と消えた受注が重なる形を期待にしている既存のケースを探した。
     - ケース 1 の E2E（`OrdTfShipScreenTests`）：`DeleteOrder` を使う 6 か所（`:573`・`:597`・`:982`・`:1252`・`:1542`・`:1596`）は、どれも入力が有効（入力なし・出荷日 `2198-05-01`・既定の送料）で、検証の違反と重ならない。検証の違反の入力（`-1`・`abc`・空の出荷日など）を使うケースは、受注を消さない。**E2E には無い**。
-    - **B層のテストに 1 件ある（上げる）**：`Shared\WSServer_sample.Tests\OrdTfBusinessTests.cs` の `OrdTfShipSave_検証が先`（`[Basis("EV-ORD-402")]`）の `TestCase("deleted")`。受注を消し、出荷日を空にして `OrdTfShipSave` を呼び、`ErrorFields` が `ShippedDate`・`ErrorMessage` が `MsgNotFound` でないことを期待している（B層は検証を先にする、という期待）。`DEC-ORD-112` は「どちらを先に出すかは定めない（テストの期待にしない）」ので、この `deleted` の期待は決定と食い違いうる。`bumped`（衝突との先後。`DEC-ORD-112` の対象外）は関係しない。この回は B層を変えないので触っていない。**残すか、`deleted` を外すか（外すなら期待値の変更で、`Expectation-Change:` が要る）を、決定のレポートで代行の判断に回す**。
+    - **B層のテストに 1 件ある（上げる）**：`Shared\WSServer_sample.Tests\OrdTfBusinessTests.cs` の `OrdTfShipSave_検証が先`（`[Basis("EV-ORD-402")]`）の `TestCase("deleted")`。受注を消し、出荷日を空にして `OrdTfShipSave` を呼び、`ErrorFields` が `ShippedDate`・`ErrorMessage` が `MsgNotFound` でないことを期待している（B層は検証を先にする、という期待）。`DEC-ORD-112` は「どちらを先に出すかは定めない（テストの期待にしない）」ので、この `deleted` の期待は決定と食い違いうる。`bumped`（衝突との先後。`DEC-ORD-112` の対象外）は関係しない。この回は B層を変えないので触っていない。**答え（決定のレポートの決定 3、依頼 111。決めた者：代行）：`DEC-ORD-112`（ea5860d の書き足し）の「定めない」は画面の振る舞い（ダイアログに留まるか一覧へ戻るか）の先後だけで、B層の確定（`OrdTfShipSave`）が検証の違反と受注が無いことのどちらを先に返すかは含まない（`EV-ORD-402` の手順の並びどおり、検証の違反を先に返す）。したがって `OrdTfShipSave_検証が先` の `TestCase("deleted")` は残す（期待値の変更 0。B層のテストは触らない）**。
   - **O-3（`Detail` の `ERR-NOTFOUND` が運ぶ行）**：`Detail`（`:246-265`）は、積まれた情報（完了）を `TempInfo` に移し、`ERR-CONFLICT` だけをエラーに足し、出荷済のエラーなどは移さない（`DEC-ORD-94 (ii)`・`95`）。NP-8・NP-9 は完了の情報（`DEC-ORD-91`）だけを確かめる。ほかの運ぶ行（保存の完了・保存の衝突）は 39 回目以前のケースが守る。この回の不足ではない。
 - **補助を写したことの影響**：`OrdTfShipScreenTests` に `Range`・`ExpectListAsync`・`OpenLastPageAsync`・`ClickFirstRowLinkAsync`・`ExpectLastPageReturnAsync` を足す。同じ名前の写しが Detail・Edit クラスにある（Ship は 3 つ目）。共通にするかは次の回に引き継ぐ（4.1）。
 
 ## 8. 段 2 の確かめ方（予定）
 
-- **最初から通る見込み**：NP-1〜NP-9 の 18 ケースの全部（`OrdTfController.cs` を読んで、4.2 の表のとおり、すべて `Back` を通ると確かめた。**HEAD の実装で流して確かめる。見込みで書かない**）。通らないものがあれば、作りの誤りとして段 3・4 で直す。通ったケースは、**壊す確かめで、意図した行で落ちることを示す**（`TESTING.md` 4。壊す箇所・落ちたケース・**落ち方の例（`But was:` など実際の値）**・戻した後の結果を 9 章の次に書く。**壊し方が効かず別の形で壊れても「落ちた」になるので、落ち方の値が意図した壊し方の値かを見る**）。
+- **最初から通る見込み**：NP-1〜NP-9 の 18 ケースの全部（`OrdTfController.cs` を読んで、4.2 の表のとおり、すべて `Back` を通ると確かめた。**HEAD の実装で流して確かめる。見込みで書かない**）。通らないものがあれば、作りの誤りとして段 3・4 で直す。通ったケースは、**壊す確かめで、意図した行で落ちることを示す**（`TESTING.md` 4。壊す箇所・落ちたケース・**落ち方の例（`But was:` など実際の値）**・戻した後の結果を 11 章に書いた。**壊し方が効かず別の形で壊れても「落ちた」になるので、落ち方の値が意図した壊し方の値かを見る**）。
 - **壊し方を組む前に、`opentouryo-test-e2e-web` の `references/break-checks.md` を読んだ**。その決まりを、次のように使う：(1) 一覧の共通の確かめ（件数・行・ページ番号）を落とす壊し方は、**一覧へ戻る要求（`Back`）のときだけ**壊す（`OpenLastPageAsync` は `Index`・`Search`・`Move` を通り、`Back` を通らないので、前提で先に落ちない）。(2) 画面をまたいで運ぶ知らせが「次の操作で消える」ことの壊し方（S-16）は、積む側に `Keep` を当てるのでなく、**取り出し側が消さない別の置き場（Session の別のキー）に置き、次の要求が出す**形にする（`Keep` は効かない）。(3) 壊したのに通ったら、まず壊し方が効いたか（後の処理に上書きされていないか・組み直したか）を疑う。
 
 ### 8.1 期待 → それを落とす壊し方
@@ -179,7 +181,7 @@
 | S-6：`ShipCancel` の入口（NP-5・NP-6） | `:523` の同じ行を S-4 と同じ `Json(… Url.Action("Back") …)` にする | NP-5・NP-6 の 4 ケースが同じ形 |
 | S-7：`Detail` の戻り（NP-7〜NP-9） | `:260` の `return this.BackWithErrors(errors);` を `return this.RedirectToAction("Back");` にする（`ERR-NOTFOUND` の分岐だけ。`TempData` のエラーに積まない。`:256` が完了の情報を `TempInfo` に移すところは残る） | NP-7〜NP-9 の 6 ケースが `#messageArea`（行の数。NP-7 は期待 1／実際 0、NP-8・NP-9 は期待 2／実際 1〔完了の情報だけ〕）。戻った一覧・最終ページの手前の確かめは通る |
 | S-8：`Detail` が運ぶ完了の情報（NP-8・NP-9） | `:256` の `if (r.Css == OrdTfMessageRow.ClassInfo) TempData[TempInfo] = r.Text;` を外す（完了の情報を一覧へ運ばない） | NP-8・NP-9 の 4 ケースが `#messageArea`：`期待 2／実際 1：[(text-danger) 対象のデータは存在しません。]`（完了の行が無い）。NP-7 は通る |
-| S-9：戻りの script（`#orderList`・`#shipDialog`・`#messageArea`） | `ordtf-ship.js` の `handle` の `if (j && j.redirect) { window.location.href = j.redirect; return true; }` を `if (j && j.redirect) { return false; }`（戻り先へ移らない） | NP-2・NP-4・NP-6・NP-8・NP-9（詳細の起点）：`#orderList` が見えない（共通の確かめの `ToBeVisibleAsync` で落ちる）。NP-3・NP-5（一覧の起点の確定・取消）：`#shipDialog` が閉じない（`ToBeHiddenAsync` で落ちる）。NP-1（一覧の起点の表示）：ダイアログは開かず一覧が残るので、`#messageArea` が空（行の数で落ちる）。NP-7（閉じるは `window.location.href` を直接使う）は通る |
+| S-9：戻りの script（`#shipDialog`・`#orderList`・`#messageArea`） | `ordtf-ship.js` の `handle` の `if (j && j.redirect) { window.location.href = j.redirect; return true; }` を `if (j && j.redirect) { return false; }`（戻り先へ移らない） | **実測**（11 章）：NP-3〜NP-6・NP-8・NP-9 の 12 ケース（詳細の起点でダイアログを開いていたものを含む）は 1802 の `ExpectDialogClosedAsync`（`ToBeHiddenAsync`。ダイアログが閉じない）で落ちる。NP-2 は 1803 の `#orderList` が見えない（`ToBeVisibleAsync`）、NP-1 は 1806 の `#messageArea`（期待 1／実際 0）で落ちる。NP-7（閉じるは `window.location.href` を直接使う）は通る |
 | S-10：`Back` の入力欄の復元 | `OrdTfController.cs:343` の `model.CustomerID = st.CustomerID;` を外す（`Retain` が検索条件を持つので、一覧の行は K のまま。入力欄だけ既定に戻る） | NP-1〜NP-9（代表で NP-1 の「前へ」と NP-8 の「復帰」）が `#CustomerID`：`expected value 'K'／But was: ''` |
 | S-11：`Back` の `#pageNo` | `Views\OrdTf\Index.cshtml:173` の `value="@Model.PageNo"` を `value="@(Model.PageNo + 1)"` にする | NP-1〜NP-9（代表で NP-1 の「前へ」・NP-8 の「復帰」）が `#pageNo`：`expected '2'／But was: '3'`（`#pageInfo`・`#totalCount`・行は通った後） |
 | S-12：`Back` の総件数 | `Back` の `this.ExecuteSearch(...)` の直後（`:362` の次）に `model.TotalCount += 1;` を足す（`Back` だけ。一覧の検索は通常どおり） | NP-1（前へ）・NP-8（復帰）が `#totalCount`：`expected '全 40 件'／But was: '全 41 件'`（`#pageInfo` の行は通った後） |
@@ -190,7 +192,7 @@
 | S-17：「復帰」の総件数（2 回目の `Back` だけ） | `Back` の `ExecuteSearch` の直後に、`TempData` から読んだ `error`・`info` が**どちらも空**のとき（1 回目の `Back` は NP-1〜NP-9 のどれもエラーが入っているので、2 回目だけに効く）`model.TotalCount += 1;` | NP-1〜NP-9 の「復帰」9 ケースが、復帰の後の `#totalCount`：`expected '全 60 件'／But was: '全 61 件'`（`#pageInfo` の行は通った後）。1 回目の戻った一覧の確かめと「前へ」は通る |
 | S-18：「復帰」の行（2 回目の `Back` だけ） | 同じ条件で `model.Rows.RemoveAt(0);` | NP-1〜NP-9 の「復帰」9 ケースが、復帰の後の `ExpectListAsync`：`行の数 期待 20／実際 19` |
 | S-19：「復帰」の `#pageNo`（2 回目の `Back` だけ） | 同じ条件で `ViewBag.StalePageNo = true;` とし、`Views\OrdTf\Index.cshtml:173` の `value="@Model.PageNo"` を `value="@(ViewBag.StalePageNo == true ? Model.PageNo + 1 : Model.PageNo)"` にする（`data-current` は変えない） | NP-1〜NP-9 の「復帰」9 ケースが、復帰の後の `#pageNo`：`expected '2'／But was: '3'`（`#pageInfo`・`#totalCount`・行は通った後）。1 回目の戻った一覧の `#pageNo` は通る（S-11 とは落ちる場所が違う） |
-| S-20：`#orderId` が 0 件（`Back` の画面だけ） | `Back` の `ExecuteSearch` の直後に `ViewBag.StaleOrderId = true;` とし、`Views\OrdTf\Index.cshtml` に、印があるときだけ空の `<span id="orderId"></span>` を出す（`#orderList` が見える所までは通る。`OpenLastPageAsync` は `Back` を通らないので前提で先に落ちない） | NP-1〜NP-9 の 18 ケースが、戻った一覧の `#orderId` の `ToHaveCountAsync(0)`：`期待 0／実際 1`（`#orderList` が見えるところまでは通り、`#messageArea` の前で落ちる）。S-9 とは落ちる行が違う |
+| S-20：`#orderId` が 0 件（`Back` の画面だけ） | `Back` の `ExecuteSearch` の直後に `ViewBag.StaleOrderId = true;` とし、`Views\OrdTf\Index.cshtml` に、印があるときだけ空の `<span id="orderId"></span>` を出す（`OpenLastPageAsync` は `Back` を通らないので前提で先に落ちない） | **実測**（11 章）：**詳細の起点（確定_詳細の再読み込みなど）だけが 1804 の `#orderId` の `ToHaveCountAsync(0)`（期待 0／実際 1）で落ちる**。一覧の起点（表示_一覧からなど）は通る（戻る前の古い画面〔ダイアログの背後の一覧〕に `#orderId` が無く `#orderList` が見えるので、1803・1804 は移動の完了前でも通りうる。その場合も、戻った一覧の確かめは、一覧にしか無い要素で新しい画面を待つ 1806〜1811 が受け持つ） |
 
 - **既存のケースへの影響**：壊す確かめのたびに、壊した箇所を通る既存のケースが落ちるのは当然（`Back` を壊せば、既存の `Back` を通るケースも落ちる）。見るのは、**足したケースが意図した行で落ちること**。S-10〜S-13 で全部の道を流さないのは、期待の行が共通のメソッド 1 つ（4.1）で、`Back` の表示は 9 道とも同じ処理だから（S-1〜S-3・S-9 は 18 ケース全部を見る）。
 - **期待 → 壊し方の対応（足した期待のどれもが落ちる）**：
@@ -198,8 +200,8 @@
 | 足した期待（共通のメソッド・各ケース） | それを落とす壊し方 |
 | --- | --- |
 | `#shipDialog` が閉じている（一覧の起点の確定・取消） | S-9 |
-| `#orderList` が見える（詳細の起点の戻り） | S-9 |
-| `#orderId` が 0 件（詳細が残らない） | S-20 |
+| `#orderList` が見える | S-9（NP-2。ほかの詳細の起点はダイアログが閉じない 1802 で先に落ちる） |
+| `#orderId` が 0 件（詳細が残らない） | S-20（詳細の起点だけで落ちる。11 章） |
 | `#messageArea` が `MsgNotFound` の 1 行（NP-1〜NP-7）／2 行（NP-8・NP-9） | S-4（NP-1・NP-2）・S-5（NP-3・NP-4）・S-6（NP-5・NP-6）・S-7（NP-7〜NP-9）。NP-8・NP-9 の 2 行目（完了の情報）は S-8 |
 | `#CustomerID` = K | S-10 |
 | `#pageInfo` =「2 / 2 ページ」 | S-1 |
@@ -240,3 +242,63 @@
 
 - 段 1 では、**テストのコードは書いていない。流してもいない**（作りを読んだだけ）。
 - **最初から通る見込み**の期待に、8.1 の「期待 → 壊し方」の対応を書いた。壊し方の S-14（知らせが次の操作に残る）は仕掛けが重い（`Back`・`Move` と Session）。仕掛けが重すぎて組めなければ、`Move` の `ShowList` の後に固定の `model.ErrorMessages.Add(MsgNotFound)` を足す形（「前へ」だけ）と、`Back` の入口で固定の知らせを足す形（「復帰」の 2 回目の `Back` だけ。1 回目と区別するため `Request` の回数を Session で数える）に分けて当てる（落ち方の値が意図した形かを見る）。
+
+## 11. 壊す確かめの結果（段 2。実装役。2026-12-19。仕様 NorthwindDbSampleSpec@ea5860d）
+
+### 11.1 結論
+
+- **足した 18 ケース（NP-1〜NP-9）は、最初から全部通った**（Red の落ちるテストは無い。作りは合っている。段 3・4 は無い）。最初の流し：14:03:33〜14:06:01（8 件＋4 件＋6 件、すべて合格）。
+- **8.1 の S-1〜S-20 を 1 つずつ当て、足した期待のどれもが意図した行で落ちた**（起動の失敗・時間切れ・前提の行で先に落ちていない）。実測が見込みと違ったのは S-9（詳細の起点のうちダイアログを開いていたものは、手前の `ExpectDialogClosedAsync` で落ちた）と S-20（一覧の起点は通った）。8.1 の表は実測に直した。
+- 戻した後：`Controllers\OrdTfController.cs`・`Scripts\app\ordtf-ship.js`・`Views\OrdTf\Index.cshtml` の md5 が壊す前と同じ（`7ca024172f07f4ea5df9097fa23d448d`・`03f71758aff65e00cb21f98272557255`・`ed8a42cc5a9a7680dc90bcf74ca1df43`）。更新時刻を新しくして Web を組み直した（14:46:54。`BUILD_EXIT=0`・エラー 0・`MVC_Sample -> …bin\MVC_Sample.dll`）。
+- 行の対応（`OrdTfShipScreenTests.cs`。`ExpectLastPageReturnAsync` は 1801 行から）：1802 ダイアログが閉じる（`ExpectDialogClosedAsync` :238）／1803 `#orderList` が見える／1804 `#orderId` が 0 件／1806 `#messageArea` の行（`MessageRows.cs:91`）／1807 `#CustomerID`／1808 `#pageInfo`／1809 `#totalCount`／1810 一覧の行（`ExpectListAsync`:1764 の件数）／1811 `#pageNo`／「前へ」1816 `#pageInfo`・1817 総件数・1818 行・1819 `#messageArea` が空／「復帰」1828 `#pageInfo`・1829 総件数・1830 行・1831 `#pageNo`・1832 `#messageArea` が空。
+
+### 11.2 壊す確かめの表
+
+壊したのは `Controllers\OrdTfController.cs`（C）・`Scripts\app\ordtf-ship.js`（J）・`Views\OrdTf\Index.cshtml`（V）。行番号は壊す前のもの。**範囲＝全：新 18 ケースの全部を流した。代表：表示_一覧から（NP-1。前へ／復帰）と 確定_詳細の再読み込み（NP-8。前へ／復帰）の 4 ケースを流した（期待の行は共通のメソッド 1 つなので、道ごとに同じ値になる）**。壊す・組み直す・流すは別のコマンドで、組み立ては終了コード 0 とエラー 0 を読んでから流した。
+
+| 壊し方 | 壊した箇所と壊し方 | 流した範囲と件数 | 落ちた行と期待 | 落ち方の例（実際の値） | 流した時刻 |
+| --- | --- | --- | --- | --- | --- |
+| S-1 | C:362 `ExecuteSearch(model, st.PageNo < 1 ? 1 : st.PageNo)` を `ExecuteSearch(model, 1)` に | 全・18 件。18 失敗 | 1808 `#pageInfo` = 「2 / 2 ページ」（18 ケース全部） | `Locator expected to have text '2 / 2 ページ'／But was: '1 / 2 ページ'` | 14:07:58〜14:10:57（組み立て 14:07:41） |
+| S-2 | C:363 の `SaveState(model)` の後に `model.PPageNo = st.PageNo;` | 全・18 件。9 失敗・9 合格 | 「前へ」9 ケースが 1816 `#pageInfo` = 「1 / 2 ページ」。「復帰」9 は合格 | `Locator expected to have text '1 / 2 ページ'／But was: '2 / 2 ページ'` | 14:12:09〜14:14:33 |
+| S-3 | C:363 の `SaveState` の前に `int keepP = model.PPageNo; model.PPageNo = st.PageNo;`、後に `model.PPageNo = keepP;`（Session にだけ元のページ 3） | 全・18 件。9 失敗・9 合格 | 「復帰」9 ケースが 1828 `#pageInfo` = 「2 / 3 ページ」。「前へ」9 は合格 | `Locator expected to have text '2 / 3 ページ'／But was: '3 / 3 ページ'` | 14:14:50〜14:17:16 |
+| S-4 | C:430（`Ship` の `ShipNotFound`）を `return Json(new { redirect = Url.Action("Back") }, JsonRequestBehavior.AllowGet);`（TempData に積まない） | 全・18 件。4 失敗・14 合格 | NP-1・NP-2 の 4 ケースが 1806 `#messageArea`（行の数） | `行の数が違う（期待 1：Error:対象のデータは存在しません。／実際 0：[]）` | 14:17:31〜14:19:31 |
+| S-5 | C:462（`ShipSave` の `ShipNotFound`）を同じ Json に | 全・18 件。4 失敗・14 合格 | NP-3・NP-4 の 4 ケースが 1806 | S-4 と同じ値 | 14:19:49〜14:21:50 |
+| S-6 | C:523（`ShipCancel` の `ShipNotFound`）を同じ Json に | 全・18 件。4 失敗・14 合格 | NP-5・NP-6 の 4 ケースが 1806 | S-4 と同じ値 | 14:22:01〜14:24:00 |
+| S-7 | C:260 `return this.BackWithErrors(errors);` を `return this.RedirectToAction("Back");`（`ERR-NOTFOUND` の分岐だけ） | 全・18 件。6 失敗・12 合格 | NP-7 の 2 ケースが 1806（期待 1／実際 0）。NP-8・NP-9 の 4 ケースが 1806（期待 2／実際 1） | NP-7：`行の数が違う（期待 1：Error:対象のデータは存在しません。／実際 0：[]）`。NP-8：`期待 2：Error:対象のデータは存在しません。, Info:受注 ID <id> の出荷情報を更新しました。／実際 1：[(text-info) 受注 ID <id> の出荷情報を更新しました。]`。NP-9：同じ形で「の出荷を取り消しました。」 | 14:24:11〜14:26:19 |
+| S-8 | C:256 `if (r.Css == OrdTfMessageRow.ClassInfo) TempData[TempInfo] = r.Text; else if (…` を `if (…`（完了の情報を一覧へ運ばない） | 全・18 件。4 失敗・14 合格 | NP-8・NP-9 の 4 ケースが 1806（期待 2／実際 1）。NP-7 は合格 | `期待 2：Error:対象のデータは存在しません。, Info:受注 ID <id> の出荷を取り消しました。／実際 1：[(text-danger) 対象のデータは存在しません。]`（確定は「の出荷情報を更新しました。」） | 14:26:30〜14:28:27 |
+| S-9 | J `handle` の `if (j && j.redirect) { window.location.href = j.redirect; return true; }` を `if (j && j.redirect) { return false; }` | 全・18 件。16 失敗・2 合格 | **NP-3〜NP-6・NP-8・NP-9 の 12 ケースが 1802（`ExpectDialogClosedAsync` :238。ダイアログが閉じない。詳細の起点を含む）**。NP-2 の 2 ケースが 1803 `#orderList` が見える。NP-1 の 2 ケースが 1806（期待 1／実際 0）。**NP-7 の 2 ケースは合格**（閉じるは `window.location.href` を直接使う） | 1802：`Locator expected to be hidden／Expect "ToBeHiddenAsync" Locator("#shipDialog") with timeout 5000ms／14 × locator resolved to <div role="dialog" id="shipDialog" …>／unexpected value "visible"`。1803：`Locator expected to be visible／Error: element(s) not found`。1806：S-4 と同じ値 | 14:28:39〜14:31:24 |
+| S-10 | C:343 `model.CustomerID = st.CustomerID;` を外す | 代表 4 件。4 失敗 | 4 ケースが 1807 `#CustomerID` = K | `Locator expected to have value '<K>'／But was: ''`（K は流すたびに変わる） | 14:31:52〜14:32:52 |
+| S-11 | V:173 `value="@Model.PageNo"` を `value="@(Model.PageNo + 1)"` | 代表 4 件。4 失敗 | 4 ケースが 1811 `#pageNo` = 2（手前の行は通った） | `Locator expected to have value '2'／But was: '3'` | 14:33:03〜14:34:03 |
+| S-12 | C:362 の次に `model.TotalCount += 1;` | 代表 4 件。4 失敗 | 4 ケースが 1809 `#totalCount` = 「全 40 件」 | `Locator expected to have text '全 40 件'／But was: '全 41 件'` | 14:34:14〜14:35:16 |
+| S-13 | C:362 の次に `model.Rows.RemoveAt(0);` | 代表 4 件。4 失敗 | 4 ケースが 1810（`ExpectListAsync`:1764）一覧の行 20 | `Locator expected to have count '20'／But was: '19'` | 14:35:27〜14:36:29 |
+| S-14 | C `Back`：読んだ `error`・`info` を Session の別のキー（`OrdTfStaleErr`・`OrdTfStaleInfo`）にも書き、TempData が空のときはそこから補う。`Move`（`RetainPage` の後）も同じキーから足す（キーは消さない） | 全・18 件。18 失敗 | 「前へ」9 ケースが 1819、「復帰」9 ケースが 1832（`#messageArea` が空）。戻った一覧の確かめ（1806）は通った | 「前へ」・NP-1〜NP-7：`行の数が違う（期待 0：／実際 1：[(text-danger) 対象のデータは存在しません。]）`。NP-8・NP-9：`期待 0／実際 2：[(text-danger) 対象のデータは存在しません。 \| (text-info) 受注 ID <id> の出荷情報を更新しました。]`（取消は「の出荷を取り消しました。」） | 14:36:59〜14:40:11（最初の組み立ては失敗。11.4 の逸脱 3。やり直しの組み立て 14:36:54） |
+| S-15 | C `Move`（`RetainPage` の後）に `if (dir == "prev") model.TotalCount += 1;` | 代表 4 件。2 失敗・2 合格 | 「前へ」2 ケースが 1817 `#totalCount`。「復帰」2 は合格 | `Locator expected to have text '全 40 件'／But was: '全 41 件'` | 14:40:30〜14:41:23 |
+| S-16 | 同じ場所に `if (dir == "prev") model.Rows.RemoveAt(0);` | 代表 4 件。2 失敗・2 合格 | 「前へ」2 ケースが 1818（`ExpectListAsync`:1764） | `Locator expected to have count '20'／But was: '19'` | 14:41:34〜14:42:29 |
+| S-17 | C `Back`：`ExecuteSearch` の直後に、`error`・`info` がどちらも空のとき `model.TotalCount += 1;`（2 回目の `Back` だけ） | 代表 4 件。2 失敗・2 合格 | 「復帰」2 ケースが 1829 `#totalCount`。「前へ」2 は合格 | `Locator expected to have text '全 60 件'／But was: '全 61 件'` | 14:42:40〜14:43:35 |
+| S-18 | 同じ条件で `model.Rows.RemoveAt(0);` | 代表 4 件。2 失敗・2 合格 | 「復帰」2 ケースが 1830（`ExpectListAsync`:1764） | `Locator expected to have count '20'／But was: '19'` | 14:43:46〜14:44:39 |
+| S-19 | 同じ条件で `ViewBag.StalePageNo = true;`、V:173 の value を `@(ViewBag.StalePageNo == true ? Model.PageNo + 1 : Model.PageNo)` に | 代表 4 件。2 失敗・2 合格 | 「復帰」2 ケースが 1831 `#pageNo` = 2。1 回目の戻りは通った | `Locator expected to have value '2'／But was: '3'` | 14:44:51〜14:45:45 |
+| S-20 | C `Back`：`ExecuteSearch` の直後に `ViewBag.StaleOrderId = true;`、V の `<input type="text" id="pageNo"` の前に `@if (ViewBag.StaleOrderId == true) { <span id="orderId"></span> }` | 代表 4 件。2 失敗・2 合格 | **確定_詳細の再読み込み（詳細の起点）の 2 ケースが 1804 `#orderId` が 0 件**。表示_一覧から（一覧の起点）の 2 ケースは合格 | `Locator expected to have count '0'／But was: '1'` | 14:45:56〜14:46:48 |
+
+- **S-20 が一覧の起点で通った理由**：一覧の起点（NP-1・3・5）は、戻る前の画面（ダイアログの背後の一覧）に `#orderId` が無く `#orderList` が見えるので、1803・1804 は**移動の完了前の古い画面でも通りうる**。その場合も、戻った一覧の確かめは、一覧にしか無い要素で新しい画面を待つ 1806〜1811（`#messageArea` の行・`#CustomerID`・`#pageInfo`・`#totalCount`・一覧の行・`#pageNo`）が受け持つ（S-1・S-4〜S-6・S-10〜S-13・S-19 が、これらの行を意図した値で落とした）。1804 が移動の完了を確かめるのは詳細の起点だけ（S-20 の落ち方）。
+- 期待 → 壊し方の対応（8.1 の表）は、すべての足した期待がいずれかの壊し方で落ちた（8.1 のとおり）。
+
+### 11.3 戻した後の流し
+
+壊した 3 ファイルを元に戻し（md5 一致）、Web を組み直してから、足した・変えたクラス（`OrdTfShipScreenTests`）を、1 回 2 分ほどに分けて流した（分けた回の件数の合計 26 + 17 + 28 + 18 = 89 が `--list-tests` の全体 89 と一致）。
+
+| 回 | フィルター | 結果 | 時刻 |
+| --- | --- | --- | --- |
+| 既存 1 | `.確定_`（`Name!~保持したページが無くなっていたら`） | 26 件中 26 合格 | 14:47:37〜14:49:16 |
+| 既存 2 | `.取消_`・`.一覧_`・`.詳細_`・`.出荷_`（同） | 17 件中 17 合格 | 14:49:24〜14:50:25 |
+| 既存 3 | `.閉じる_`・`.表示_`（同） | 28 件中 28 合格 | 14:50:33〜14:51:55 |
+| 新 18 | `Name~保持したページが無くなっていたら` | 18 件中 18 合格 | 14:52:04〜14:53:35 |
+
+- 件数（`scripts/db-counts.ps1`）：段の始め（14:02）・壊す確かめの途中・戻した後（14:53）とも受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21（`MaxOrderID` は 11077 のまま）。残ったテストのデータなし。
+- 各回の前後の確かめ：テストのプロセス（`iisexpress`・`testhost`・`vstest`・`MSBuild`）0 件・外の E2E 0 件・メモリの空き 7.9〜8.2 GB。途中に始まった外のプロセスは無い（逸脱 2 の S-1 を除く）。
+
+### 11.4 流し方の逸脱
+
+1. **並列の呼び出し**：14:05 に、起動の前の確かめ（プロセス・メモリ）と最後の 1 組の流し（`再読み込みのERR_NOTFOUND…` の 6 件）を、同じメッセージの 2 つの呼び出しで出した。結果を読んでから起動する形になっていない。確かめの値（0 件・7.9 GB）は流しに影響しなかった。以降は、確かめを別のコマンドで行い、結果を読んでから流した。
+2. **外の E2E の確かめ（CreationDate）の失敗**：S-1（14:07:58〜14:10:57）の流しの後の確認が、スクリプトの正規表現の誤り（`C:\OpenTouryo\` のエスケープ）で動かなかった。この回だけ事後の確認が無い（直前 14:07 の確かめは 0 件、直後 14:11 の確かめも 0 件）。S-2 以降は動き、途中に始まった外のプロセスは 0 件。
+3. **S-14 の最初の組み立ての失敗と組み直し**：壊し方の C# の `'\n'` が、壊し方を作るスクリプトの中で本物の改行になり、`BUILD_EXIT=1`・エラー 10（`CS1010`・`CS1011`）。**古い DLL では流さず**、壊し方を直して組み直し（14:36:54。`BUILD_EXIT=0`・エラー 0）てから流した。
+4. **2 分を超えた回**：ほとんどのケースが落ちる回は、落ちる 1 ケースが約 8 秒（5 秒の時間切れ）かかるので、S-1（約 3 分）・S-9（約 2.7 分）・S-14（約 3.2 分）・S-3（約 2.4 分）・S-2（約 2.4 分）が「1 回 2 分ほど」を超えた。S-1・S-14 は、流しの途中でツールが自動でバックグラウンドに回した（自分で待ちは使っていない）。
