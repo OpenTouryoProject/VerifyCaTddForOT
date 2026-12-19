@@ -4,7 +4,7 @@
 規約：`docs/spec/cmn-framework.md` の「画面共通」「Web Forms」（子画面表示は ShowModalScreen が開く別のウィンドウ）、スキル `opentouryo-test-e2e-web`（`references/break-checks.md` を読んだ）、`docs/spec/cmn-testfirst.md`、対象の仕様 `docs/spec/test3-testfirst-OrdTfPageReturn.md`。
 参考（形だけ。**写すときはケース 3 のコードと 1 件ずつ突き合わせた**）：同じ回の [ケース 1 のテスト仕様](./test3-testfirst-OrdTfPageReturn-mvc-tests.md)（A の章）・40 回目の [OrdTfNotFoundPage のケース 3](./test3-testfirst-OrdTfNotFoundPage-webforms-tests.md)。決定のレポート：[test3-testfirst-OrdTfPageReturn-decisions.md](./test3-testfirst-OrdTfPageReturn-decisions.md)（司令役が書く）。B層のテストは作らない（ケース 3 は net48 で、ケース 1 の `MVC_Sample.Tests` が同じ B層を流す。B層は変えない）。
 
-**この文書の章**：A（補助を共通にする。**この段 1 で書いた**）／B（O-1 の足し方。**次の段で書く**）。ケース 3 の A の読み方：写しは **WebForms_Sample.E2ETests の 5 クラス**（`OrdTfScreenTests`・`OrdTfReportScreenTests`・`OrdTfDetailScreenTests`・`OrdTfEditScreenTests`・`OrdTfShipScreenTests`）。**ケース 3 に `OpenSecondPageAsync`・`ExpectKeptPageReturnAsync` は無い**（`grep` で 5 クラスとも 0 件。ケース 2 だけ）。**ケース 1 の表を写していない**。ケース 3 は、(1) 出荷ダイアログが**別ウィンドウの子画面**（`dlg`。親が `page`）、(2) 「押す」操作の待ち方がクラスで違う（`ClickAsync` が Detail・Ship は「POST の応答＋ Load」、Edit は「`PostbackAsync`＝古い文書の印が消えるまで」）、(3) 画面の移動を待つ `Long`（60 秒）の確かめが多い、の 3 点がケース 1 と違う。
+**この文書の章**：A（補助を共通にする。**この段 1 で書いた**）／B（O-1 の足し方。**段 1 で書いた**）。ケース 3 の A の読み方：写しは **WebForms_Sample.E2ETests の 5 クラス**（`OrdTfScreenTests`・`OrdTfReportScreenTests`・`OrdTfDetailScreenTests`・`OrdTfEditScreenTests`・`OrdTfShipScreenTests`）。**ケース 3 に `OpenSecondPageAsync`・`ExpectKeptPageReturnAsync` は無い**（`grep` で 5 クラスとも 0 件。ケース 2 だけ）。**ケース 1 の表を写していない**。ケース 3 は、(1) 出荷ダイアログが**別ウィンドウの子画面**（`dlg`。親が `page`）、(2) 「押す」操作の待ち方がクラスで違う（`ClickAsync` が Detail・Ship は「POST の応答＋ Load」、Edit は「`PostbackAsync`＝古い文書の印が消えるまで」）、(3) 画面の移動を待つ `Long`（60 秒）の確かめが多い、の 3 点がケース 1 と違う。
 
 ---
 
@@ -356,6 +356,207 @@
 ---
 
 
-# B. O-1 の足し方（O-6 はケース 2 だけ）
+# B. O-1：出荷ダイアログ（子画面）の成功の後の再検索で、保持したページが無くなっている道を足す（O-6 はケース 2 だけ。ここでは作らない）
 
-**次の段で書く**（A の段 2 の承認の後）。
+## B.0 進め方の前提
+
+- 作るのは、**E2E の追加だけ**（`WebForms_Sample\WebForms_Sample.E2ETests\OrdTfShipScreenTests.cs`）。**共通の補助 `ListPageReturn.cs` は変えない**（A の承認済み。変える必要が出たら、変える前に止まって申告する）。足すのは、テストのクラスの private なメソッド 2 つ（B.5）と、テストのメソッド 3 つ（B.4。各 `[TestCase("前へ")]`・`[TestCase("復帰")]` の 2 ケース、計 6 ケース）。
+- **P層・B層・SQL・`Shared\` は変えない**。段 1 で `Aspx\OrdTf\OrdTfShip.aspx.cs`（子画面）・`OrdTf.aspx.cs`（親の一覧）・`OrdTfDetail.aspx.cs` を読み、**成功・閉じるの後の一覧への戻りが、親の `UOC_ModalDialog_End`（`OrdTf.aspx.cs:328`）→ `FxRedirect("~/Aspx/OrdTf/OrdTf.aspx?back=1")` → `UOC_FormInit`（`:105`。`OrdTfListState.Load()` → `pageNo = st.PageNo`〔`:128`〕→ `ExecuteSearch(pageNo)`〔`:150`〕。ページが無ければ B層が最終ページにして `RetainPage` する〕を通る**と確かめた（B.3）。**読んだだけで、この段では流していない**。したがって足したテストは**最初から通る見込み**で、段 3・4 は無い見込み。通ったケースは壊す確かめで、意図した行で落ちることを示す（B.10）。落ちたら、作りの誤りとして段 3・4 で直す（直す見込みの場所は `OrdTf.aspx.cs` の `UOC_FormInit`・`OrdTfShip.aspx.cs` の `Done`・`UOC_btnShipClose_Click`）。
+- **テストのデータは、テストが自分で作った行だけ**を書き換える・消す：顧客 K・配送業者 S・商品 P（在庫 10）・K の受注 41 件（`NewOrdersSequence`。受注日 = 2198/01/01 + i 日）・i = 1 の受注の明細 1 行（P・数量 1）。ページを無くす仕掛けで消す受注は **K の受注 i = 2（`ids[1]`）**＝テストが作った行。**既存の受注（830 件）・商品（77 件）は書き換えない**。確定・取消は `Products.UnitsInStock` を書き換えるので、テストが作った P で行う。「復帰」で足す受注 20 件は `data.NewOrder` で作る。落ちても `TearDown` の `CleanUp` で消える。**始めと終わりに `scripts/db-counts.ps1`**（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21。受注 ID の最大は進むので比べない）。接続先は RowVersion 付きの `Northwind2`。
+- **期待値の変更は無い**（足すだけ。既存のケースの `Expect`・`Assert` は 1 行も変えない・消さない）。`Expectation-Change:` は要らない。
+
+## B.1 テストが固定する契約（既存のとおり。変えない）
+
+- 画面の id・class は A・40 回目のとおり。親の一覧：`#orderList`・`#CustomerID`・`#pageInfo`・`#totalCount`・`#pageNo`・`#btnPagePrev`・`#btnPageLast`・`#btnMain1`・`#messageArea`・行の `button.btn-ship`・行の受注 ID の `<a>`。親の詳細：`#orderId`・`#btnBack`。**子画面（`dlg`。別のウィンドウ）**：`#shipOrderId`・`#shipShippedDate`・`#shipShipVia`・`#btnMain1`（確定）・`#btnMain2`（取消）・`#btnShipClose`（閉じる）・`#messageArea`（**親と同名**。A.1.6）。**新しい id・class・URL は足さない**。
+- 完了の知らせ（情報）：確定「受注 ID nnn の出荷情報を更新しました。」・取消「受注 ID nnn の出荷を取り消しました。」（`EV-ORD-402`・`403` 手順 8。種類は情報＝`DEC-ORD-55`）。取消の確認は YES/NO の擬似ダイアログ「出荷を取り消し、在庫を戻します。よろしいですか？」（`AskCancelAsync`・`AnswerAsync(dlg, true)`。ネイティブの確認は出ない）。
+- **「ページが無くなる」の作り方**（A の `ExpectLastPageReturnAsync` と同じ盤面）：K の受注 41 件（3 ページ。1 ページ目 = i = 41〜22、2 ページ目 = i = 21〜2、**3 ページ目 = i = 1 の 1 行**）。「最後のページへ」で「3 / 3 ページ」「全 41 件」・1 行 = i = 1 にして、その行（i = 1）の出荷更新を押して子画面を開く。
+
+## B.2 決定記録の洗い出し（読んで確かめた ID だけ）
+
+| ID | 内容（読んだ） | 当たるか | 使うケース・理由 |
+| --- | --- | --- | --- |
+| EV-ORD-108 手順 2 | ダイアログが閉じられた後、`EV-ORD-102` と同じ条件で一覧を再検索して表示を更新する（画面遷移 F-5） | 当たる | OP-1〜OP-3（一覧から開いた子画面が閉じた後） |
+| EV-ORD-402 手順 7〜9・EV-ORD-403 手順 1・7〜9 | コミット → 完了メッセージ（情報）→ ダイアログを閉じる → 呼び出し元（`SC-ORD-01`）を再読み込みする。取消は先に確認 | 当たる | OP-1・OP-2 |
+| EV-ORD-404 手順 1・2 | 入力を破棄して閉じる（DB は更新しない）→ 呼び出し元を再読み込みする（変更がなくても） | 当たる | OP-3 |
+| DEC-ORD-51 | ダイアログを閉じた後（確定・取消・閉じる・`ERR-NOTFOUND`）の再検索は、保持された一覧状態で行い、**ページが無くなっていれば最終ページ（DEC-ORD-23）** | 当たる（表示するページの根拠） | OP-1〜OP-3 |
+| DEC-ORD-23 | 一覧へ戻ったとき、保持したページが無くなっていたら、取り直した総ページ数の最終ページを表示する | 当たる | OP-1〜OP-3 |
+| **DEC-ORD-113**（NorthwindDbSampleSpec@384b3d2。決めた者：代行。依頼 113） | 一覧から開いた出荷ダイアログの確定・取消・閉じるが成功し、保持された一覧状態で再検索したとき、保持しているページが無くなっていたら、**最終ページを表示し、保持しているページ番号も最終ページにする**（決定 1） | 当たる（保持の根拠）。**ケース 1 と同じ決定をそのまま当てる**（子画面が別ウィンドウでも、戻りは親の一覧の再検索で、決定の対象〔一覧から開いたダイアログの成功・閉じる〕に当たる） | OP-1〜OP-3 の全部（`#pageNo`・「前へ」・「復帰」） |
+| DEC-ORD-06 | 移動先のページが無くなっていたら最終ページ。保持しているページ番号も最終ページ | DEC-ORD-113 の対象に挙がり、理由が引いている（`[Basis]` に残す。ケース 1 と同じ） | OP-1〜OP-3 |
+| DEC-ORD-55 | 完了メッセージの種類は情報 | 当たる | OP-1・OP-2 の `#messageArea` |
+| DEC-CMN-08 | 入力欄 `#pageNo` に今のページ番号を出す | 当たる | OP-1〜OP-3（`#pageNo` = 最終ページ） |
+| DEC-CMN-17 | 一覧へ戻ったときの知らせを、一覧での次の操作の後に残さない | 当たる | OP-1〜OP-3（「前へ」「復帰」の後に `#messageArea` が空） |
+| DEC-ORD-111・DEC-ORD-91・DEC-ORD-52・DEC-ORD-112 | `ERR-NOTFOUND` の道・成功の後の詳細の再読み込みで消えていた道・検証と消えた受注の先後 | **当たらない**（受注 i = 1 は消えない。消えるのは i = 2） | — |
+
+## B.3 道の洗い出し（確かめる／代表で済ませる／作らない）
+
+**どの道を確かめるか（選んだ理由）**：39 回目の `DEC-ORD-106` の線（入口が道ごとに別なら代表で済ませない。作りで同じ処理を通ると確かめたものだけ代表で済ませ、理由〔作りのファイル:行〕を書く）で選んだ。出荷ダイアログを**一覧から開いた**後の戻りは、**出口が共通**（子画面が `CloseModalScreen()` で閉じた後の親の `UOC_ModalDialog_End`〔`OrdTf.aspx.cs:328`〕→ `FxRedirect("OrdTf.aspx?back=1")`〔`:330`〕→ `UOC_FormInit`〔`:105`〕の復元〔`:112-150`〕）だが、**入口は道ごとに別のメソッド**：確定＝`UOC_dialogScreen_btnMain1_Click`（`OrdTfShip.aspx.cs:132`）、取消＝確認を出す `UOC_dialogScreen_btnMain2_Click`（`:200`。POST 1 回目）と「はい」の `UOC_YesNoDialog_Yes_Click`（`:222`。POST 2 回目）、閉じる＝`UOC_btnShipClose_Click`（`:211`）。確定・取消の成功は `Done`（`:291`。`PFrom != "detail"` なら `OrdTfListState.PutMessage(InfoKey, 完了の知らせ)`）を通して閉じ、閉じるは知らせを持たせずに閉じる。3 つとも確かめる。
+
+| # | 道 | 入口（作り） | 戻り | 扱い |
+| --- | --- | --- | --- | --- |
+| 1 | 一覧から開いた確定が成功 | `UOC_dialogScreen_btnMain1_Click`（`:132`）の成功 → `Done(…)`（`:148`）→ `CloseModalScreen()`（`:295`） | 親が `UOC_ModalDialog_End`（`OrdTf.aspx.cs:328`）→ `?back=1` の `UOC_FormInit`：保持した一覧状態で再検索（`:128`・`:150`）。最終ページへ寄せる・完了の情報 1 行（`TakeMessage(InfoKey)`〔`:142`〕） | **確かめる（OP-1）** |
+| 2 | 一覧から開いた取消が成功 | `UOC_dialogScreen_btnMain2_Click`（確認を出す。DB は読まない・書かない）→ 「はい」`UOC_YesNoDialog_Yes_Click`（`:222`）の成功 → `Done(…)`（`:234`） | 同じ | **確かめる（OP-2）**（入口が別のメソッド・POST が 2 回） |
+| 3 | 一覧から開いて閉じる | `UOC_btnShipClose_Click`（`:211`）→ `CloseModalScreen()`（`:213`。DB は更新しない・知らせを持たせない） | 同じ。知らせは出ない | **確かめる（OP-3）**（入口が別のメソッド） |
+| 4 | 詳細から開いた確定・取消が成功 | `Done`：`PFrom == "detail"` なら `OrdTfDetailNotice.Put`（`:293`）→ 詳細の `UOC_ModalDialog_End`（`OrdTfDetail.aspx.cs:167`）が**詳細（`OrdTfDetail.aspx?id=`）を再読み込み** | **詳細へ戻る**。一覧の再検索は無い | **作らない**：O-1 の対象は「一覧から開いたダイアログの戻りの再検索」（DEC-ORD-113 の対象も一覧から開いたもの）。詳細の起点のページ喪失は、その後の詳細から一覧への戻り（`btnBack`＝`?back=1`。`EV-ORD-206`・`DEC-ORD-23`）で、既存の `OrdTfDetailScreenTests.一覧_詳細から戻るとページが無くなっていたら最終ページ` と、ここの OP-1〜OP-3 が通る `UOC_FormInit` の同じ処理（`:128`・`:150`）が見ている。詳細の起点の成功は、既存の `確定_詳細から確定すると詳細が最新になる` などが見ている |
+| 5 | 詳細から開いて閉じる | `UOC_btnShipClose_Click` → 詳細の `UOC_ModalDialog_End`（詳細を再読み込み） | 詳細へ戻る | **作らない**（理由は 4 と同じ） |
+| 6 | 子画面に留まる（検証の違反・`ERR-CONFLICT`・`ERR-BIZ`） | `UOC_dialogScreen_btnMain1_Click` の後半・`UOC_YesNoDialog_Yes_Click` の後半（`CloseModalScreen` を呼ばない） | 一覧へ戻らない | **作らない**（範囲外。戻りが無い） |
+| 7 | 出荷済の受注の「出荷情報の更新」（確定。未出荷でなく出荷済から） | 1 と同じ `UOC_dialogScreen_btnMain1_Click`→`Done`（出荷済／未出荷の別は B層が決める） | 1 と同じ | **代表で済ませる**（OP-1 は未出荷からの確定。戻りの処理は 1 と同じ。在庫の引き落としの有無は B層の既存のテストが確かめる） |
+| 8 | `ERR-NOTFOUND`（受注 i = 1 が消えた） | `NotFound`（`:300`）→ `ErrorKey` を持たせて閉じる | 40 回目の NP-1・3・5 が確かめ済み | 作らない（範囲外。既存） |
+
+**「意図した道（成功の後の再検索）を通り、`ERR-NOTFOUND` の道に入っていない」ことの確かめ**（B.5 の仕掛けの確かめ）：(1) 消すのは i = 2（`ids[1]`）で、操作の対象 i = 1（`ids[0]`）は消さない。操作の後に `TestData.GetOrder(ids[0])` が取れる。(2) OP-1・OP-2 は、`#messageArea` が **完了の情報 1 行だけ**（`ErrorRow` が無い。行の数・種類を `MessageRows` が確かめる）で、`ERR-NOTFOUND` のエラー行が出ない。(3) DB の結果（確定：出荷日が入り・行バージョン 2・在庫 9。取消：出荷日が NULL・行バージョン 2・在庫 11）が、**操作が成功したこと**を示す。(4) 操作の前の確かめで、K の受注が 40 件になっていて、**親の画面はまだ「3 / 3 ページ」のまま**（子画面は親の一覧を再検索しない）。(5) 子画面が閉じ、親が再読み込みされた**後**に補助を呼ぶ（B.4 のとおり。`ExpectDialogClosedAsync`・`ExpectParentReloadedAsync` は呼び出し元）ので、`#orderId` の 0 件などの確かめは新しい画面で行われる（ケース 1 と違う点。40 回目の W-15 と同じ）。
+
+## B.4 ケース（足す。`OrdTfShipScreenTests`）
+
+**共通の準備**：`k = data.NewCustomer('K')`・`s = data.NewShipper()`・`p = data.NewProduct(mark: 'P', unitsInStock: 10)`・`ids = data.NewOrdersSequence(k, 41, Start2198)`・`data.NewDetail(ids[0], p, 10.00m, 1, 0f)`（OP-1・OP-2 だけ。OP-3 は在庫を動かさないので不要）。取消の OP-2 は `TestData.SetShippedDate(ids[0], Shipped0405)`（出荷済）。`OpenLastPageAsync(page, k, ids)` →「3 / 3 ページ」「全 41 件」・1 行 = i = 1 → `OpenRowDialogAsync(ids[0])`（子画面 `dlg` が出る。親に `window.__shipBefore` の印が付く）。
+
+**ページを無くす仕掛け**：子画面を開いた**後**・操作を押す**前**に、`TestData.DeleteOrder(ids[1])`（K の i = 2。テストが作った受注）。その直後の確かめ（状況を作れたことの確かめ）：`Assert.That(TestData.CountOrdersOfCustomer(k), Is.EqualTo(40))`・**親**の `#pageInfo` が「3 / 3 ページ」のまま。**なぜ操作の前に消すか**：成功の操作は対象の受注を消さないので、再検索の前に総件数が 40 件（2 ページ）になっていれば、保持した 3 ページ目が無くなる。確定・取消の POST も閉じるの POST も、親の再検索（`?back=1` の GET）の**前**に完了するので、前でも後（POST の後・`?back=1` の前）でも同じ盤面になる。後に消す仕掛け（route）は要らない（A の `RouteDeleteAfterFirstPostAsync` は使わない）。取消の確認を出す POST（1 回目）は DB を読まない（`:200` の注）ので、消した後に押しても確認が出る。
+
+**呼び出しの順**（呼び出し元に残す確かめを、40 回目の NP と同じ順に）：確定＝`PostAsync(dlg, "#btnMain1")` → `ExpectDialogClosedAsync(dlg)` → `ExpectParentReloadedAsync()` → 補助。取消＝`AskCancelAsync(dlg)` → `AnswerAsync(dlg, true)` → `ExpectParentReloadedAsync()` → 補助。閉じる＝`CloseDialogAsync(dlg)`（閉じたことを含む）→ `ExpectParentReloadedAsync()` → 補助。補助の後に `ExpectNoDialogAsync()`（子画面が残っていない）。**補助へ渡すのは親の `page`**。
+
+**補助の呼び出し**：`ExpectLastPageReturnAsync(page, data, k, SwapFirstTwo(ids), check, afterDisplay, rows…)`（B.5 の `ids` の並べ替えを渡す）。
+
+| # | ケース名（`[TestCase("前へ")]`・`[TestCase("復帰")]` の各 2 ケース） | 操作（仕掛けの後） | 戻った一覧の期待（共通の補助。すべて親） | `afterDisplay`（戻った一覧の確かめの直後・DB） | 根拠（`[Basis]`） |
+| --- | --- | --- | --- | --- | --- |
+| OP-1 | `確定_一覧からの成功の後に保持したページが無くなっていたら最終ページの一覧へ戻る` | 子画面に出荷日 2198-05-01・配送業者 S を入れて（`FillShipAsync(dlg, "2198-05-01", s, null)`）確定 | `#orderList` が見える（`Long`）・`#orderId` が 0 件・**`#messageArea` = `InfoRow("受注 ID " + ids[0] + " の出荷情報を更新しました。")` の 1 行だけ**・`#CustomerID` = K・`#pageInfo` =「2 / 2 ページ」・`#totalCount` =「全 40 件」・一覧 20 行・`#pageNo` = `2`。**「前へ」**：「1 / 2 ページ」「全 40 件」・一覧 20 行（i = 41〜22）・`#messageArea` が空。**「復帰」**：受注 20 件を足す → 先頭行の詳細 → `#btnBack` →「2 / 3 ページ」「全 60 件」・一覧 20 行・`#pageNo` = `2`・`#messageArea` が空 | `GetOrder(ids[0])`：`ShippedDate` = 2198/05/01・`RowVersion` = 2・`GetUnitsInStock(p)` = 9・`CountOrdersOfCustomer(k)` = 40・`CountOrders(ids[1])` = 0・`dialogs` が空（ネイティブの確認は出ない） | `EV-ORD-108`・`EV-ORD-402`・`F-5`・`DEC-ORD-113`・`DEC-ORD-51`・`DEC-ORD-23`・`DEC-ORD-06`・`DEC-ORD-55`・`DEC-CMN-08`・`DEC-CMN-17` |
+| OP-2 | `取消_一覧からの成功の後に保持したページが無くなっていたら最終ページの一覧へ戻る` | 出荷済の i = 1。`#btnMain2` が活性なのを待つ → 取消 → 確認（擬似ダイアログ）→「はい」 | OP-1 と同じ。ただし `#messageArea` = `InfoRow("受注 ID " + ids[0] + " の出荷を取り消しました。")` の 1 行だけ | `GetOrder(ids[0])`：`ShippedDate` = NULL・`RowVersion` = 2・`GetUnitsInStock(p)` = 11・`CountOrdersOfCustomer(k)` = 40・`CountOrders(ids[1])` = 0・`dialogs` が空 | `EV-ORD-108`・`EV-ORD-403`・`F-5`・`DEC-ORD-113`・`DEC-ORD-51`・`DEC-ORD-23`・`DEC-ORD-06`・`DEC-ORD-55`・`DEC-CMN-08`・`DEC-CMN-17` |
+| OP-3 | `閉じる_一覧からの閉じるの後に保持したページが無くなっていたら最終ページの一覧へ戻る` | 閉じる | OP-1 と同じ。ただし **`#messageArea` が空**（`rows` なし） | `GetOrder(ids[0])`：`ShippedDate` = NULL・`RowVersion` = 1（更新しない）・`CountOrdersOfCustomer(k)` = 40・`CountOrders(ids[1])` = 0・`dialogs` が空 | `EV-ORD-108`・`EV-ORD-404`・`F-5`・`DEC-ORD-113`・`DEC-ORD-51`・`DEC-ORD-23`・`DEC-ORD-06`・`DEC-CMN-08`・`DEC-CMN-17` |
+
+- **根拠の手順の注記**（根拠の列の外）：`EV-ORD-108` は手順 2、`EV-ORD-402` は手順 7〜9、`EV-ORD-403` は手順 1・7〜9、`EV-ORD-404` は手順 1・2。**根拠の列は、テストのメソッドの `[Basis]` と同じ ID・同じ並びで書く**（ケース 1 の差し戻しを受けて）。
+- **`ids` の並べ替え**（B.5）：補助が読む「最終ページの一覧」は i = 21〜2 の 20 行の位置を読む。消えた受注が i = 2 のとき、残る受注の古い順は「i = 1、i = 3、i = 4、…」になるので、補助に渡す ids は**先頭 2 件を入れ替えた並び**にする（補助は変えない。ケース 1 と同じ）。
+- 件数：足すケース 6（OP-1〜OP-3 × 2）。`OrdTfShipScreenTests` は 94 → 100 ケース、E2E の全体は 378 → 384。
+
+## B.5 テストのクラスに足す private なメソッド（補助のファイルは変えない）
+
+| 足すもの（`OrdTfShipScreenTests`） | 内容 |
+| --- | --- |
+| `SwapFirstTwo(List<int> ids)` | `ids` の先頭 2 件を入れ替えた新しい `List<int>` を返す（B.4。i = 2 の受注が消えた後の「古い順の並び」を、補助の位置の読み方に合わせる）。**実装の決定**：補助を変えずに、呼び出し側で並べ替えて渡す（ケース 1 と同じ） |
+| `OpenAndVanishAsync(string k, List<int> ids)`（名前は段 2 で決める。戻り値は `Task<IPage>`＝子画面） | `OpenLastPageAsync(page, k, ids)` → `OpenRowDialogAsync(ids[0])` → `TestData.DeleteOrder(ids[1])` → 状況の確かめ（`CountOrdersOfCustomer(k)` = 40・**親**の `#pageInfo` が「3 / 3 ページ」のまま）→ `dlg` を返す。3 つのテストで同じ手順なので 1 つにまとめる（入力の埋め・押す操作・戻りの待ち・期待はテストごと） |
+
+**補助（`ListPageReturn.cs`）を変える必要は出ていない**。変える必要が出たら、変える前に申告する。
+
+## B.6 数
+
+- 足すケース：OP-1・OP-2・OP-3 の 3 メソッド × 2（「前へ」「復帰」）＝ 6。
+- 道ごとの重複（同じ処理を通ると作りで確かめたため、代表で済ませたもの）：B.3 の 7 のみ。
+
+## B.7 作らないケースと理由
+
+B.3 の 4・5・6・7・8 のとおり。ほかに：
+- **「確定」「取消」の `ERR-NOTFOUND`（受注 i = 1 が消えた）**：40 回目の NP-3・5。
+- **ページが無くなる形のほかの作り方**（例：条件の変更で件数が減る）：O-1 の対象外（保持した条件で再検索する道は `DEC-ORD-51` のとおり。条件を変えるのは利用者の新しい検索）。
+
+## B.8 仕様の決定の候補
+
+**0 件**。ケース 1 の D-1 は **DEC-ORD-113**（決めた者：代行。依頼 113。NorthwindDbSampleSpec@384b3d2）で「保持しているページ番号も最終ページにする」に決まっており、ケース 3 も同じ期待（OP-1〜OP-3 の「前へ」「復帰」）をそのまま当てる。ケース 3 の作り（親の `?back=1` の復元。`OrdTf.aspx.cs:128`・`:150`）が、決定の対象（一覧から開いたダイアログの成功・閉じるの再検索）に当たることは B.3 で確かめた。
+
+## B.9 申告・範囲外で見つけたもの
+
+- **表に無い条件・期待を足す必要は、今のところ無い**。
+- **A の `ExpectLastPageReturnAsync` を変えずに使うために、`ids` の先頭 2 件を入れ替える**（B.5。補助の読み方が「消えた受注は i = 1」と決め打ちのため。ケース 1 と同じ）。
+- **範囲外で見つけたもの**（作らない。決定のレポートで司令役が判断する）：
+  - **詳細から開いた確定・取消の成功の後に、詳細の「一覧へ戻る」で保持したページが無くなっている道**（B.3 の 4）：戻りは `?back=1`（`btnBack`）の同じ処理で、`OrdTfDetailScreenTests.一覧_詳細から戻るとページが無くなっていたら最終ページ` が見ている。**作らない**。
+  - **出荷済の受注の「出荷情報の更新」（確定）の成功**（B.3 の 7）：代表で済ませた。
+  - **A.6 に挙げた補助の写し**（`ClickAsync` の待ち方の差・`ClickOrderIdAsync`・`ExpectPageAsync` など）は、今回も変えない。
+  - **O-1 以外の不足は、読んだ範囲では見つからなかった**。
+
+## B.10 段 2 の確かめ方（予定）
+
+### B.10.1 最初から通る見込み
+
+- **OP-1〜OP-3 の 6 ケースは、最初から通る見込み**（`OrdTfShip.aspx.cs`・`OrdTf.aspx.cs` を読んで、B.3 のとおり、成功・閉じるが親の `UOC_ModalDialog_End` → `?back=1` を通ると確かめた。**HEAD の実装で流して確かめる。見込みで書かない**）。通らなければ、作りの誤りとして段 3・4 で直す。通ったケースは、壊す確かめで、意図した行で落ちることを示す（`TESTING.md` 4）。
+- **壊す確かめを組む前に、`opentouryo-test-e2e-web` の `references/break-checks.md` を読んだ**。その決まりと、ケース 1・40 回目のケース 3 の学びを、ケース 3 の作りに合わせて次のように使う：(1) 一覧の共通の確かめ（件数・行・ページ番号）を落とす壊し方は、**一覧へ戻る要求（`?back=1`）のときだけ**壊す（`OpenLastPageAsync` は `?back=1` を通らない）。(2) 知らせが「次の操作で消える」ことの壊し方は、`PutMessage` の積み直しでなく**別の置き場（Session の別のキー）**に置き換える。(3) 2 回目以降の `?back=1` だけ壊す形は、**1 回目の `?back=1` が知らせを持つかどうか**に依らず、`?back=1` の回数（Session のカウンタ）で分ける（OP-3 の 1 回目の `?back=1` は知らせが無い。40 回目の「`ErrorKey`・`InfoKey` がどちらも空」の条件は 1 回目に当たってしまう）。(4) **ケース 1 の学び**：読む先が確かに在る状態で確かめる（遷移の途中で `ToHaveCountAsync(0)` が満たされる形を避ける）。ケース 3 は、補助を呼ぶ前に `ExpectParentReloadedAsync()`（親の印が消える）を待つので、`#orderId` の 0 件の確かめは新しい画面で行われる。40 回目の W-15 の形（`messageArea` の親の末尾に `<span id="orderId">`）で落とせる（B.10.2 の S 系）。(5) 時間切れの形（`#orderList` が見えない〔`Long`＝60 秒〕・URL に着かない）は 1 ケース約 65 秒で、1 回 2 分を超えやすいので、避けるか 1 ケースに絞る。
+
+### B.10.2 期待 → それを落とす壊し方
+
+壊すのは `WebForms_Sample\WebForms_Sample\Aspx\OrdTf\OrdTf.aspx.cs`（L）・`OrdTfShip.aspx.cs`（C）を、1 つ（または流すケースが重ならない 2〜3 つ）ずつ一時的に。Web を組み直して流し、戻す（戻したファイルは更新時刻を今にして組み直す。組み立ての終了コードとエラーの数を読んでから流す。壊す前後で `md5`）。行番号は HEAD（`3e5cd01`）のもの（この 2 ファイルは 40 回目以降に変更が無い）。**流すのは足した 6 ケース**（`Name~の後に保持したページが無くなっていたら`）。
+
+**40 回目と同じ壊し方を、新しい 6 ケースにも当てる**（`UOC_FormInit` の `?back=1`・`ShowList`・`MovePage` は共通。`ExpectLastPageReturnAsync` の期待は共通のメソッドの同じ行なので、落ち方の値は 40 回目の 11 章と同じ形になる）。
+
+| 壊し方 | 壊す箇所と壊し方 | 失敗するはずのケースと行（見込み。段 2 で実測の値に直す） |
+| --- | --- | --- |
+| S-1（40 回目の W-1） | L:128 `pageNo = st.PageNo < 1 ? 1 : st.PageNo;` → `pageNo = 1;` | 6/6：戻った一覧の `#pageInfo`：`expected '2 / 2 ページ'／But was: '1 / 2 ページ'` |
+| S-2（W-2） | L:150 の `ExecuteSearch(pageNo)` の後に `if (st != null) this.PPageNo = st.PageNo;`（ViewState だけ元のページ 3） | 3/6（「前へ」）：「前へ」の後の `#pageInfo`：`expected '1 / 2 ページ'／But was: '2 / 2 ページ'` |
+| S-3（W-3） | L:150 の後に `if (st != null) OrdTfListState.Save(st);`（Session だけ元のページ 3） | 3/6（「復帰」）：復帰の後の `#pageInfo`：`expected '2 / 3 ページ'／But was: '3 / 3 ページ'` |
+| S-4（W-4） | L:120 `SelectIfExists(this.CustomerID, st.CustomerID);` を外す | 6/6：`#CustomerID`：`expected value '<K>'／But was: ''` |
+| S-5（W-5） | `ShowList` の `totalCount.Text`（L:596）の件数を、`?back=1` のときだけ 1 つ増やす | 6/6：`#totalCount`：`expected '全 40 件'／But was: '全 41 件'` |
+| S-6（W-6） | `orderList.DataBind()`（L:545）の後に、`?back=1` のときだけ `this.orderList.Rows[0].Visible = false;` | 6/6：一覧の行（`ExpectListAsync`）：`expected count '20'／But was: '19'` |
+| S-7（W-7） | `pageNo.Text`（L:599）を、`?back=1` のときだけ `"1"` に固定 | 6/6：`#pageNo`：`expected value '2'／But was: '1'` |
+| S-8（W-8） | L:305 `UOC_btnPagePrev_Click` の `MovePage(...)` の後に `this.totalCount.Text = "全 41 件";` | 3/6（「前へ」）：「前へ」の後の `#totalCount`：`expected '全 40 件'／But was: '全 41 件'` |
+| S-9（W-9） | 同じ場所で `this.orderList.Rows[0].Visible = false;` | 3/6（「前へ」）：一覧の行：`count '20'／But was: '19'` |
+| S-10′（W-10 の置き換え） | L:150 の後に、**`?back=1` の回数（Session のカウンタ）が 2 以上**のとき `this.totalCount.Text = "全 61 件";`（OP-3 の 1 回目は知らせが空なので、40 回目の「空のとき」の条件は使えない） | 3/6（「復帰」）：復帰の後の `#totalCount`：`expected '全 60 件'／But was: '全 61 件'` |
+| S-11′（W-11 の置き換え） | 同じ条件で `this.orderList.Rows[0].Visible = false;` | 3/6（「復帰」）：復帰の後の一覧の行：`count '20'／But was: '19'` |
+| S-12′（W-12 の置き換え） | 同じ条件で `this.pageNo.Text = (this.PPageNo + 1).ToString();` | 3/6（「復帰」）：復帰の後の `#pageNo`：`expected '2'／But was: '3'` |
+| S-13′（W-13・W-14 の置き換え。知らせが次の操作に残る） | L:150 の後（1 回目の `?back=1`）に、Session の**別のキー**へ固定の知らせを書く。**2 回目以降の `?back=1`** と、**`MovePage`**（L:347 の `ClearMessages()` の後）が、そのキーの知らせを `AddMessage(false, …)` で足す（40 回目の W-13・W-14 は `ErrorKey` の積み直しで、OP-3〔知らせなし〕では落ちない） | 6/6：「前へ」の後・「復帰」の後の `#messageArea` が空：`行の数が違う（期待 0：／実際 1：[(text-info) 固定の知らせ]）`。1 回目の戻りの確かめは通る |
+| S-14（W-15） | L:150 の後、`?back=1` のときだけ `this.messageArea.Parent.Controls.Add(new LiteralControl("<span id=\"orderId\"></span>"));` | 6/6：`#orderId` が 0 件：`expected count '0'／But was: '1'`（40 回目の実測でも、ケース 3 は親の再読み込みの印が消えるのを待ってから確かめるので、一覧の起点でも落ちた）。**段 2 で通ってしまったら、実測を添えて「落とせない」と申告する** |
+| S-15（W-16） | L:330 `FxRedirect("~/Aspx/OrdTf/OrdTf.aspx?back=1")` → `?back=1` なし | OP-1・OP-2 の 4 ケースが `#messageArea`（期待 1：Info／実際 0。親は再読み込みされ印は消えるので、待ちは通る）。OP-3 の 2 ケースは `#CustomerID`：`expected value '<K>'／But was: ''` |
+| S-16（W-17） | L:330 `FxRedirect(...)` を外す | **時間切れの形**（`#orderList` が見えない。`Long`＝60 秒。1 ケース約 65 秒）。**OP-3 の「前へ」の 1 ケースに絞って流す**（約 70 秒）。ほかの 5 ケースは同じ行で落ちる見込み（流さない） |
+
+**成功・閉じるの入口を壊す（新しい。N 系）**：
+
+| 壊し方 | 壊す箇所と壊し方 | 失敗するはずのケースと行（見込み） |
+| --- | --- | --- |
+| N-1 | C:294 の `else OrdTfListState.PutMessage(OrdTfListState.InfoKey, message);`（`Done` の一覧の起点）を外す | OP-1・OP-2 の 4 ケースが `#messageArea`：`行の数が違う（期待 1：Info:受注 ID … ／実際 0：[]）`。OP-3 は通る（G の組み立て：N-1＋N-5） |
+| N-2 | 同じ場所を `OrdTfListState.PutMessage(OrdTfListState.ErrorKey, message);`（成功の知らせをエラーで運ぶ。「`ERR-NOTFOUND` の道に入っていない」確かめの種類の確認） | OP-1・OP-2 の 4 ケースが `#messageArea`：`種類 Error の行の数が違う（期待 0／実際 1）：[(text-danger) 受注 ID … ]` |
+| N-3 | C:144（確定の B層の呼び出し）→ `new OrdTfReturnValue()`（DB を更新せず成功を返す） | OP-1 の 2 ケースが `afterDisplay` の DB の確かめ（`ShippedDate`：`Expected: 2198-05-01／But was: null`）。表示の確かめは通ってから落ちる（G の組み立て：N-3＋N-3b＋N-4） |
+| N-3b | C:230（取消の「はい」の B層の呼び出し）→ `new OrdTfReturnValue()` | OP-2 の 2 ケースが `afterDisplay`（`ShippedDate`：`Expected: null／But was: 2198-04-05`） |
+| N-4 | C:213 の `this.CloseModalScreen();`（閉じる）を外す（閉じるが何もしない） | OP-3 の 2 ケースが `CloseDialogAsync` の `ExpectDialogClosedAsync`：`子画面が閉じていない`（10 秒）。OP-1・OP-2 は通る |
+| N-5 | C:213 の前に、一覧の `ErrorKey` へ `MsgNotFound` を持たせる（`OrdTfListState.PutMessage(OrdTfListState.ErrorKey, "対象のデータは存在しません。")`。閉じるの戻りにエラー行） | OP-3 の 2 ケースが `#messageArea`：`行の数が違う（期待 0：／実際 1：[(text-danger) 対象のデータは存在しません。]）`。OP-1・OP-2 は通る |
+| N-6 | C:295（`Done` の `this.CloseModalScreen();`）を外す（確定・取消が閉じない） | OP-1・OP-2 の 4 ケースが `ExpectDialogClosedAsync` / `AnswerAsync` の閉じる待ち：`子画面が閉じていない`（10 秒）。OP-3 は通る |
+
+**組み立ての分け方（壊し方が影響するケースが重ならないものを同じ組み立てにする）**：S 系（S-1〜S-16。S-10′〜S-12′ は 1 つずつ別）は 1 つずつ別の組み立て。N 系は 4 つの組み立て：GA＝N-3＋N-3b＋N-4（確定・取消・閉じるにそれぞれ別の壊し方）／GB＝N-1＋N-5／GC＝N-2／GD＝N-6。
+
+**足した期待のどれもが、いずれかの壊し方で落ちる**（対応）：
+
+| 足した期待（共通のメソッド・各ケース） | それを落とす壊し方 |
+| --- | --- |
+| 子画面が閉じる（OP-1・OP-2・OP-3。呼び出し元の `ExpectDialogClosedAsync`・`CloseDialogAsync`）・子画面が残っていない（`ExpectNoDialogAsync`） | N-6（OP-1・OP-2）／N-4（OP-3） |
+| `#orderList` が見える（`Long`。親が一覧へ戻って再読み込みされる） | S-16（1 ケースに絞る）。S-15 は親は再読み込みされるので通る側 |
+| `ExpectParentReloadedAsync`（親の印〔`window.__shipBefore`〕が消えるのを待つ。**待ちであって期待ではない**） | **落とす壊し方を持たない**。40 回目の W-17（`OrdTfNotFoundPage-webforms-tests.md` の 174 行）の実測で、`FxRedirect` を外しても、子画面が閉じた後の親のポストバックの応答で文書が入れ替わり、印は消えた（待ちは通り、落ちたのは補助の先頭の `#orderList`〔`Long`〕）。段 2 で実測が違えば直す |
+| `#orderId` が 0 件 | S-14（段 2 で落とせなければ申告） |
+| `#messageArea` = 完了の情報 1 行（OP-1・OP-2）／空（OP-3）・エラー行が無い | N-1・N-2・S-15／N-5 |
+| `#CustomerID` = K | S-4（OP-3 の閉じるの戻りは S-15） |
+| `#pageInfo` =「2 / 2 ページ」 | S-1 |
+| `#totalCount` =「全 40 件」 | S-5 |
+| 一覧 20 行（i = 21〜3・1） | S-6 |
+| `#pageNo` = `2` | S-7 |
+| 「前へ」：`#pageInfo` =「1 / 2 ページ」 | S-2 |
+| 「前へ」：`#totalCount` =「全 40 件」 | S-8 |
+| 「前へ」：一覧 20 行（i = 41〜22） | S-9 |
+| 「前へ」：`#messageArea` が空 | S-13′ |
+| 「復帰」：`#pageInfo` =「2 / 3 ページ」 | S-3 |
+| 「復帰」：`#totalCount` =「全 60 件」 | S-10′ |
+| 「復帰」：一覧 20 行 | S-11′ |
+| 「復帰」：`#pageNo` = `2` | S-12′ |
+| 「復帰」：`#messageArea` が空 | S-13′ |
+| `afterDisplay`：確定が DB を更新した（出荷日・行バージョン・在庫） | N-3 |
+| `afterDisplay`：取消が DB を更新した（出荷日 NULL・行バージョン・在庫） | N-3b |
+
+**落とせない期待（理由とともに申告する）**：
+- **(1) `afterDisplay`「閉じるが DB を更新していない」**（行バージョン 1・出荷日 NULL）：落とす壊し方が作れない（閉じるは `CloseModalScreen()` だけで、DB を更新する分岐が無い）。値は仕様（`EV-ORD-404` 手順 1）から取った。
+- **(2) `afterDisplay` の付随の確かめのうち、その行自身では落とさないもの**：行バージョン（OP-1〜OP-3）・在庫の 9・11（OP-1・OP-2）・`CountOrdersOfCustomer(k)` = 40（OP-1・OP-3。OP-2 は V-B2 で落とす）・`CountOrders(ids[1])` = 0（OP-1〜OP-3）・`dialogs` が空（OP-1〜OP-3。ネイティブの確認が出ない）。成功したことは N-3・N-3b（出荷日）で示す。在庫・行バージョンの決まりは B層の既存のテスト（`OrdTfShipSave_*`・`OrdTfShipCancel_*`）が受け持つ。落とすには B層の SQL を壊す必要があり、この回の範囲（B層は変えない）の外。`dialogs` は子画面の `Dialog` イベントを数える仕掛けの値で、落とすには子画面の script にネイティブの `confirm`・`alert` を足す必要があり、P層の作りを変える（B.10.3 の V-B2 で `dialogs` 以外の期待が読む先を確かめる）。
+
+### B.10.3 読む先・仕掛けの確かめ（テストの側の一時の変更。Web は組み直さない）
+
+Red の段で、足した補助・仕掛けが意図した先を読み、意図した道を通っていることを確かめる。**共有のメソッド（`OpenAndVanishAsync`・`SwapFirstTwo`）は変えず、一時の変更はテストの本体に入れる**（同じ流しのほかの確かめを潰さない）。**1 回の組み立て・1 回の流し（6 ケース）にまとめる**：
+
+| # | 一時の変更 | 落ちるはずの行・値 |
+| --- | --- | --- |
+| V-B1 | OP-3 の本体：補助に渡す `ids` を並べ替えず（`ids`）渡す | 一覧の行の 1 列目の文字（`ListPageReturn.cs:59`）：`expected text '<ids[1]>'／But was: '<ids[0]>'`。**並べ替え（`SwapFirstTwo`）が要ること**を示す |
+| V-B2 | OP-2 の本体：`afterDisplay` の `CountOrdersOfCustomer(k)` の期待を 40 → 41 に | `Expected: 41／But was: 40`（`afterDisplay` の `Assert`。表示の確かめを通ってから落ちる） |
+| V-B3 | OP-1 の本体：`OpenAndVanishAsync` の後に一時の行 `TestData.DeleteOrder(ids[0]);`（K は 39 件・確定は `ERR-NOTFOUND` の道へ） | `#messageArea`：`種類 Error の行の数が違う（期待 0／実際 1）：[(text-danger) 対象のデータは存在しません。]`（**意図した道が `ERR-NOTFOUND` でないことを `#messageArea` が見分ける**）。ただし、`ids[0]` が消えるので OP-1 の確定は `ERR-NOTFOUND` で子画面が閉じ、`ExpectDialogClosedAsync` は通る |
+
+### B.10.4 流し方（段 2 の実装役）
+
+- **全件の流しは、1 ケースにつき段 4 のレビュー役の 1 回だけ**。この文書の流しは、足した・変えたテストのクラス（`OrdTfShipScreenTests`）だけ。B層のテストは流さない。決まり（流しをつながない・起動の前の確かめを別のコマンドで・外の E2E が動いていたら起動しない・メモリ 2 GB・一時の変更の後と戻した後は組み直す・組み立ての終了コードとエラーの数・各回の後に外の E2E の `CreationDate`・一時ファイルを作らない・テストのデータの件数）は A.5 と同じ。
+- **足した 6 ケースの最初の流し**：`FullyQualifiedName~.OrdTfShipScreenTests.&Name~の後に保持したページが無くなっていたら`（件数は `--list-tests --filter` で数える。6 の見込み）。1 回（約 1 分）。
+- **既存のケースが通ること**（`OrdTfShipScreenTests` の 94 ケース＋足した 6 ＝ 100）：`--filter` で 1 回 2 分ほどに分ける。分け方（件数は `--list-tests --filter` で数え、合計が 100 と一致することを確かめる。**`Name~` は部分一致で、`確定_取消_…` が `確定_` にも `取消_` にも当たるので、`Name!~確定_` を付けて重ならないようにする**）：1＝`確定_` のうち `ERR_`・`競合`・`検証`・`送料`・`出荷日` を含むもの（16）／2＝`確定_` の残り（足した 2 ケースを含む。17＋2＝19）／3＝`取消_`・`子画面_`・`出荷_`（`Name!~確定_`。足した 2 ケースを含む。20＋2＝22）／4＝`閉じる_`（`Name!~確定_`。18＋2＝20）／5＝`一覧_`・`詳細_`・`表示_`（`Name!~確定_`・`Name!~取消_`・`Name!~閉じる_`。7＋16＝23）。合計 16＋19＋22＋20＋23＝100。1 件約 5 秒なので 1 回 2 分未満の見込み（A の実測で、`確定_` の前半 16 件は 1 分 11 秒）。
+- **壊す確かめの流しの分け方と長さの見積もり**：1 回の流しは**足した 6 ケース**（`Name~の後に保持したページが無くなっていたら`）。**落ちるケースの数 × 1 ケースの時間**：値が違って落ちる形は 1 ケース約 8〜10 秒（`Expect` の待ち 5 秒＋前の手順）＋起動の約 20〜30 秒。6 ケース全部が落ちる壊し方で約 70〜90 秒、一部が落ちる壊し方（S-2・S-3・S-8〜S-12′・N 系の多く）はそれより短い。**どれも 1 回 2 分未満**。
+  - 組み立て（Web。`WebForms_Sample\WebForms_Sample.csproj` を MSBuild で）：S 系 16 回（S-1〜S-9・S-10′〜S-13′・S-14・S-15・S-16）＋N 系 4 回（GA・GB・GC・GD）＋テスト側の一時の変更 1 回（B.10.3）＝ **21 回の組み立て・21 回の流し**。壊す確かめ全体で約 40 分の見込み。
+  - **時間切れで落ちる壊し方**：**S-16 だけ**（親が再読み込みしない。`#orderList` が見えない〔`Long`〕で落ちる。1 ケース約 65 秒）→ **OP-3 の「前へ」の 1 ケースに絞る**（約 70 秒）。N-4・N-6 の「子画面が閉じていない」は 10 秒で落ちる（`ExpectDialogClosedAsync` の上限）ので時間切れの形ではない。
+  - 戻した後：壊した 2 ファイル（L・C）の `md5` が壊す前と同じこと、更新時刻を今にして組み直し（終了コード 0・エラー 0）、足した 6 ケースと、上の 5 回の分け方で `OrdTfShipScreenTests` 全体を流し直す。
+
+## B.11 段 1 の終わりの申告
+
+- 段 1 では、**テストのコードは書いていない。流してもいない**（作りを読んだだけ）。
+- **最初から通る見込み**の期待に、B.10.2 の「期待 → 壊し方」の対応を書いた。**落とす壊し方が作れない期待**：(1) 閉じるが DB を更新していないこと。(2) `afterDisplay` の付随の確かめの一部（行バージョン・在庫・`CountOrdersOfCustomer`・`CountOrders(ids[1])`・`dialogs`）。理由は B.10.2 のとおり。申告する。`#orderId` が 0 件は S-14 で落とす計画で、段 2 で通ってしまった場合だけ、実測を添えて申告する。
+- 仕様の決定の候補は 0 件（ケース 1 の D-1 は DEC-ORD-113 に決まっており、そのまま当てる）。
+- 補助（`ListPageReturn.cs`）を変える必要は出ていない（B.5）。
