@@ -7,6 +7,7 @@ using Microsoft.Playwright;
 using NUnit.Framework;
 using static Microsoft.Playwright.Assertions;
 using static MVC_Sample.E2ETests.MessageRows;
+using static MVC_Sample.E2ETests.ListPageReturn;
 
 namespace MVC_Sample.E2ETests
 {
@@ -106,25 +107,10 @@ namespace MVC_Sample.E2ETests
             await link.ClickAsync();
         }
 
-        private async Task ExpectListAsync(IList<int> ids)
-        {
-            await Expect(Rows).ToHaveCountAsync(ids.Count);
-            for (int i = 0; i < ids.Count; i++)
-                await Expect(Cell(i, 0)).ToHaveTextAsync(ids[i].ToString());
-        }
-
         private async Task ExpectPageAsync(string pageInfo, string totalCount)
         {
             await Expect(Loc("#pageInfo")).ToHaveTextAsync(pageInfo);
             await Expect(Loc("#totalCount")).ToHaveTextAsync(totalCount);
-        }
-
-        /// <summary>i 番目（1 から）の受注 = ids[i - 1]。新しい順（i の降順）で topI から bottomI まで</summary>
-        private static List<int> Range(List<int> ids, int topI, int bottomI)
-        {
-            List<int> r = new List<int>();
-            for (int i = topI; i >= bottomI; i--) r.Add(ids[i - 1]);
-            return r;
         }
 
         private static string TodayText() { return DateTime.Today.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture); }
@@ -293,7 +279,7 @@ namespace MVC_Sample.E2ETests
             await OpenAndSearchAsync(k);
             await ClickAsync("#btnPageNext");
             await ExpectPageAsync("2 / 2 ページ", "全 25 件");
-            await ExpectListAsync(Range(ids, 5, 1));
+            await ExpectListAsync(page, Range(ids, 5, 1));
             await ClickOrderIdAsync(0);
             await Expect(Loc("#orderId")).ToHaveTextAsync(ids[4].ToString());
             TestData.DeleteOrder(ids[4]);
@@ -305,7 +291,7 @@ namespace MVC_Sample.E2ETests
             // 保持された一覧状態で戻る（DEC-ORD-70）
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
             await ExpectPageAsync("2 / 2 ページ", "全 24 件");
-            await ExpectListAsync(Range(ids, 4, 1));
+            await ExpectListAsync(page, Range(ids, 4, 1));
         }
 
         [Test, Basis("SC-ORD-05-I10"), Basis("DEC-ORD-68"), Basis("DEC-ORD-69")]
@@ -557,7 +543,7 @@ namespace MVC_Sample.E2ETests
             await OpenAndSearchAsync(k);
             await ClickAsync("#btnPageNext");
             await ExpectPageAsync("2 / 2 ページ", "全 25 件");
-            await ExpectListAsync(Range(ids, 5, 1));
+            await ExpectListAsync(page, Range(ids, 5, 1));
             await ClickOrderIdAsync(0);
             await Expect(Loc("#orderId")).ToHaveTextAsync(ids[4].ToString());
             await ClickAsync("#btnDelivery");
@@ -571,7 +557,7 @@ namespace MVC_Sample.E2ETests
 
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
             await ExpectPageAsync("2 / 2 ページ", "全 25 件");
-            await ExpectListAsync(Range(ids, 5, 1));
+            await ExpectListAsync(page, Range(ids, 5, 1));
         }
 
         // ================================================================ 受注管理の直し（OrdTfRevise）
