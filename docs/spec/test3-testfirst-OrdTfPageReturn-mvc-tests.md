@@ -1,6 +1,6 @@
 # テスト仕様：一覧のページの戻りの補助を共通にし、出荷の成功の後のページの戻りの E2E を足す・ケース 1 OrdTfPageReturn（ケース1：MVC_Sample ＝ net48 ASP.NET MVC 5）
 
-起こした仕様の版：NorthwindDbSampleSpec@ea5860d（ブランチ proxy/ord-management。`git rev-parse --short HEAD` で確かめた。クローンは読むだけ）。本文 `LLD/EventSpec/Orders.md`・`HLD/Common.md` と、決定記録 `LLD/Decisions/Orders.md`・`LLD/Decisions/Common.md` を合わせて読む（食い違うときは決定記録が正）。**A の章は期待を足さない・変えないので、仕様の ID は既存のケースの `[Basis]` のまま**。B の章（O-1・O-6）の期待は、B の段 1 で仕様から起こす。`LLD/ImplementationNotes*`（実装の記録）は読んでおらず、期待に使っていない。
+起こした仕様の版：NorthwindDbSampleSpec@384b3d2（ブランチ proxy/ord-management。`git rev-parse --short HEAD` で確かめた。クローンは読むだけ。A の段 1・2 は ea5860d で起こした。384b3d2 への更新は `LLD/Decisions/Orders.md` に DEC-ORD-113 を足しただけで、A の内容は変えていない）。本文 `LLD/EventSpec/Orders.md`・`HLD/Common.md` と、決定記録 `LLD/Decisions/Orders.md`・`LLD/Decisions/Common.md` を合わせて読む（食い違うときは決定記録が正）。**A の章は期待を足さない・変えないので、仕様の ID は既存のケースの `[Basis]` のまま**。B の章（O-1・O-6）の期待は、B の段 1 で仕様から起こす。`LLD/ImplementationNotes*`（実装の記録）は読んでおらず、期待に使っていない。
 規約：`docs/spec/cmn-framework.md`、スキル `opentouryo-test-e2e-web`（`references/break-checks.md` を読んだ）、`docs/spec/cmn-testfirst.md`、対象の仕様 `docs/spec/test3-testfirst-OrdTfPageReturn.md`。
 参考（形だけ。**写すときはこのケースのコードと 1 件ずつ突き合わせた**）：39 回目 [OrdTfEditCatchup のケース 1](./test3-testfirst-OrdTfEditCatchup-mvc-tests.md)・40 回目 [OrdTfNotFoundPage のケース 1](./test3-testfirst-OrdTfNotFoundPage-mvc-tests.md)。決定のレポート：[test3-testfirst-OrdTfPageReturn-decisions.md](./test3-testfirst-OrdTfPageReturn-decisions.md)（司令役が書く）。
 
@@ -353,9 +353,10 @@
 | EV-ORD-404 手順 2 | 閉じた後に呼び出し元を再読み込みする（変更がなくても） | 当たる | OP-3 |
 | DEC-ORD-51 | ダイアログを閉じた後（確定・取消・閉じる・`ERR-NOTFOUND`）の再検索は、保持された一覧状態（条件・現在ページ・並べ替え）で行い、**ページが無くなっていれば最終ページ（DEC-ORD-23）** | 当たる（表示するページの根拠） | OP-1〜OP-3 |
 | DEC-ORD-23 | 一覧へ戻ったとき、保持したページが無くなっていたら、取り直した総ページ数の最終ページを表示する（理由：表示と保持しているページ番号が食い違わない） | 当たる | OP-1〜OP-3 |
-| DEC-ORD-06 | 移動先のページが無くなっていたら最終ページ。**保持しているページ番号も最終ページにする** | 保持の理由の参考（対象は `EV-ORD-104` の移動先。成功・閉じるの道の保持を決める文ではない。B.8 の D-1。`[Basis]` に残すかは D-1 の決定の文に合わせて決める） | OP-1〜OP-3 の「前へ」「復帰」 |
+| DEC-ORD-06 | 移動先のページが無くなっていたら最終ページ。**保持しているページ番号も最終ページにする** | 保持の理由の参考（対象は `EV-ORD-104` の移動先）。DEC-ORD-113 の対象に挙がり理由が引いている（「2 は DEC-ORD-06 で退けた形」）ので、`[Basis]` に残す | OP-1〜OP-3 の「前へ」「復帰」 |
 | DEC-ORD-55 | 完了メッセージの種類は情報 | 当たる | OP-1・OP-2 の `#messageArea` |
 | DEC-ORD-111 | 出荷ダイアログの `ERR-NOTFOUND` のときの同じ決め（一覧から開いたもの・詳細から開いたもの） | **成功・閉じるの道は対象外**（`ERR-NOTFOUND` の道。40 回目の NP が確かめた）。理由の線（DEC-ORD-06・23 と同じ）の参考にする | — |
+| DEC-ORD-113（NorthwindDbSampleSpec@384b3d2。決めた者：代行。依頼 113） | 一覧から開いた出荷ダイアログの確定・取消・閉じるが成功し、保持された一覧状態（DEC-ORD-51）で再検索したとき、保持しているページが無くなっていたら、**最終ページを表示し、保持しているページ番号も最終ページにする**（決定 1。理由：DEC-ORD-23 の理由が成功・閉じるにも当たり、同じダイアログの `ERR-NOTFOUND` の戻りを DEC-ORD-111 が同じに決めている） | 当たる（保持の根拠） | OP-1〜OP-3 の全部（`#pageNo`・「前へ」・「復帰」） |
 | DEC-CMN-08 | 入力欄 `#pageNo` に今のページ番号を出す | 当たる | OP-1〜OP-3（`#pageNo` = 最終ページ） |
 | DEC-CMN-17 | 一覧へ戻ったときの知らせを、一覧での次の操作の後に残さない | 当たる | OP-1〜OP-3（「前へ」「復帰」の後に `#messageArea` が空） |
 | DEC-ORD-91・DEC-ORD-52 | 確定・取消の成功の後に、呼び出し元の再読み込みで受注が消えていたとき／ダイアログの `ERR-NOTFOUND` | **当たらない**（受注 i = 1 は消えない。消えるのは i = 2） | — |
@@ -388,9 +389,9 @@
 
 | # | ケース名（`[TestCase("前へ")]`・`[TestCase("復帰")]` の各 2 ケース） | 操作（仕掛けの後） | 戻った一覧の期待（共通の補助。`dialogClosed: true`） | `afterDisplay`（戻った一覧の確かめの直後・DB） | 根拠（`[Basis]`） |
 | --- | --- | --- | --- | --- | --- |
-| OP-1 | `確定_一覧からの成功の後に保持したページが無くなっていたら最終ページの一覧へ戻る` | `#shipDialog` を埋める（出荷日 2198-05-01・配送業者 S。送料は変えない。`FillShipAsync("2198-05-01", s, null)`）→ `#shipMain1` | `#shipDialog` が閉じる・`#orderList` が見える・`#orderId` が 0 件・**`#messageArea` = `InfoRow("受注 ID " + ids[0] + " の出荷情報を更新しました。")` の 1 行だけ**・`#CustomerID` = K・`#pageInfo` =「2 / 2 ページ」・`#totalCount` =「全 40 件」・一覧 20 行・`#pageNo` = `2`。**「前へ」**：「1 / 2 ページ」「全 40 件」・一覧 20 行（i = 41〜22）・`#messageArea` が空。**「復帰」**：受注 20 件を足す → 先頭行の詳細 → `#btnBack` →「2 / 3 ページ」「全 60 件」・一覧 20 行・`#pageNo` = `2`・`#messageArea` が空 | `GetOrder(ids[0])`：`ShippedDate` = 2198/05/01・`RowVersion` = 2・`GetUnitsInStock(p)` = 9・`CountOrdersOfCustomer(k)` = 40・`CountOrders(ids[1])` = 0 | `EV-ORD-108`（手順 2）・`EV-ORD-402`（手順 8・9）・`F-5`・`DEC-ORD-51`・`DEC-ORD-23`・`DEC-ORD-06`・`DEC-ORD-55`・`DEC-CMN-08`・`DEC-CMN-17`・**D-1 の決定の ID（未定）** |
-| OP-2 | `取消_一覧からの成功の後に保持したページが無くなっていたら最終ページの一覧へ戻る` | 出荷済の i = 1。`#shipMain2` が活性なのを待つ → `#shipMain2`（確認は承認） | OP-1 と同じ。ただし `#messageArea` = `InfoRow("受注 ID " + ids[0] + " の出荷を取り消しました。")` の 1 行だけ | `GetOrder(ids[0])`：`ShippedDate` = NULL・`RowVersion` = 2・`GetUnitsInStock(p)` = 11・`CountOrdersOfCustomer(k)` = 40・`CountOrders(ids[1])` = 0・確認ダイアログ（`dialogs`）= 取消の確認の 1 件 | `EV-ORD-108`・`EV-ORD-403`（手順 1・7〜9）・`F-5`・`DEC-ORD-51`・`DEC-ORD-23`・`DEC-ORD-06`・`DEC-ORD-55`・`DEC-CMN-08`・`DEC-CMN-17`・**D-1 の決定の ID（未定）** |
-| OP-3 | `閉じる_一覧からの閉じるの後に保持したページが無くなっていたら最終ページの一覧へ戻る` | `#btnShipClose` | OP-1 と同じ。ただし **`#messageArea` が空**（`rows` なし） | `GetOrder(ids[0])`：`ShippedDate` = NULL・`RowVersion` = 1（更新しない）・`CountOrdersOfCustomer(k)` = 40・`CountOrders(ids[1])` = 0・`dialogs` が空（確認は出ない） | `EV-ORD-108`・`EV-ORD-404`（手順 1・2）・`F-5`・`DEC-ORD-51`・`DEC-ORD-23`・`DEC-ORD-06`・`DEC-CMN-08`・`DEC-CMN-17`・**D-1 の決定の ID（未定）** |
+| OP-1 | `確定_一覧からの成功の後に保持したページが無くなっていたら最終ページの一覧へ戻る` | `#shipDialog` を埋める（出荷日 2198-05-01・配送業者 S。送料は変えない。`FillShipAsync("2198-05-01", s, null)`）→ `#shipMain1` | `#shipDialog` が閉じる・`#orderList` が見える・`#orderId` が 0 件・**`#messageArea` = `InfoRow("受注 ID " + ids[0] + " の出荷情報を更新しました。")` の 1 行だけ**・`#CustomerID` = K・`#pageInfo` =「2 / 2 ページ」・`#totalCount` =「全 40 件」・一覧 20 行・`#pageNo` = `2`。**「前へ」**：「1 / 2 ページ」「全 40 件」・一覧 20 行（i = 41〜22）・`#messageArea` が空。**「復帰」**：受注 20 件を足す → 先頭行の詳細 → `#btnBack` →「2 / 3 ページ」「全 60 件」・一覧 20 行・`#pageNo` = `2`・`#messageArea` が空 | `GetOrder(ids[0])`：`ShippedDate` = 2198/05/01・`RowVersion` = 2・`GetUnitsInStock(p)` = 9・`CountOrdersOfCustomer(k)` = 40・`CountOrders(ids[1])` = 0 | `EV-ORD-108`（手順 2）・`EV-ORD-402`（手順 8・9）・`F-5`・`DEC-ORD-51`・`DEC-ORD-23`・`DEC-ORD-06`・`DEC-ORD-55`・`DEC-CMN-08`・`DEC-CMN-17`・`DEC-ORD-113` |
+| OP-2 | `取消_一覧からの成功の後に保持したページが無くなっていたら最終ページの一覧へ戻る` | 出荷済の i = 1。`#shipMain2` が活性なのを待つ → `#shipMain2`（確認は承認） | OP-1 と同じ。ただし `#messageArea` = `InfoRow("受注 ID " + ids[0] + " の出荷を取り消しました。")` の 1 行だけ | `GetOrder(ids[0])`：`ShippedDate` = NULL・`RowVersion` = 2・`GetUnitsInStock(p)` = 11・`CountOrdersOfCustomer(k)` = 40・`CountOrders(ids[1])` = 0・確認ダイアログ（`dialogs`）= 取消の確認の 1 件 | `EV-ORD-108`・`EV-ORD-403`（手順 1・7〜9）・`F-5`・`DEC-ORD-51`・`DEC-ORD-23`・`DEC-ORD-06`・`DEC-ORD-55`・`DEC-CMN-08`・`DEC-CMN-17`・`DEC-ORD-113` |
+| OP-3 | `閉じる_一覧からの閉じるの後に保持したページが無くなっていたら最終ページの一覧へ戻る` | `#btnShipClose` | OP-1 と同じ。ただし **`#messageArea` が空**（`rows` なし） | `GetOrder(ids[0])`：`ShippedDate` = NULL・`RowVersion` = 1（更新しない）・`CountOrdersOfCustomer(k)` = 40・`CountOrders(ids[1])` = 0・`dialogs` が空（確認は出ない） | `EV-ORD-108`・`EV-ORD-404`（手順 1・2）・`F-5`・`DEC-ORD-51`・`DEC-ORD-23`・`DEC-ORD-06`・`DEC-CMN-08`・`DEC-CMN-17`・`DEC-ORD-113` |
 
 - **`ids` の並べ替え**（B.5）：補助が読む「最終ページの一覧」は i = 21〜2 の 20 行の位置を読む。消えた受注が i = 2 のとき、残る受注の古い順は「i = 1、i = 3、i = 4、…」になるので、補助に渡す ids は**先頭 2 件を入れ替えた並び**にする（補助は変えない）。
 - **ケース名の根拠の列は、テストのメソッドの `[Basis]` と同じ書き方にする**（40 回目の差し戻しの指摘）。
@@ -418,14 +419,14 @@ B.3 の 4・5・6・7・8 のとおり。ほかに：
 
 ## B.8 仕様の決定の候補
 
-**D-1（1 件）：出荷ダイアログの確定・取消・閉じる（成功・一覧から開いたもの）の再検索で、保持したページが無くなっていたとき、保持しているページ番号（画面の hidden・Session の一覧状態）も最終ページにするか**
+**D-1（決まった：DEC-ORD-113・NorthwindDbSampleSpec@384b3d2。決めた者：代行。依頼 113。決定は 1）：出荷ダイアログの確定・取消・閉じる（成功・一覧から開いたもの）の再検索で、保持したページが無くなっていたとき、保持しているページ番号（画面の hidden・Session の一覧状態）も最終ページにするか**
 
 - **問い**：`DEC-ORD-51` は「ページが無くなっていれば最終ページ（DEC-ORD-23）」と決め、`DEC-ORD-23` の決定の文は「取り直した総ページ数の最終ページを**表示する**」まで。保持しているページ番号を最終ページにする旨は、`DEC-ORD-06`・`96`・`104`・`106`・`111`（出荷ダイアログの `ERR-NOTFOUND`）の決定の文にあるが、**成功・閉じるの道は決定の文に無い**（`DEC-ORD-111` の問いが「`DEC-ORD-51`・23 の決定の文は『最終ページを表示する』までで…」と述べている）。
 - **選択肢**：1. 保持しているページ番号も最終ページにする（`DEC-ORD-06`・23・96・104・106・111 とそろえる。「前へ」は最終ページの 1 つ前、詳細からの「復帰」は最終ページに戻る） ／ 2. 保持は元のページ番号のまま（表示だけ最終ページ。次の「前へ」で存在しないページ・「復帰」で古いページが再現） ／ 3. 定めない（表示と `#pageNo` だけを期待にし、「前へ」「復帰」を作らない）
-- **推奨**：1。理由：`DEC-ORD-23` の理由（表示と保持しているページ番号が食い違わない。`DEC-ORD-02`・`DEC-ORD-06`）が成功・閉じるにもそのまま当たる。`DEC-ORD-111` が同じ理由で出荷ダイアログの `ERR-NOTFOUND` を 1 にしており、同じダイアログの戻りの成功・閉じるだけを違える理由が無い。2 は `DEC-ORD-06` で退けた食い違いの形。
+- **決定（DEC-ORD-113）**：1。最終ページを表示し、保持しているページ番号も最終ページにする（理由は決定記録のとおり。推奨も 1 だった）。推奨の理由：理由：`DEC-ORD-23` の理由（表示と保持しているページ番号が食い違わない。`DEC-ORD-02`・`DEC-ORD-06`）が成功・閉じるにもそのまま当たる。`DEC-ORD-111` が同じ理由で出荷ダイアログの `ERR-NOTFOUND` を 1 にしており、同じダイアログの戻りの成功・閉じるだけを違える理由が無い。2 は `DEC-ORD-06` で退けた食い違いの形。
 - **影響するケース**：OP-1〜OP-3 の「前へ」「復帰」の 6 ケース（`#pageNo` の確かめと「前へ」「復帰」の分岐）。**3 を選ぶと「前へ」「復帰」の枝が要らなくなり、3 メソッドは `TestCase` 無し（3 ケース）になる**。
-- 対象の仕様の本文は、`DEC-ORD-111`「保持しているページ番号も最終ページ」を O-1 の根拠に挙げている。このテスト仕様は D-1 が **1 に決まる前提**で書いた（決まらなければ、上のとおり直す）。
-- **1 に決まったら**、OP-1〜OP-3 の根拠の列（B.4）とコードの `[Basis]` に、その決定の ID を書く（コミットの後に足すと根拠の変更になり承認が要るので、段 2 の `[Basis]` の前に決めてもらう）。`DEC-ORD-06`（対象は `EV-ORD-104` の移動先）を `[Basis]` に残すかは、D-1 の決定の文に合わせて決める。2・3 に決まったら、ケースの範囲と根拠を直す。
+- 対象の仕様の本文は、`DEC-ORD-111`「保持しているページ番号も最終ページ」を O-1 の根拠に挙げている。このテスト仕様は D-1 が 1 に決まる前提で書いた。**1 に決まった（DEC-ORD-113）ので、直しは要らない**。
+- **1 に決まったので（DEC-ORD-113）**、OP-1〜OP-3 の根拠の列（B.4）とコードの `[Basis]` に、`DEC-ORD-113` を書く（B.4 の根拠の列は書き換えた。コードの `[Basis]` は段 2 で書く）（コミットの後に足すと根拠の変更になり承認が要るので、段 2 の `[Basis]` の前に決めてもらう）。`DEC-ORD-06` は `[Basis]` に残す（DEC-ORD-113 の対象に挙がり、理由が「2 は DEC-ORD-06 で退けた形」と引いている。B.2）。
 
 ## B.9 申告・範囲外で見つけたもの
 
@@ -536,5 +537,5 @@ Red の段で、足した補助・仕掛けが意図した先を読み、意図�
 
 - 段 1 では、**テストのコードは書いていない。流してもいない**（作りを読んだだけ）。
 - **最初から通る見込み**の期待に、B.10.2 の「期待 → 壊し方」の対応を書いた。**落とす壊し方が作れない期待が 1 つ**ある（B.10.2 の表）：閉じるが DB を更新していないこと（`afterDisplay`。壊す作りが無い）。申告する。`#orderId` が 0 件は S-20（`#orderList` より前に印を出す形）で落とす計画で、段 2 で通ってしまった場合だけ、実測を添えて申告する。
-- 仕様の決定の候補は 1 件（B.8 の D-1）。
+- 仕様の決定の候補は 1 件（B.8 の D-1。1 に決まった：DEC-ORD-113）。
 - 補助（`ListPageReturn.cs`）を変える必要は出ていない（B.5）。
