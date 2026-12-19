@@ -156,7 +156,7 @@
 
 「テストの補助（窓・要素の探し方）を変えたら、変えた補助で読む先が正しいこと（同じ名前の要素が別の窓にあっても取り違えない）を、Red の段で既存の画面を使って確かめる」を、次のとおり当てる。**共通の補助にわざと違う値を渡して（一時の変更）、意図した行で落ちること**を、**呼び出し元のクラスごとに**確かめる（共通化では、全クラスが同じ実体を読むので、1 クラスが通っても、別のクラスの `page` の渡し間違い・補助の中の取り違えは分からない）。**落ちるはずの値は、`But was:` などで読んで記録する**。壊したのに通ったら、まず壊し方が効いたか（`--no-build` でないか・組み直したか）を疑う。
 
-ケース 1 に「窓」は 1 つ（`page`。ダイアログは同じ `page` の中の要素）。取り違えうるのは（(a) は V-12・V-14、(d) は V-11 で確かめる）、(a) 一覧の `#orderId`（0 件のはず）と詳細の `#orderId`、(b) 一覧の `#messageArea` と詳細・ダイアログの同名の領域、(c) 一覧の `#pageInfo`・`#totalCount`・`#pageNo`、(d) `#shipDialog` が閉じていること。
+ケース 1 に「窓」は 1 つ（`page`。ダイアログは同じ `page` の中の要素）。取り違えうるのは（(a) は V-14〔V-12 は `#orderList` で落ちるので (a) には届かない〕、(d) は V-11 で確かめる）、(a) 一覧の `#orderId`（0 件のはず）と詳細の `#orderId`、(b) 一覧の `#messageArea` と詳細・ダイアログの同名の領域、(c) 一覧の `#pageInfo`・`#totalCount`・`#pageNo`、(d) `#shipDialog` が閉じていること。
 
 | # | 確かめること | 一時の変更（呼び出し元・渡す値） | 落ちるはずの行・値 | 走らせる範囲 |
 | --- | --- | --- | --- | --- |
@@ -173,9 +173,9 @@
 | V-11 | **`dialogClosed: true` が実際に `#shipDialog` を読んで確かめ、`false` では確かめが外れる**（遷移の途中で満たされる形を避け、ダイアログが**開いている時点**で補助を呼ぶ。共通の補助は変えない） | `OrdTfShipScreenTests.確定_詳細から…`（`閉じる_詳細の再読み込みの…`でもよい）で、`await Expect(Loc("#shipDialog")).ToBeVisibleAsync();` の直後に、一時の行として `await ExpectLastPageReturnAsync(page, data, k, ids, check, true, ErrorRow(MsgNotFound));` を足す。2 回目は同じ位置を `dialogClosed: false` にする | (1) `true`：補助の最初の行（`#shipDialog` の `ToBeHiddenAsync`）で落ちる（ダイアログは visible のまま。`Expected: hidden／But was: visible` の形）。(2) `false`：その確かめが外れ、落ちる行が次の `#orderList` の `ToBeVisibleAsync`（詳細の画面のまま。一覧は無い）に移る（`#shipDialog` の行では落ちない）。**落ちた行を、スタックの行番号と `Expect` の対象で記録する** | Ship 2 回（(1)(2)。各 2 ケース。一時の行の組み直しを挟む） |
 | V-12 | `RouteDeleteAfterFirstPostAsync` が**渡した受注 ID** を消す | Ship `確定_詳細の再読み込みの…完了の知らせも出す` の `RouteDeleteAfterFirstPostAsync(page, hook, ids[0])` を `ids[1]` にする（`ids[0]` が消えないので、詳細の再読み込みが成功して詳細に残る） | `#orderList` の `ToBeVisibleAsync` で落ちる（詳細の画面に `#orderList` は無い。`#orderId` の行には届かない。届かせるのは V-14）。`Expect` の待ち 5 秒 | Ship 1 回（2 ケース） |
 | V-13 | `RouteDeleteAfterFirstPostAsync` の route の中の例外が `hook` に控えられ、`TearDown` で失敗にする | 共通の補助の `route.FetchAsync` の直後（`TestData.DeleteOrder` の前）に `throw new InvalidOperationException("v-13");` を足す | **2 つの失敗が並ぶ**：(1) 本体の失敗：受注が消えないので、共通の補助の `#orderList` の `ToBeVisibleAsync`（見えない）で落ちる。(2) `TearDown` の `Assert.Fail`：`仕掛け（確定・取消の route）の中で例外が起きた：…v-13`（共通の補助が渡された `hook` を使っていること。クラスの `hook` と別の実体を作っていないこと）。TearDown の失敗だけを見たい run は、`throw` を `DeleteOrder` の後・`FulfillAsync` の前に置く形に直す（本体が通ってから TearDown だけが失敗する） | Ship 1 回（2 ケース） |
-| V-14 | **`#orderId` が 0 件であること**（一覧の `#orderId` と詳細の同名の要素の取り違え。`ToHaveCountAsync(0)` がセレクターの書き誤りで空振りして通っていないこと。上の取り違え (a)） | V-12 の変更（`RouteDeleteAfterFirstPostAsync(page, hook, ids[1])` ＝ `ids[0]` が消えず詳細に残る）と組み合わせ、**この run だけ**共通の補助の `#orderList` の `ToBeVisibleAsync` の行を一時に外す（`#orderId` の確かめの後ろへ移してもよい） | 詳細が残るので、`#orderId` の `ToHaveCountAsync(0)`：`expected 0／But was: 1`。**「But was: 1」で落ちる**ことを記録する（0 件のまま通るなら、セレクターの書き誤りか、一覧側の要素を読んでいる） | Ship 1 回（2 ケース） |
+| V-14 | **`#orderId` が 0 件であること**（一覧の `#orderId` と詳細の同名の要素の取り違え。`ToHaveCountAsync(0)` がセレクターの書き誤りで空振りして通っていないこと。上の取り違え (a)） | Ship `確定_詳細から…` の `OpenDetailFromLastPageAsync` の直後（詳細が開いて安定した状態）に、一時の行 `ExpectLastPageReturnAsync(page, data, k, ids, check, false, ErrorRow(MsgNotFound))` を足し、**この run だけ**共通の補助の `#orderList` の `ToBeVisibleAsync` の行を一時に外す。**V-12 の変更（`ids[1]`）と組み合わせる形は使わない**：確定の成功の後に画面が読み直される途中で `#orderId` が一瞬 0 件に見え、`ToHaveCountAsync(0)` がその一瞬で満たされて空振りする（A.7.5 の実測） | 詳細が残るので、`#orderId` の `ToHaveCountAsync(0)`：`expected 0／But was: 1`。**「But was: 1」で落ちる**ことを記録する（0 件のまま通るなら、セレクターの書き誤りか、一覧側の要素を読んでいる） | Ship 1 回（2 ケース） |
 
-- **確かめの順**：一時の変更は、(1) V-1〜4・V-7〜10・V-12（呼び出し側の値の変更。1 回の組み立てで全部入れてよい。run はクラスごと）、(2) V-5・V-6（共通の補助の定数。1 つずつ変えて組み直す）、(3) V-11（呼び出し側の一時の行。`true`・`false` の 2 回、組み直す）、(4) V-13（共通の補助。組み直す）、(5) V-14（V-12 の変更＋共通の補助の `#orderList` の行。組み直す）。**戻した後は、戻したファイルの更新時刻を今にして組み直し、各クラスの該当のケースが通ることを確かめる**。壊す前後で `md5` を取る。組み立ての終了コードと `BUILD OK`／エラーの数を読んでから流す。
+- **確かめの順**：一時の変更は、(1) V-1〜4・V-7〜10・V-12（呼び出し側の値の変更。1 回の組み立てで全部入れてよい。run はクラスごと）、(2) V-5・V-6（共通の補助の定数。1 つずつ変えて組み直す）、(3) V-11（呼び出し側の一時の行。`true`・`false` の 2 回、組み直す）、(4) V-13（共通の補助。組み直す）、(5) V-14（Ship `確定_詳細から…` の一時の行＋共通の補助の `#orderList` の行。組み直す）。**戻した後は、戻したファイルの更新時刻を今にして組み直し、各クラスの該当のケースが通ることを確かめる**。壊す前後で `md5` を取る。組み立ての終了コードと `BUILD OK`／エラーの数を読んでから流す。
 - **これらは壊す確かめでなく、「読む先の確かめ」**（A.3 の結論のとおり増えた期待が無い）。記録は、決定のレポート用に、この文書の A.7 に段 2 で書く（値と戻した後の結果）。
 
 ## A.5 段 2 で流すクラスと、流しの分け方・長さの見積もり
@@ -221,7 +221,7 @@
 | g | V-6（`2 / 3 ページ`）：同じ | 4（2 回） | 各約 30 秒 |
 | h | V-11：Ship `確定_詳細から…` の一時の行（ダイアログを開いたまま補助を呼ぶ）。`true`・`false` の 2 回（組み直す） | 2＋2（各 2 ケースが落ちる） | 各約 30 秒 |
 | i | V-13：Ship 2 件 | 2 | 約 30 秒 |
-| j | V-14：V-12 の変更＋補助の `#orderList` の一時の外し（組み直す） | 2 | 約 30 秒 |
+| j | V-14：Ship `確定_詳細から…` の一時の行（詳細を開いた直後）＋補助の `#orderList` の一時の外し（組み直す） | 2 | 約 30 秒 |
 
 合計 約 14 回・各 2 分未満。**落ちる件数 × 約 8〜10 秒＋起動**で見積もった。時間切れ（要素が出ない・遷移しない）で落ちる壊し方は使っていない（V-12 だけ `Expect` の待ち 5 秒で落ちる形。落ちるケースは 2 件なので 2 分を超えない）。
 
@@ -245,9 +245,87 @@
 
 **仕様の決定の候補：0 件**。
 
-## A.7 段 2 の記録（段 2 で書く）
+## A.7 段 2 の記録（実装役。2026-12-19。仕様 NorthwindDbSampleSpec@ea5860d。`verify` の `152221a` の上）
 
-（段 2 の実装役が、A.4 の確かめの結果〔変えた値・落ちた行・`But was:`・戻した後の結果〕と、A.5 の流しの結果〔回ごとの件数・結果・時間〕を書く。）
+### A.7.1 変えたファイル
+
+- 新規：`MVC_Sample.E2ETests\ListPageReturn.cs`（UTF-8 BOM・ファイルヘッダ・`internal static class ListPageReturn`。SDK 形式の csproj なので csproj は変えていない）。A.2 のシグネチャのとおり（`Range`・`ExpectListAsync`・`OpenLastPageAsync`・`ExpectLastPageReturnAsync`〔2 つ〕・`OpenDetailFromLastPageAsync`・`RouteDeleteAfterFirstPostAsync`）。
+- 変更：`OrdTfScreenTests`・`OrdTfReportScreenTests`・`OrdTfDetailScreenTests`・`OrdTfEditScreenTests`・`OrdTfShipScreenTests`（`using static ListPageReturn;` を足し、写しの private を消し、呼び出しを呼び替えた。`git diff --stat`：5 ファイルで 124 行足し・378 行消し）。消した写し：Range×5・ExpectListAsync×5・OpenLastPageAsync×2・ExpectLastPageReturnAsync×3・OpenDetailFromLastPageAsync・RouteDeleteAfterFirstPostAsync・ClickFirstRowLinkAsync（Ship。補助内だけの使用だった）。残したもの：`RangeAsc`・`ExpectPageAsync`・`ClickOrderIdAsync`・`ExpectDialogClosedAsync`・Edit の `ListSearchAsync`・Ship の `routed` フィールド（1 か所の直書きが使う）。
+- 既存のケースの `Expect`・`Assert`・`[Basis]`・`[Test]`・`[TestCase]` は 1 行も消していない。呼び出し行の引数が変わっただけ。Ship の見出しコメント 1 行（「補助は … の写し」）を「補助は ListPageReturn.cs」に直した。
+- 呼び替えの対応：Detail の 3 呼び出し＝`(page, data, k, ids, check, false, ErrorRow(MsgNotFound))`／Edit の `notFoundRow = false`＝`rows` なし・`true`＝`ErrorRow(MsgNotFound)`、`afterDisplay` は同じラムダ（`キャンセル_登録で…` と `保存_ERR_NOTFOUND…` の 2 つ）／Ship の 9 呼び出し＝`dialogClosed: true`（位置引数 `true`）。
+
+### A.7.2 消した写しが残っていないことの grep（A.5）
+
+`grep -cE "private .*\b(Range|ExpectListAsync|OpenLastPageAsync|ExpectLastPageReturnAsync|OpenDetailFromLastPageAsync|RouteDeleteAfterFirstPostAsync)\(" OrdTf*ScreenTests.cs`（`MVC_Sample/MVC_Sample.E2ETests` で。パスはスラッシュ）：
+
+| クラス | 呼び替えの前 | 呼び替えの後 |
+| --- | --- | --- |
+| OrdTfScreenTests | 2 | 0 |
+| OrdTfReportScreenTests | 2 | 0 |
+| OrdTfDetailScreenTests | 3 | 0 |
+| OrdTfEditScreenTests | 4 | 0 |
+| OrdTfShipScreenTests | 6 | 0 |
+
+前の合計 17 が 0 件になった（前が 0 件でないので、式は効いている）。`grep -c "ClickFirstRowLinkAsync" OrdTfShipScreenTests.cs`：前 3 → 後 0。旧形の呼び出し（`ExpectListAsync(ids`・`OpenLastPageAsync(k`・`OpenDetailFromLastPageAsync(ids` など `page` の無い形）：0 件。
+
+### A.7.3 組み立て
+
+`dotnet build MVC_Sample.E2ETests.csproj`：終了コード 0・エラー 0・警告 11（`NoWaitAfter` の古い形式。既存）。組み立ては、流しの前と、一時の変更の前後のたびに、終了コードとエラーの数を読んだ（すべて 0）。
+
+### A.7.4 既存のケースの流し（全 5 クラス・13 回。すべて合格・揺れ 0）
+
+始めの件数（20:58）：受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21。起動の前の確かめ（別のコマンド）：テストのプロセス 0・外の E2E 0・物理メモリの空き 約 7.8〜8.3 GB。毎回の後に同じ確かめをして、外の E2E の起動が見つからなかったので、無効な回は無い（確かめは回の前後の 1 コマンドで、回の間に始まって終わったものは見えない）。件数は `--list-tests --filter` で数えてから流した（合計 374＝全体）。
+
+| 回 | クラス・絞り | 件数 | 結果 | 流しの時刻（壁） | テストの所要 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Scr `ページ番号_`・`初期表示_`・`一覧_`・`新規登録_` | 31 | 合格 31 | 21:02:12〜21:04:03 | 1 m 35 s |
+| 2 | Scr `並べ替え_`・`検索_` | 33 | 合格 33 | 21:04:14〜21:05:57 | 1 m 30 s |
+| 3 | Scr 上の 6 つ以外 | 30 | 合格 30 | 21:06:05〜21:08:18 | **2 m（2 分ちょうど。壁は 2 分 13 秒）** |
+| 4 | Report 全部 | 27 | 合格 27 | 21:08:28〜21:09:40 | 59 s |
+| 5 | Detail `削除_`・`次の操作_`・`クリア_`・`一覧_` | 28 | 合格 28 | 21:09:48〜21:11:38 | 1 m 36 s |
+| 6 | Detail 上以外 | 24 | 合格 24 | 21:11:46〜21:12:53 | 53 s |
+| 7 | Edit `保存_` | 34 | 合格 34 | 21:13:01〜21:15:16 | **2 m 1 s（2 分を超えた）** |
+| 8 | Edit `編集_`・`在庫超過_`・`警告_`（`保存_` を除く） | 28 | 合格 28 | 21:15:24〜21:16:44 | 1 m 7 s |
+| 9 | Edit `キャンセル_`・`顧客選択_`・`登録_` | 29 | 合格 29 | 21:16:52〜21:18:24 | 1 m 19 s |
+| 10 | Edit 上以外 | 21 | 合格 21 | 21:18:32〜21:19:29 | 43 s |
+| 11 | Ship `確定_` | 32 | 合格 32 | 21:19:36〜21:21:27 | 1 m 37 s |
+| 12 | Ship `取消_`・`閉じる_`（`確定_` を除く） | 32 | 合格 32 | 21:21:36〜21:23:21 | 1 m 31 s |
+| 13 | Ship 上以外 | 25 | 合格 25 | 21:23:28〜21:24:56 | 1 m 13 s |
+
+合計 374 件・合格 374・失敗 0（Scr 94・Report 27・Detail 52・Edit 112・Ship 89）。**全部で約 23 分。見積もり（A.5）の 1 件約 4 秒より速く（実測 約 3 秒）、2 分を超えた回は回 3（壁 2 分 13 秒）・回 7（2 分 1 秒）だけ。**分け直さなかった（超過が小さい）。後の件数（流しの終わり 21:25）：受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21（始めの値と同じ。テストのデータの残りなし）。
+
+### A.7.5 読む先の確かめ（V-1〜V-14）の実測
+
+一時の変更は、呼び出し側の値（V-1〜4・7〜10・12）を 1 回の組み立てで入れ、共通の補助の定数（V-5・V-6）・呼び出し側の一時の行（V-11・V-14）・共通の補助の `throw`（V-13）は 1 つずつ入れて、そのつど組み直した（終了コード 0・エラー 0 を読んでから流した）。戻した後は、壊す前の状態（A.7.4 の流しのときのファイル）のコピーから戻し、`md5sum` が 6 ファイルとも壊す前と同じなことを確かめ、更新時刻を今にして組み直した。
+
+| # | 一時の変更 | 落ちたケース・行 | 落ち方（実測） |
+| --- | --- | --- | --- |
+| V-1 | Scr `検索_すべての条件の指定`：`ExpectListAsync(page, new[] { hit, hit })` | `ListPageReturn.cs:49`（呼び出し元 `OrdTfScreenTests.cs:266`） | `Locator expected to have count '2'／But was: '1'` |
+| V-2 | Report `戻る_帳票から戻った詳細から一覧へ戻ると一覧状態が復元される`：ids を 1 件足す | `ListPageReturn.cs:49`（`OrdTfReportScreenTests.cs:694`） | `expected to have count '6'／But was: '5'` |
+| V-3 | Detail `詳細_存在しない受注は一覧へ戻りエラーを表示する`：先頭 2 件を入れ替え | `ListPageReturn.cs:51`（`OrdTfDetailScreenTests.cs:412`） | `expected to have text '216024'／But was: '216025'`（1 列目のセルの文字を読んでいる） |
+| V-4 | Edit `顧客選択_他の利用者が消した顧客はERR_NOTFOUNDで一覧へ`：`Range(ids, 5, 2)` | `ListPageReturn.cs:49`（`OrdTfEditScreenTests.cs:460`） | `expected to have count '4'／But was: '5'` |
+| V-5 | 共通の補助の `全 41 件` → `全 42 件` | Edit `編集_読み込みのERR_NOTFOUND…`（前へ・復帰）・Ship `表示_一覧からERR_NOTFOUND…`（前へ・復帰）。`ListPageReturn.cs:77`（`OpenLastPageAsync`。呼び出し元 Edit:2780・Ship:1761） | `expected to have text '全 42 件'／But was: '全 41 件'`（4 ケースとも。Edit と Ship は別の run） |
+| V-6 | 共通の補助の `3 / 3 ページ` → `2 / 3 ページ` | 同じ 4 ケース。`ListPageReturn.cs:76` | `expected to have text '2 / 3 ページ'／But was: '3 / 3 ページ'`（Edit・Ship は別の run） |
+| V-7 | Detail `詳細_読み込みの…`：`rows` なし／Edit `顧客選択_ERR_NOTFOUND…`：`rows` なし／Ship `表示_一覧から…`：`InfoRow("x")` | Detail・Edit 各 2 ケース：`ListPageReturn.cs:113`（`ExpectNoRowsAsync`）。Ship 2 ケース：`ListPageReturn.cs:114`（`ExpectRowsAsync`） | Detail・Edit：`行の数が違う（期待 0：／実際 1：[(text-danger) 対象のデータは存在しません。]）`。Ship：`種類 Error の行の数が違う（期待 0／実際 1）：[(text-danger) 対象のデータは存在しません。]`（**見込みどおり**。Error から判定する） |
+| V-8 | Ship `確定_一覧から…`：`k + "x"` | `ListPageReturn.cs:115`（`#CustomerID`。前へ・復帰） | `expected to have value 'ZDHQPx'／But was: 'ZDHQP'`（復帰：`'CBNBNx'／'CBNBN'`。K は実行ごとに違う） |
+| V-9 | Ship `確定_詳細から…`：`ids` を反転した別のリストで補助だけ | `ListPageReturn.cs:51`（`ExpectListAsync` ← `ExpectLastPageReturnAsync:118`） | `expected to have text '216502'／But was: '216500'`（復帰：`'216543'／'216541'`） |
+| V-10 | Edit `キャンセル_登録で…`：`Is.Not.Empty`／`保存_ERR_NOTFOUND…`：`Is.EqualTo(41)` | `ListPageReturn.cs:120`（`afterDisplay` の呼び出し。`#pageNo` の確かめの後）。各 2 ケース | `Expected: not <empty>／But was: <empty>`（`変更が無いので確認は出ない`）・`Expected: 41／But was: 40`。**表示の確かめ（`#pageNo` まで）を通ってから落ちた** |
+| V-11 | Ship `確定_詳細から…`：`#shipDialog` の `ToBeVisibleAsync` の直後に一時の行 `ExpectLastPageReturnAsync(…, true, ErrorRow(MsgNotFound))`（(1)）と `false`（(2)） | (1) `ListPageReturn.cs:110`（`#shipDialog` の `ToBeHiddenAsync`）。(2) `ListPageReturn.cs:111`（`#orderList` の `ToBeVisibleAsync`） | (1) `Locator expected to be hidden／unexpected value "visible"`（`Expect "ToBeHiddenAsync" Locator("#shipDialog")`）。(2) `Locator expected to be visible`（`Locator("#orderList")`。`#shipDialog` の行では落ちない＝`false` では確かめが外れる）。**見込みどおり** |
+| V-12 | Ship `確定_詳細の再読み込みの…完了の知らせも出す`：route に `ids[1]` | `ListPageReturn.cs:111`（`#orderList` の `ToBeVisibleAsync`。`OrdTfShipScreenTests.cs:1899`）。前へ・復帰とも | `Locator expected to be visible`（`#orderList` が見えない。詳細の画面のまま）。**どちらか、でなく `#orderList` で落ちた**（承認済みの A.4 の直し方のとおり） |
+| V-13 | 共通の補助の `route.FetchAsync` の直後に `throw new InvalidOperationException("v-13")` | Ship `確定_詳細の再読み込みの…完了の知らせも出す`（前へ・復帰） | **2 つの失敗が並んだ**：(1) 本体 `ListPageReturn.cs:111`（`#orderList` が見えない）。(2) `TearDown`（`OrdTfShipScreenTests.cs:107`）：`仕掛け（確定・取消の route）の中で例外が起きた：System.InvalidOperationException: v-13`（`ListPageReturn.cs:160`＝共通の補助の route の中。**クラスの `hook` を使っている**） |
+| V-14 | **見込みと違った（下）。** 組み直した形：Ship `確定_詳細から…` の `OpenDetailFromLastPageAsync` の直後（詳細が開いて安定した状態）に一時の行 `ExpectLastPageReturnAsync(page, data, k, ids, check, false, ErrorRow(MsgNotFound))`、共通の補助の `#orderList` の行を一時にコメントにする | `ListPageReturn.cs:112`（`#orderId` の `ToHaveCountAsync(0)`）。前へ・復帰とも | `Locator expected to have count '0'／But was: '1'`（`Expect "ToHaveCountAsync" Locator("#orderId")`）。**「But was: 1」で落ちた** |
+
+**V-14 が見込みと違った理由**（承認済みの A.4 は、V-12 の変更〔`ids[1]`〕と組み合わせる形だった）：V-12 の変更と共通の補助の `#orderList` の行のコメント化を組み合わせて流したところ、**`#orderId` の確かめでは落ちず**（`ListPageReturn.cs:114` の `#messageArea` の行で落ちた：`行の数が違う（期待 2：…／実際 1：[(text-info) 受注 ID … の出荷情報を更新しました。]）`）。確定の成功の後、ページが読み直される途中の一瞬、`#orderId` が 0 件に見え、`ToHaveCountAsync(0)` がその一瞬で満たされた（遷移の途中。V-11 の直しで指摘された「遷移の途中で満たされる形」と同じ）。`#orderId` の `ToHaveCountAsync(0)` が空振りしていないことは、**詳細が開いて安定した状態で補助を呼ぶ形**で示した（上の行）。A.4 の V-14 の行・取り違えの一覧（(a)）・確かめの順 (5)・流しの回 j は、実際に流した「詳細を開いた直後に一時の行で補助を呼ぶ」形に直した（V-12 と組み合わせる形は使わない）。**補助の `ToHaveCountAsync(0)` が遷移の途中で満たされうること自体は、今の補助（写しと同じ）の性質であり、一覧へ戻った後の確かめは、後ろの `#CustomerID`・`#pageInfo` などが一覧が出るまで待つので、誤って通ることは無い**（写しも同じ並び。確かめを変えていない）。
+
+**戻した後**：6 ファイルの `md5sum`（Detail `7ade733d…`・Edit `51bf634b…`・Report `9905fe70…`・Scr `6a180bfd…`・Ship `7914d284…`・`ListPageReturn.cs` `58d6494c…`）が壊す前（A.7.4 の流しのとき）と一致（`diff` で `MD5-SAME`）。更新時刻を今にして組み直し（終了コード 0・エラー 0）、V で触ったケースを流し直した：Scr・Report・Detail の 5 件（合格 5・19 秒）、Edit・Ship の 17 件（合格 17・1 分 12 秒）。**全 13 回の流しは戻した後に流し直していない**（A.7.4 のときのファイルと md5 が同じで、流し直したのは触ったケースだけ。全件の流しはレビュー役の最後の 1 回）。終わりの件数（21:40）：受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21（始めと同じ）。
+
+### A.7.6 逸脱・気付き
+
+- **V-14 の組み方を直した**（上。A.4 を直した：「V-12 と組み合わせる」でなく「詳細を開いた直後に一時の行」）。落ちる行・値は承認済みの見込み（`#orderId` の `ToHaveCountAsync(0)` が `But was: 1`）どおり。
+- **共通化で確かめが減る・増える呼び出し元は無かった**（A.3 のとおり）。申告する期待値の変更は無い。
+- 外の E2E・メモリの重なりによる無効な回は無い。2 分を超えた回：回 3（Scr。壁 2 分 13 秒）・回 7（Edit `保存_`。2 分 1 秒）。
+- 行末（2026-12-19 に PowerShell でバイトを数えた。`grep -c` では CR を数えられなかったため）：`ListPageReturn.cs` は全行 CRLF（LF 176・CR 176・CR の無い LF 0。`MessageRows.cs` に合わせた）。**5 つのテストのクラスは、作業ツリーでは CRLF でなく LF**（改行が LF だけ：Detail 1322 行・Ship 1926 行は CR 0。Scr 1868 行・Report 853 行・Edit 2818 行は、CR が各 1 個だけで、`using static ListPageReturn;` を足した行の直前に入っている〔足すときに CR と LF を 1 つの置換で書いた〕）。司令役の確かめ（2026-12-19 21:5x。`tr -cd '\r' | wc -c` と PowerShell のバイト数え）は私の実測と一致し、その CR 1 個はどれも `using static Microsoft.Playwright.Assertions;` の行末の CRLF の対（次のバイトが LF）だった。リポジトリは LF で保存している（`core.autocrlf=true`。5 クラスと `MessageRows.cs` の HEAD の blob は CR 0）。CRLF の対はコミットで LF に正規化されるので、保存される内容に行末の差は出ない（`git diff --ignore-cr-at-eol --stat` も 124 行足し・378 行消しで同じ）。6 ファイルとも UTF-8 BOM あり。**決定：作業ツリーの行末はそろえない（司令役の判断）。**レビュー役の「6 ファイルとも全行 CRLF」は数え方の違いで、実際とは合わなかった。`git diff --stat` の行数は変更の行だけで、コンパイルは通る。
+` を使った〕）。`git diff --stat` の行数は変更の行だけで、コンパイルは通る。**5 クラスの行末を全行 CRLF にそろえるかは未判断**（指摘で「全行 CRLF」とあったのは、この数え方と合わない。リポジトリの `core.autocrlf` は true）。
 
 ---
 
