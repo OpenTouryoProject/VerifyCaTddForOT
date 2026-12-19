@@ -1922,5 +1922,113 @@ namespace MVC_Sample.E2ETests
             await ExpectLastPageReturnAsync(page, data, k, ids, check, true,
                 ErrorRow(MsgNotFound), InfoRow("受注 ID " + ids[0] + " の出荷を取り消しました。"));
         }
+
+        // ================================================================ 出荷ダイアログの成功・閉じるの後の再検索で、保持したページが無くなっている道（OrdTfPageReturn。OP-1〜OP-3）
+        // 仕様：docs/spec/test3-testfirst-OrdTfPageReturn-mvc-tests.md の B 章。補助は ListPageReturn.cs（変えない）。
+
+        /// <summary>
+        /// i = 2 の受注（ids[1]）が消えた後の「古い順の並び」を、ExpectLastPageReturnAsync の位置の読み方（消えた受注は i = 1）に合わせる：先頭 2 件を入れ替える。
+        /// 残る受注の古い方から 1 番目は ids[0]、2 番目以降は ids[2]…（Range(ids, 21, 2) が i = 21〜3 と i = 1 を読む）
+        /// </summary>
+        private static List<int> SwapFirstTwo(List<int> ids)
+        {
+            List<int> r = new List<int>(ids);
+            r[0] = ids[1];
+            r[1] = ids[0];
+            return r;
+        }
+
+        /// <summary>
+        /// K の受注 41 件の最後のページ（i = 1 の 1 行）を開き、その行の出荷ダイアログを開いた後で、テストが作った i = 2 の受注（ids[1]）を消す
+        /// （総件数 40・2 ページ。画面はまだ 3 ページ目のまま。操作の対象 i = 1 は消さない）
+        /// </summary>
+        private async Task OpenAndVanishAsync(string k, List<int> ids)
+        {
+            await OpenLastPageAsync(page, k, ids);
+            await OpenRowDialogAsync(ids[0]);
+            TestData.DeleteOrder(ids[1]);
+            Assert.That(TestData.CountOrdersOfCustomer(k), Is.EqualTo(40));
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("3 / 3 ページ");
+        }
+
+        [Test, Basis("EV-ORD-108"), Basis("EV-ORD-402"), Basis("F-5"), Basis("DEC-ORD-113"), Basis("DEC-ORD-51"), Basis("DEC-ORD-23"), Basis("DEC-ORD-06"), Basis("DEC-ORD-55"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
+        [TestCase("前へ")]
+        [TestCase("復帰")]
+        public async Task 確定_一覧からの成功の後に保持したページが無くなっていたら最終ページの一覧へ戻る(string check)
+        {
+            string k = data.NewCustomer('K');
+            int s = data.NewShipper();
+            int p = data.NewProduct(mark: 'P', unitsInStock: 10);
+            List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
+            data.NewDetail(ids[0], p, 10.00m, 1, 0f);
+            await OpenAndVanishAsync(k, ids);
+            await FillShipAsync("2198-05-01", s, null);
+
+            await ClickAsync("#shipMain1");   // 確定は成功する（ERR-NOTFOUND ではない）
+
+            await ExpectLastPageReturnAsync(page, data, k, SwapFirstTwo(ids), check, true,
+                () =>
+                {
+                    TestData.OrderRow db = TestData.GetOrder(ids[0]);
+                    Assert.That(db.ShippedDate, Is.EqualTo(new DateTime(2198, 5, 1)));
+                    Assert.That(db.RowVersion, Is.EqualTo(2));
+                    Assert.That(TestData.GetUnitsInStock(p), Is.EqualTo(9));
+                    Assert.That(TestData.CountOrdersOfCustomer(k), Is.EqualTo(40));
+                    Assert.That(TestData.CountOrders(ids[1]), Is.EqualTo(0));
+                },
+                InfoRow("受注 ID " + ids[0] + " の出荷情報を更新しました。"));
+        }
+
+        [Test, Basis("EV-ORD-108"), Basis("EV-ORD-403"), Basis("F-5"), Basis("DEC-ORD-113"), Basis("DEC-ORD-51"), Basis("DEC-ORD-23"), Basis("DEC-ORD-06"), Basis("DEC-ORD-55"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
+        [TestCase("前へ")]
+        [TestCase("復帰")]
+        public async Task 取消_一覧からの成功の後に保持したページが無くなっていたら最終ページの一覧へ戻る(string check)
+        {
+            string k = data.NewCustomer('K');
+            int p = data.NewProduct(mark: 'P', unitsInStock: 10);
+            List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
+            data.NewDetail(ids[0], p, 10.00m, 1, 0f);
+            TestData.SetShippedDate(ids[0], Shipped0405);   // 出荷済（取消が活性になる）
+            await OpenAndVanishAsync(k, ids);
+            await Expect(Loc("#shipMain2")).ToBeEnabledAsync();
+
+            await ClickAsync("#shipMain2");   // 確認は承認。取消は成功する（ERR-NOTFOUND ではない）
+
+            await ExpectLastPageReturnAsync(page, data, k, SwapFirstTwo(ids), check, true,
+                () =>
+                {
+                    TestData.OrderRow db = TestData.GetOrder(ids[0]);
+                    Assert.That(db.ShippedDate, Is.Null);
+                    Assert.That(db.RowVersion, Is.EqualTo(2));
+                    Assert.That(TestData.GetUnitsInStock(p), Is.EqualTo(11));
+                    Assert.That(TestData.CountOrdersOfCustomer(k), Is.EqualTo(40));
+                    Assert.That(TestData.CountOrders(ids[1]), Is.EqualTo(0));
+                    Assert.That(dialogs, Is.EqualTo(new[] { MsgCancelConfirm }));
+                },
+                InfoRow("受注 ID " + ids[0] + " の出荷を取り消しました。"));
+        }
+
+        [Test, Basis("EV-ORD-108"), Basis("EV-ORD-404"), Basis("F-5"), Basis("DEC-ORD-113"), Basis("DEC-ORD-51"), Basis("DEC-ORD-23"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
+        [TestCase("前へ")]
+        [TestCase("復帰")]
+        public async Task 閉じる_一覧からの閉じるの後に保持したページが無くなっていたら最終ページの一覧へ戻る(string check)
+        {
+            string k = data.NewCustomer('K');
+            List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
+            await OpenAndVanishAsync(k, ids);
+
+            await ClickAsync("#btnShipClose");
+
+            await ExpectLastPageReturnAsync(page, data, k, SwapFirstTwo(ids), check, true,
+                () =>
+                {
+                    TestData.OrderRow db = TestData.GetOrder(ids[0]);
+                    Assert.That(db.ShippedDate, Is.Null);
+                    Assert.That(db.RowVersion, Is.EqualTo(1));
+                    Assert.That(TestData.CountOrdersOfCustomer(k), Is.EqualTo(40));
+                    Assert.That(TestData.CountOrders(ids[1]), Is.EqualTo(0));
+                    Assert.That(dialogs, Is.Empty, "閉じるでは確認は出ない");
+                });
+        }
     }
 }
