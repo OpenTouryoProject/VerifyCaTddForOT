@@ -560,3 +560,77 @@ Red の段で、足した補助・仕掛けが意図した先を読み、意図�
 - **最初から通る見込み**の期待に、B.10.2 の「期待 → 壊し方」の対応を書いた。**落とす壊し方が作れない期待**：(1) 閉じるが DB を更新していないこと。(2) `afterDisplay` の付随の確かめの一部（行バージョン・在庫・`CountOrdersOfCustomer`・`CountOrders(ids[1])`・`dialogs`）。理由は B.10.2 のとおり。申告する。`#orderId` が 0 件は S-14 で落とす計画で、段 2 で通ってしまった場合だけ、実測を添えて申告する。
 - 仕様の決定の候補は 0 件（ケース 1 の D-1 は DEC-ORD-113 に決まっており、そのまま当てる）。
 - 補助（`ListPageReturn.cs`）を変える必要は出ていない（B.5）。
+
+## B.12 段 2 の記録（実装役。2026-12-20。仕様 NorthwindDbSampleSpec@384b3d2。`verify` の `be9092f` の上）
+
+### B.12.1 変えたファイル
+
+- `WebForms_Sample.E2ETests\OrdTfShipScreenTests.cs`：B.4 の OP-1〜OP-3（各 `[TestCase("前へ")]`・`[TestCase("復帰")]`。計 6 ケース）と、private な補助 2 つ（`SwapFirstTwo`・`OpenAndVanishAsync`＝子画面 `dlg` を返す）を、ファイルの末尾に足した（`git diff` の足しだけ。削除は 0 行）。`[Basis]` は B.4 の根拠の列と同じ ID・同じ並び（OP-1：EV-ORD-108・EV-ORD-402・F-5・DEC-ORD-113・DEC-ORD-51・DEC-ORD-23・DEC-ORD-06・DEC-ORD-55・DEC-CMN-08・DEC-CMN-17。OP-2 は EV-ORD-402 → EV-ORD-403。OP-3 は EV-ORD-404 で DEC-ORD-55 無し）。既存のケースの `Expect`・`Assert`・`[Basis]` は変えていない。
+- **共通の補助 `ListPageReturn.cs` は変えていない**（`SwapFirstTwo` で `ids` を並べ替えて渡した）。P層（`OrdTf.aspx.cs`・`OrdTfShip.aspx.cs`）は壊す確かめで一時に変えたが、戻した（B.12.4）。`.aspx`（ビュー）は変えていない（`#orderId` の印は code-behind の `LiteralControl` で足した）。
+- 呼び出しの順（B.4 のとおり）：確定＝`PostAsync(dlg, "#btnMain1")` → `ExpectDialogClosedAsync(dlg)` → `ExpectParentReloadedAsync()` → 補助 → `ExpectNoDialogAsync()`。取消＝`AskCancelAsync(dlg)` → `AnswerAsync(dlg, true)` → `ExpectParentReloadedAsync()` → 補助 → `ExpectNoDialogAsync()`。閉じる＝`CloseDialogAsync(dlg)` → `ExpectParentReloadedAsync()` → 補助 → `ExpectNoDialogAsync()`。
+
+### B.12.2 最初の流し（足した 6 ケース）
+
+組み立て：`dotnet build WebForms_Sample.E2ETests.csproj`（終了コード 0・エラー 0）。起動の前の確かめ（00:55）：テストのプロセス 0・外の E2E 0・物理メモリの空き 約 7.9 GB・件数は始めの値（受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21）。`--list-tests --filter` で数えて 6 件。
+**00:55:53〜00:56:48、6 件すべて合格（33 秒）**。**足した 6 ケースは最初から通った**（作りは合っている。段 3・4 は無い）。
+
+### B.12.3 壊す確かめの結果
+
+壊したのは `WebForms_Sample\Aspx\OrdTf\OrdTf.aspx.cs`（L）・`OrdTfShip.aspx.cs`（C）。行番号は壊す前のもの。**流したのは、足した 6 ケース**（`Name~の後に保持したページが無くなっていたら`。S-16 だけ 1 ケース）。組み立ては `MSBuild WebForms_Sample.csproj`（終了コード 0・エラー 0 を読んでから流した。P層の変更は code-behind だけで、`.aspx` は変えていないので、ビューが開かない形の無効は無い）。落ちた行は `ListPageReturn.cs` の行（57＝`ExpectListAsync` の件数／59＝同 1 列目の文字／135＝`#orderList` が見える〔`Long`〕／136＝`#orderId` が 0 件／137・138＝`#messageArea`／139＝`#CustomerID`／140＝`#pageInfo`／141＝`#totalCount`／143＝`#pageNo`／「前へ」149〜152／「復帰」163〜167）か、`OrdTfShipScreenTests.cs` の行（`afterDisplay` の中・`ExpectDialogClosedAsync` の 286）。
+
+| 壊し方 | 壊した箇所と壊し方 | 失敗数 | 落ちた行と期待 | 落ち方（実測） | 流した時刻（壁。テストの所要） |
+| --- | --- | --- | --- | --- | --- |
+| S-1 | L:128 `pageNo = st.PageNo < 1 ? 1 : st.PageNo;` → `pageNo = 1;` | 6/6 | 140 `#pageInfo` =「2 / 2 ページ」 | `expected to have text '2 / 2 ページ'／But was: '1 / 2 ページ'` | 00:57:13〜00:58:43（59 秒） |
+| S-2 | L:150 の `ExecuteSearch(pageNo)` の後に `if (st != null) this.PPageNo = st.PageNo;` | 3/6（「前へ」） | 149 「前へ」の後の `#pageInfo` =「1 / 2 ページ」。「復帰」3 は合格 | `expected '1 / 2 ページ'／But was: '2 / 2 ページ'` | 00:59:10〜01:00:29（49 秒） |
+| S-3 | 同じ後に `if (st != null) OrdTfListState.Save(st);` | 3/6（「復帰」） | 163 「復帰」の後の `#pageInfo` =「2 / 3 ページ」。「前へ」3 は合格 | `expected '2 / 3 ページ'／But was: '3 / 3 ページ'` | 01:00:46〜01:02:04（49 秒） |
+| S-4 | L:120 `SelectIfExists(this.CustomerID, st.CustomerID);` をコメントに | 6/6 | 139 `#CustomerID` = K | `expected to have value '<K>'／But was: ''`（K は実行ごとに違う） | 01:02:21〜01:03:49（59 秒） |
+| S-5 | L:596 の `rv.TotalCount` を、`?back=1` のときだけ +1 | 6/6 | 141 `#totalCount` =「全 40 件」 | `expected '全 40 件'／But was: '全 41 件'` | 01:04:07〜01:05:38（59 秒） |
+| S-6 | L:545 の `DataBind()` の後に、`?back=1` のときだけ `Rows[0].Visible = false;` | 6/6 | 57 一覧の行の数 | `expected to have count '20'／But was: '19'` | 01:05:54〜01:07:24（1 分） |
+| S-7 | L:599 の `pageNo.Text` を、`?back=1` のときだけ `"1"` | 6/6 | 143 `#pageNo` = 2 | `expected to have value '2'／But was: '1'` | 01:07:40〜01:09:11（59 秒） |
+| S-8 | L:305 `UOC_btnPagePrev_Click` の `MovePage` の後に `totalCount.Text = "全 41 件";` | 3/6（「前へ」） | 150 「前へ」の後の `#totalCount` | `expected '全 40 件'／But was: '全 41 件'` | 01:09:27〜01:10:47（50 秒） |
+| S-9 | 同じ場所で `Rows[0].Visible = false;` | 3/6（「前へ」） | 57 「前へ」の後の一覧の行 | `expected count '20'／But was: '19'` | 01:11:07〜01:12:27（49 秒） |
+| S-10′ | L:150 の後（`?back=1` のときだけ）に、Session のカウンタが 2 以上のとき `totalCount.Text = "全 61 件";` | 3/6（「復帰」） | 164 「復帰」の後の `#totalCount` | `expected '全 60 件'／But was: '全 61 件'` | 01:12:43〜01:14:03（49 秒） |
+| S-11′ | 同じ条件で `Rows[0].Visible = false;` | 3/6（「復帰」） | 57 「復帰」の後の一覧の行 | `expected count '20'／But was: '19'` | 01:14:23〜01:15:41（49 秒） |
+| S-12′ | 同じ条件で `pageNo.Text = (PPageNo + 1).ToString();` | 3/6（「復帰」） | 166 「復帰」の後の `#pageNo` | `expected value '2'／But was: '3'` | 01:15:57〜01:17:18（49 秒） |
+| S-13′ | `?back=1` の 1 回目に Session の別のキーへ固定の知らせを書き、2 回目以降の `?back=1`（L:147 の後）と `MovePage`（L:347 の後）が `AddMessage(false, …)` で足す | **6/6** | 152（「前へ」の最後の `#messageArea` が空）・167（「復帰」の最後の `#messageArea` が空）。1 回目の戻りの確かめは通った | `行の数が違う（期待 0：／実際 1：[(text-info) 固定の知らせ]）領域の文字：固定の知らせ` | 01:17:44〜01:19:20（1 分 4 秒） |
+| S-14 | L:150 の後（`?back=1` のときだけ）に `this.messageArea.Parent.Controls.Add(new LiteralControl("<span id=\"orderId\"></span>"))` | **6/6** | **136 `#orderId` が 0 件。落ちた**（見込みどおり。「落とせない」は不要） | `Locator expected to have count '0'／But was: '1'`（6 ケースとも。子画面が閉じ親が再読み込みされるのを待ってから補助を呼ぶので、新しい画面で確かめている） | 01:19:36〜01:21:06（1 分） |
+| S-15 | L:330 `FxRedirect("~/Aspx/OrdTf/OrdTf.aspx?back=1")` → `?back=1` なし | 6/6 | OP-1・OP-2 は 138 `#messageArea`。OP-3 は 139 `#CustomerID` | OP-1・OP-2：`行の数が違う（期待 1：Info:受注 ID … ／実際 0：[]）`。OP-3：`expected to have value '<K>'／But was: ''` | 01:21:23〜01:22:55（1 分 1 秒） |
+| S-16 | L:330 の `FxRedirect(...)` をコメントに。**OP-3 の「前へ」の 1 ケースだけ**流した（時間切れの形） | 1/1 | 135 `#orderList` が見える（`Long`） | `Locator expected to be visible`（**1 m 5 s**） | 01:23:12〜01:24:47 |
+| N-3 | C:144（確定の B層の呼び出し）→ `new OrdTfReturnValue()`（DB を更新せず成功を返す） | 2/6（OP-1） | `afterDisplay` の DB の確かめ（`OrdTfShipScreenTests.cs:2292`。出荷日。表示の確かめは通ってから落ちた） | `Expected: 2198-05-01 00:00:00／But was: null` | 01:25:04〜01:26:25（49 秒）。N-3b・N-4 と同じ組み立て・同じ流し（GA） |
+| N-3b | C:230（取消の「はい」の B層の呼び出し）→ `new OrdTfReturnValue()` | 2/6（OP-2） | `afterDisplay`（`:2324`。出荷日が NULL） | `Expected: null／But was: 2198-04-05 00:00:00` | GA の同じ流し |
+| N-4 | C:213 の `this.CloseModalScreen();`（閉じる）をコメントに | 2/6（OP-3） | `CloseDialogAsync` の `ExpectDialogClosedAsync`（`OrdTfShipScreenTests.cs:286`。10 秒） | `Expected: True／But was: False`（`Assert.That(dlg.IsClosed, Is.True, "子画面が閉じていない")`） | GA の同じ流し |
+| N-1 | C:294 の `else OrdTfListState.PutMessage(OrdTfListState.InfoKey, message);` をコメントに | 4/6（OP-1・OP-2） | 138 `#messageArea` = 完了の情報 1 行 | `行の数が違う（期待 1：Info:受注 ID … の出荷情報を更新しました。／実際 0：[]）`（取消は「の出荷を取り消しました。」） | 01:26:43〜01:28:13（1 分）。N-5 と同じ組み立て（GB） |
+| N-5 | C:213 の前に `OrdTfListState.PutMessage(OrdTfListState.ErrorKey, "対象のデータは存在しません。");`（閉じるの戻りにエラー行） | 2/6（OP-3） | 137 `#messageArea` が空 | `行の数が違う（期待 0：／実際 1：[(text-danger) 対象のデータは存在しません。]）` | GB の同じ流し |
+| N-2 | C:294 の `InfoKey` → `ErrorKey`（成功の知らせをエラーで運ぶ） | 4/6（OP-1・OP-2） | 138 `#messageArea`（種類） | `種類 Error の行の数が違う（期待 0／実際 1）：[(text-danger) 受注 ID … の出荷情報を更新しました。]` | 01:28:29〜01:29:52（51 秒）（GC） |
+| N-6 | C:295（`Done` の `this.CloseModalScreen();`）をコメントに | 4/6（OP-1・OP-2） | `ExpectDialogClosedAsync`（`OrdTfShipScreenTests.cs:286`） | `Expected: True／But was: False`（子画面が閉じていない。13〜16 秒） | 01:30:08〜01:31:46（1 分 8 秒）（GD） |
+| V-B1 | OP-3 の本体：補助に渡す `ids` を並べ替えず（`ids`） | 2/6（OP-3） | `ListPageReturn.cs:59`（一覧の行の 1 列目の文字） | `expected text '248872'／But was: '248871'`（復帰：`'248913'／'248912'`。**並べ替え（`SwapFirstTwo`）が要ること**を示した） | 01:32:19〜01:33:39（49 秒）。V-B2・V-B3 と同じ組み立て・同じ流し |
+| V-B2 | OP-2 の本体：`afterDisplay` の `CountOrdersOfCustomer(k)` の期待を 40 → 41 | 2/6（OP-2） | `OrdTfShipScreenTests.cs:2328`（`afterDisplay`。表示の確かめを通ってから） | `Expected: 41／But was: 40` | 同じ流し |
+| V-B3 | OP-1 の本体：`OpenAndVanishAsync` の後に一時の行 `TestData.DeleteOrder(ids[0]);`（共有のメソッドは変えない。確定が `ERR-NOTFOUND` の道へ） | 2/6（OP-1） | 138 `#messageArea`（期待は完了の情報 1 行） | `種類 Error の行の数が違う（期待 0／実際 1）：[(text-danger) 対象のデータは存在しません。]`（**意図した道が `ERR-NOTFOUND` でないことを `#messageArea` が見分ける**） | 同じ流し |
+
+- **足した期待のどれもが、いずれかの壊し方で落ちた**（B.10.2 の「期待 → 壊し方」の対応のとおり）。**S-14（`#orderId` が 0 件）は 6 ケースとも落ちた**（B.10.2 の見込みどおり。「落とせない」の申告は不要）。**B.10.2 の表の記述は、実際に流した形と同じ**（見込みと違った行は無いので、変えていない）。
+- **落とせなかった期待（例外は 2 つ）**：(1) `afterDisplay`「閉じるが DB を更新していない」（行バージョン 1・出荷日 NULL）：落とす壊し方が作れない（閉じるは `CloseModalScreen()` だけで、DB を更新する分岐が無い。B.10.2 の見込みどおり）。(2) `afterDisplay` の付随の確かめのうち、その行自身では落としていないもの：行バージョン（OP-1〜OP-3）・在庫の 9・11（OP-1・OP-2）・`CountOrdersOfCustomer(k)` = 40（OP-1・OP-3。OP-2 は V-B2 で落ちた）・`CountOrders(ids[1])` = 0（OP-1〜OP-3）・`dialogs` が空（OP-1〜OP-3）。理由：成功したことは N-3・N-3b（出荷日）で示した。在庫・行バージョンの決まりは B層の既存のテスト（`OrdTfShipSave_*`・`OrdTfShipCancel_*`）が受け持つ。落とすには B層の SQL を壊す必要があり、この回の範囲（B層は変えない）の外。`dialogs` は子画面の script にネイティブの `confirm`・`alert` を足す P層の変更が要る。
+- **`ExpectParentReloadedAsync`（親の印が消えるのを待つ）は待ちであって期待ではない**ので、落とす壊し方を持たない（B.10.2 のとおり。S-16 の実測でも、`FxRedirect` を外して落ちたのは `#orderList`〔`Long`〕で、印の待ちは通った）。
+- 壊し方が手前の前提（開く画面・件数・完了の知らせ）で先に落ちたものは無い。時間切れの形は S-16 だけで、1 ケースに絞って 1 m 5 s だった。
+
+### B.12.4 戻した後
+
+- 壊した 2 ファイル（`OrdTf.aspx.cs`・`OrdTfShip.aspx.cs`）の `md5sum` が壊す前と一致（`b663515e…`・`d36af263…`。`OrdTf.aspx` は変えていない。`cd253bdc…`）。`git status` も P層のファイルは変更なし。更新時刻を今にして Web を組み直した（01:31:55。終了コード 0）。テストのファイル（V-B の一時の変更）は、壊す前の `OrdTfShipScreenTests.cs` と `md5sum` が同じ（`eaccc7a5…`。`ListPageReturn.cs` は `fc8b7b8d…`）ことを確かめ、組み直した（終了コード 0・エラー 0）。
+- `OrdTfShipScreenTests` を B.10.4 の 5 回に分けて流した（`--list-tests --filter` で数えて 16＋19＋22＋20＋23＝100＝クラスの全体）。**すべて合格**：
+
+| 回 | 絞り | 件数 | 結果 | 時刻（壁。テストの所要） |
+| --- | --- | --- | --- | --- |
+| 1 | `確定_` のうち `ERR_`・`競合`・`検証`・`送料`・`出荷日` を含む | 16 | 合格 16 | 01:34:25〜01:35:55（1 分 10 秒） |
+| 2 | `確定_` の残り（足した 2 ケースを含む） | 19 | 合格 19 | 01:36:04〜01:37:48（1 分 24 秒） |
+| 3 | `取消_`・`子画面_`・`出荷_`（`Name!~確定_`。足した 2 ケースを含む） | 22 | 合格 22 | 01:37:56〜01:40:05（**1 分 50 秒。壁は 2 分 9 秒**） |
+| 4 | `閉じる_`（`Name!~確定_`。足した 2 ケースを含む） | 20 | 合格 20 | 01:40:14〜01:42:02（1 分 27 秒） |
+| 5 | `一覧_`・`詳細_`・`表示_`（`確定_`・`取消_`・`閉じる_` を除く） | 23 | 合格 23 | 01:42:13〜01:43:44（1 分 11 秒） |
+
+- 起動の前の確かめ（各回の前後。テストのプロセス 0・外の E2E 0・物理メモリの空き 約 7.7〜8.1 GB）で、途中に始まった外のプロセスは無かった。壁の時間が 2 分を超えた回は、回 3（2 分 9 秒。テストの所要は 1 分 50 秒）だけで、分け直していない。
+- 件数（`scripts/db-counts.ps1`）：始め（00:55）・終わり（01:43）とも受注 830・明細 2155・顧客 91・商品 77・在庫の合計 3119・未出荷 21（始めと同じ。テストのデータの残りなし）。
+
+### B.12.5 逸脱・気付き
+
+1. **S-14 の `#orderId` の印は、`.aspx` でなく code-behind の `LiteralControl` で足した**（40 回目の W-15 と同じ形）。そのため、ビューが開かない形の無効は無く、Web の組み立ては `MSBuild` の終了コード 0 だけで足りた。
+2. **確かめと流しを別のメッセージで出した**（今回の指示）。ただし、壊す確かめの組み立て（Web）と起動の前の確かめを同じメッセージで出した回が複数あった（組み立ては流しでない。確かめは組み立ての後に動き、結果を読んでから流しを起動した）。
+3. 行末（2026-12-20 に PowerShell でバイトを数えた）：`OrdTfShipScreenTests.cs` は全行 LF（2360 行・CR 0）。そろえていない。
+4. 外の E2E・メモリ・外の作業・デスクトップの操作との重なりによる無効な回は無い。
