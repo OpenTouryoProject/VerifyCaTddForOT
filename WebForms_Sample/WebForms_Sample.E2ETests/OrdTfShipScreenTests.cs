@@ -27,6 +27,7 @@ using System.Threading.Tasks;
 using Microsoft.Playwright;
 using NUnit.Framework;
 using static Microsoft.Playwright.Assertions;
+using static WebForms_Sample.E2ETests.ListPageReturn;
 using static WebForms_Sample.E2ETests.MessageRows;
 
 namespace WebForms_Sample.E2ETests
@@ -2048,109 +2049,8 @@ namespace WebForms_Sample.E2ETests
         }
 
         // ================================================================ 出荷ダイアログの ERR-NOTFOUND で、保持したページが無くなっている道（OrdTfNotFoundPage。NP-1〜NP-9）
-        // 仕様：docs/spec/test3-testfirst-OrdTfNotFoundPage-webforms-tests.md の 4 章。補助は OrdTfEditScreenTests・OrdTfDetailScreenTests の同名の private の写し（4.1）。
+        // 仕様：docs/spec/test3-testfirst-OrdTfNotFoundPage-webforms-tests.md の 4 章。補助は ListPageReturn.cs（OrdTfPageReturn の A で、5 クラスの写しを共通にした）。
         // 戻った一覧の確かめは親（page）の要素を読む（子画面 dlg にも #messageArea・#btnMain1・#btnMain2 がある）。
-
-        /// <summary>i 番目（1 から）の受注 = ids[i - 1]。新しい順（i の降順）で topI から bottomI まで</summary>
-        private static List<int> Range(List<int> ids, int topI, int bottomI)
-        {
-            List<int> r = new List<int>();
-            for (int i = topI; i >= bottomI; i--) r.Add(ids[i - 1]);
-            return r;
-        }
-
-        /// <summary>親の一覧の行が ids のとおり（件数と、各行の 1 列目の受注 ID）</summary>
-        private async Task ExpectListAsync(IList<int> ids)
-        {
-            await Expect(ListRows).ToHaveCountAsync(ids.Count);
-            for (int i = 0; i < ids.Count; i++)
-                await Expect(ListCell(i, 0)).ToHaveTextAsync(ids[i].ToString());
-        }
-
-        /// <summary>K の受注 41 件（3 ページ）の最後のページ（3 ページ目の i = 1 の 1 行）を開く</summary>
-        private async Task OpenLastPageAsync(string k, List<int> ids)
-        {
-            await ListSearchAsync(k);
-            await ClickAsync("#btnPageLast");
-            await Expect(Loc("#pageInfo")).ToHaveTextAsync("3 / 3 ページ");
-            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 41 件");
-            await ExpectListAsync(new List<int> { ids[0] });
-        }
-
-        /// <summary>最後のページの先頭行（i = 1）の詳細を開く（#btnShip が活性になるまで）</summary>
-        private async Task OpenDetailFromLastPageAsync(List<int> ids)
-        {
-            await ClickOrderIdLinkAsync(ids[0]);
-            await Expect(Loc("#btnShip")).ToBeEnabledAsync();
-        }
-
-        /// <summary>
-        /// 41 件の最終ページ（1 件）の受注が消えて、一覧へ戻った後の確かめ（NP-1〜NP-9 共通。すべて親 page の要素）。
-        /// rows：共通メッセージ領域の行（無ければ空）。
-        /// check＝前へ：ViewState が保持するページ番号を「前へ」で見る。復帰：Session に保持したページを、受注を足して詳細から復帰して見る
-        /// </summary>
-        private async Task ExpectLastPageReturnAsync(string k, List<int> ids, string check, params MsgRow[] rows)
-        {
-            await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);
-            await Expect(Loc("#orderId")).ToHaveCountAsync(0);
-            if (rows.Length == 0) await ExpectNoRowsAsync(Loc("#messageArea"));
-            else await ExpectRowsAsync(Loc("#messageArea"), rows);
-            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
-            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 2 ページ");
-            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 40 件");
-            await ExpectListAsync(Range(ids, 21, 2));
-            await Expect(Loc("#pageNo")).ToHaveValueAsync("2");
-
-            if (check == "前へ")
-            {
-                await ClickAsync("#btnPagePrev");
-                await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 2 ページ");
-                await Expect(Loc("#totalCount")).ToHaveTextAsync("全 40 件");
-                await ExpectListAsync(Range(ids, 41, 22));
-                await ExpectNoRowsAsync(Loc("#messageArea"));
-            }
-            else
-            {
-                // 手順 R：受注を 20 件足して（一覧の先頭に来る。総件数 60・3 ページ）、画面は 2 ページ目のまま詳細へ（Session は書き換わらない）→ 復帰
-                for (int j = 1; j <= 20; j++) data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 1).AddDays(j));
-                await ClickOrderIdLinkAsync(ids[20]);
-                await Expect(Loc("#btnBack")).ToBeEnabledAsync();
-                await Loc("#btnBack").ClickAsync();
-                await Expect(Loc("#orderList")).ToBeVisibleAsync(Long);   // 詳細から一覧へ戻る遷移を待つ（詳細に #orderList は無い）
-                await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
-                await Expect(Loc("#totalCount")).ToHaveTextAsync("全 60 件");
-                await ExpectListAsync(Range(ids, 41, 22));
-                await Expect(Loc("#pageNo")).ToHaveValueAsync("2");
-                await ExpectNoRowsAsync(Loc("#messageArea"));
-            }
-        }
-
-        /// <summary>子画面（dlg）の postNo 番目の POST だけを捕まえ、サーバにコミットさせてから受注を消し、成功の応答を返す（確定_取消_再読み込みの前に受注が消されても… と同じ仕掛け）</summary>
-        private async Task RouteDeleteAfterFirstPostAsync(IPage dlg, int orderId, int postNo)
-        {
-            await dlg.RouteAsync("**/*", async route =>
-            {
-                IAPIResponse r = null;
-                try
-                {
-                    if (route.Request.Method == "POST" && Interlocked.Increment(ref routed) == postNo)
-                    {
-                        r = await route.FetchAsync(new RouteFetchOptions { MaxRedirects = 0 });
-                        TestData.DeleteOrder(orderId);
-                        await route.FulfillAsync(new RouteFulfillOptions { Response = r });
-                    }
-                    else
-                    {
-                        await route.ContinueAsync();
-                    }
-                }
-                catch (PlaywrightException) { /* 待つ間にページが閉じた・要求が取り消された */ }
-                catch (Exception ex)
-                {
-                    await hook.RecordAsync(ex, route, r);
-                }
-            });
-        }
 
         [Test, Basis("EV-ORD-401"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-52"), Basis("DEC-ORD-51"), Basis("DEC-ORD-111"), Basis("DEC-ORD-28"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
         [TestCase("前へ")]
@@ -2159,7 +2059,7 @@ namespace WebForms_Sample.E2ETests
         {
             string k = data.NewCustomer('K');
             List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
-            await OpenLastPageAsync(k, ids);
+            await OpenLastPageAsync(page, k, ids);
             TestData.DeleteOrder(ids[0]);
             ILocator btn = RowOf(ids[0]).Locator("button.btn-ship");
             await Expect(btn).ToBeEnabledAsync();
@@ -2169,7 +2069,7 @@ namespace WebForms_Sample.E2ETests
             await page.WaitForFunctionAsync("() => !window.__shipBefore", null, new PageWaitForFunctionOptions { Timeout = 30000 });
             await page.WaitForLoadStateAsync(LoadState.Load);
 
-            await ExpectLastPageReturnAsync(k, ids, check, ErrorRow(MsgNotFound));
+            await ExpectLastPageReturnAsync(page, data, k, ids, check, ErrorRow(MsgNotFound));
             await ExpectNoDialogAsync();
         }
 
@@ -2180,13 +2080,13 @@ namespace WebForms_Sample.E2ETests
         {
             string k = data.NewCustomer('K');
             List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
-            await OpenLastPageAsync(k, ids);
-            await OpenDetailFromLastPageAsync(ids);
+            await OpenLastPageAsync(page, k, ids);
+            await OpenDetailFromLastPageAsync(page, ids);
             TestData.DeleteOrder(ids[0]);
 
             await Loc("#btnShip").ClickAsync();   // 子画面の取得が ERR-NOTFOUND。子画面の開閉は待たない
 
-            await ExpectLastPageReturnAsync(k, ids, check, ErrorRow(MsgNotFound));
+            await ExpectLastPageReturnAsync(page, data, k, ids, check, ErrorRow(MsgNotFound));
             await ExpectNoDialogAsync();
         }
 
@@ -2198,7 +2098,7 @@ namespace WebForms_Sample.E2ETests
             string k = data.NewCustomer('K');
             int s = data.NewShipper();
             List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
-            await OpenLastPageAsync(k, ids);
+            await OpenLastPageAsync(page, k, ids);
             IPage dlg = await OpenRowDialogAsync(ids[0]);
             await FillShipAsync(dlg, "2198-05-01", s, null);
             TestData.DeleteOrder(ids[0]);
@@ -2207,7 +2107,7 @@ namespace WebForms_Sample.E2ETests
 
             await ExpectDialogClosedAsync(dlg);
             await ExpectParentReloadedAsync();
-            await ExpectLastPageReturnAsync(k, ids, check, ErrorRow(MsgNotFound));
+            await ExpectLastPageReturnAsync(page, data, k, ids, check, ErrorRow(MsgNotFound));
         }
 
         [Test, Basis("EV-ORD-402"), Basis("EV-ORD-205"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-52"), Basis("DEC-ORD-111"), Basis("DEC-ORD-28"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
@@ -2218,8 +2118,8 @@ namespace WebForms_Sample.E2ETests
             string k = data.NewCustomer('K');
             int s = data.NewShipper();
             List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
-            await OpenLastPageAsync(k, ids);
-            await OpenDetailFromLastPageAsync(ids);
+            await OpenLastPageAsync(page, k, ids);
+            await OpenDetailFromLastPageAsync(page, ids);
             IPage dlg = await OpenByAsync(Loc("#btnShip"));
             await FillShipAsync(dlg, "2198-05-01", s, null);
             TestData.DeleteOrder(ids[0]);
@@ -2228,7 +2128,7 @@ namespace WebForms_Sample.E2ETests
 
             await ExpectDialogClosedAsync(dlg);
             await ExpectParentReloadedAsync();
-            await ExpectLastPageReturnAsync(k, ids, check, ErrorRow(MsgNotFound));
+            await ExpectLastPageReturnAsync(page, data, k, ids, check, ErrorRow(MsgNotFound));
         }
 
         [Test, Basis("EV-ORD-403"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-52"), Basis("DEC-ORD-51"), Basis("DEC-ORD-111"), Basis("DEC-ORD-28"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
@@ -2239,7 +2139,7 @@ namespace WebForms_Sample.E2ETests
             string k = data.NewCustomer('K');
             List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
             TestData.SetShippedDate(ids[0], Shipped0405);   // 出荷済（取消が活性になる）
-            await OpenLastPageAsync(k, ids);
+            await OpenLastPageAsync(page, k, ids);
             IPage dlg = await OpenRowDialogAsync(ids[0]);
             await Expect(dlg.Locator("#btnMain2")).ToBeEnabledAsync();
             TestData.DeleteOrder(ids[0]);
@@ -2248,7 +2148,7 @@ namespace WebForms_Sample.E2ETests
             await AnswerAsync(dlg, true);   // 「はい」の別のポストバックが ERR-NOTFOUND
 
             await ExpectParentReloadedAsync();
-            await ExpectLastPageReturnAsync(k, ids, check, ErrorRow(MsgNotFound));
+            await ExpectLastPageReturnAsync(page, data, k, ids, check, ErrorRow(MsgNotFound));
         }
 
         [Test, Basis("EV-ORD-403"), Basis("EV-ORD-205"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-52"), Basis("DEC-ORD-111"), Basis("DEC-ORD-28"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
@@ -2259,8 +2159,8 @@ namespace WebForms_Sample.E2ETests
             string k = data.NewCustomer('K');
             List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
             TestData.SetShippedDate(ids[0], Shipped0405);
-            await OpenLastPageAsync(k, ids);
-            await OpenDetailFromLastPageAsync(ids);
+            await OpenLastPageAsync(page, k, ids);
+            await OpenDetailFromLastPageAsync(page, ids);
             IPage dlg = await OpenByAsync(Loc("#btnShip"));
             await Expect(dlg.Locator("#btnMain2")).ToBeEnabledAsync();
             TestData.DeleteOrder(ids[0]);
@@ -2269,7 +2169,7 @@ namespace WebForms_Sample.E2ETests
             await AnswerAsync(dlg, true);   // 「はい」の別のポストバックが ERR-NOTFOUND
 
             await ExpectParentReloadedAsync();
-            await ExpectLastPageReturnAsync(k, ids, check, ErrorRow(MsgNotFound));
+            await ExpectLastPageReturnAsync(page, data, k, ids, check, ErrorRow(MsgNotFound));
         }
 
         [Test, Basis("EV-ORD-205"), Basis("EV-ORD-404"), Basis("EV-ORD-201"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("F-5"), Basis("DEC-ORD-28"), Basis("DEC-ORD-104"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
@@ -2279,15 +2179,15 @@ namespace WebForms_Sample.E2ETests
         {
             string k = data.NewCustomer('K');
             List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
-            await OpenLastPageAsync(k, ids);
-            await OpenDetailFromLastPageAsync(ids);
+            await OpenLastPageAsync(page, k, ids);
+            await OpenDetailFromLastPageAsync(page, ids);
             IPage dlg = await OpenByAsync(Loc("#btnShip"));
             TestData.DeleteOrder(ids[0]);
 
             await CloseDialogAsync(dlg);   // 詳細の再読み込みが ERR-NOTFOUND
 
             await ExpectParentReloadedAsync();
-            await ExpectLastPageReturnAsync(k, ids, check, ErrorRow(MsgNotFound));   // 閉じるは更新しないので、ほかの知らせは出ない
+            await ExpectLastPageReturnAsync(page, data, k, ids, check, ErrorRow(MsgNotFound));   // 閉じるは更新しないので、ほかの知らせは出ない
         }
 
         [Test, Basis("EV-ORD-402"), Basis("EV-ORD-201"), Basis("ERR-NOTFOUND"), Basis("DEC-ORD-91"), Basis("DEC-ORD-104"), Basis("DEC-ORD-28"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17"), Basis("規約：同時に当たるメッセージ")]
@@ -2300,17 +2200,17 @@ namespace WebForms_Sample.E2ETests
             int p = data.NewProduct(mark: 'A', unitsInStock: 10);
             List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
             data.NewDetail(ids[0], p, 10.00m, 1, 0f);
-            await OpenLastPageAsync(k, ids);
-            await OpenDetailFromLastPageAsync(ids);
+            await OpenLastPageAsync(page, k, ids);
+            await OpenDetailFromLastPageAsync(page, ids);
             IPage dlg = await OpenByAsync(Loc("#btnShip"));
             await FillShipAsync(dlg, "2198-05-01", s, null);
-            await RouteDeleteAfterFirstPostAsync(dlg, ids[0], 1);
+            await RouteDeleteAfterFirstPostAsync(dlg, hook, ids[0], 1);
 
             await PostAsync(dlg, "#btnMain1");   // 確定はコミットされ、その後の詳細の再読み込みが ERR-NOTFOUND
 
             await ExpectDialogClosedAsync(dlg);
             await ExpectParentReloadedAsync();
-            await ExpectLastPageReturnAsync(k, ids, check,
+            await ExpectLastPageReturnAsync(page, data, k, ids, check,
                 ErrorRow(MsgNotFound), InfoRow("受注 ID " + ids[0] + " の出荷情報を更新しました。"));
         }
 
@@ -2324,17 +2224,17 @@ namespace WebForms_Sample.E2ETests
             List<int> ids = data.NewOrdersSequence(k, 41, Start2198);
             data.NewDetail(ids[0], p, 10.00m, 1, 0f);
             TestData.SetShippedDate(ids[0], Shipped0405);
-            await OpenLastPageAsync(k, ids);
-            await OpenDetailFromLastPageAsync(ids);
+            await OpenLastPageAsync(page, k, ids);
+            await OpenDetailFromLastPageAsync(page, ids);
             IPage dlg = await OpenByAsync(Loc("#btnShip"));
             await Expect(dlg.Locator("#btnMain2")).ToBeEnabledAsync();
-            await RouteDeleteAfterFirstPostAsync(dlg, ids[0], 2);   // 確認を出す送信が 1 番目の POST、「はい」が 2 番目
+            await RouteDeleteAfterFirstPostAsync(dlg, hook, ids[0], 2);   // 確認を出す送信が 1 番目の POST、「はい」が 2 番目
 
             await AskCancelAsync(dlg);
             await AnswerAsync(dlg, true);   // 取消はコミットされ、その後の詳細の再読み込みが ERR-NOTFOUND
 
             await ExpectParentReloadedAsync();
-            await ExpectLastPageReturnAsync(k, ids, check,
+            await ExpectLastPageReturnAsync(page, data, k, ids, check,
                 ErrorRow(MsgNotFound), InfoRow("受注 ID " + ids[0] + " の出荷を取り消しました。"));
         }
     }

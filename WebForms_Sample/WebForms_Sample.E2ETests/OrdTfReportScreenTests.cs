@@ -24,6 +24,7 @@ using System.Threading.Tasks;
 using Microsoft.Playwright;
 using NUnit.Framework;
 using static Microsoft.Playwright.Assertions;
+using static WebForms_Sample.E2ETests.ListPageReturn;
 using static WebForms_Sample.E2ETests.MessageRows;
 
 namespace WebForms_Sample.E2ETests
@@ -200,25 +201,10 @@ namespace WebForms_Sample.E2ETests
             await Expect(page).ToHaveURLAsync(DetailUrl, LongUrl);
         }
 
-        private async Task ExpectListAsync(IList<int> ids)
-        {
-            await Expect(Rows).ToHaveCountAsync(ids.Count);
-            for (int i = 0; i < ids.Count; i++)
-                await Expect(Cell(i, 0)).ToHaveTextAsync(ids[i].ToString());
-        }
-
         private async Task ExpectPageAsync(string pageInfo, string totalCount)
         {
             await Expect(Loc("#pageInfo")).ToHaveTextAsync(pageInfo);
             await Expect(Loc("#totalCount")).ToHaveTextAsync(totalCount);
-        }
-
-        /// <summary>i 番目（1 から）の受注 = ids[i - 1]。新しい順（i の降順）で topI から bottomI まで</summary>
-        private static List<int> Range(List<int> ids, int topI, int bottomI)
-        {
-            List<int> r = new List<int>();
-            for (int i = topI; i >= bottomI; i--) r.Add(ids[i - 1]);
-            return r;
         }
 
         /// <summary>既定の一覧（保持した一覧状態を使わない）が表示されていること</summary>
@@ -415,7 +401,7 @@ namespace WebForms_Sample.E2ETests
             await OpenAndSearchAsync(k);
             await ClickAsync("#btnPageNext");
             await ExpectPageAsync("2 / 2 ページ", "全 25 件");
-            await ExpectListAsync(Range(ids, 5, 1));
+            await ExpectListAsync(page, Range(ids, 5, 1));
             await ClickOrderIdAsync(0);
             await Expect(Loc("#orderId")).ToHaveTextAsync(ids[4].ToString());
             TestData.DeleteOrder(ids[4]);
@@ -430,7 +416,7 @@ namespace WebForms_Sample.E2ETests
             // 保持された一覧状態で戻る（DEC-ORD-70）
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
             await ExpectPageAsync("2 / 2 ページ", "全 24 件");
-            await ExpectListAsync(Range(ids, 4, 1));
+            await ExpectListAsync(page, Range(ids, 4, 1));
         }
 
         [Test, Basis("SC-ORD-05-I10"), Basis("DEC-ORD-68"), Basis("DEC-ORD-69")]
@@ -771,7 +757,7 @@ namespace WebForms_Sample.E2ETests
             await OpenAndSearchAsync(k);
             await ClickAsync("#btnPageNext");
             await ExpectPageAsync("2 / 2 ページ", "全 25 件");
-            await ExpectListAsync(Range(ids, 5, 1));
+            await ExpectListAsync(page, Range(ids, 5, 1));
             await ClickOrderIdAsync(0);
             await Expect(Loc("#orderId")).ToHaveTextAsync(ids[4].ToString());
             await ClickAsync("#btnDelivery");
@@ -785,7 +771,7 @@ namespace WebForms_Sample.E2ETests
 
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k, new LocatorAssertionsToHaveValueOptions { Timeout = 60000 });
             await ExpectPageAsync("2 / 2 ページ", "全 25 件");
-            await ExpectListAsync(Range(ids, 5, 1));
+            await ExpectListAsync(page, Range(ids, 5, 1));
         }
 
         // ================================================================ 画面をまたぐ扱い（古いメッセージが残らない）
@@ -882,7 +868,7 @@ namespace WebForms_Sample.E2ETests
             await ExpectNoRowsAsync(Loc("#messageArea"));
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
             await ExpectPageAsync("2 / 2 ページ", "全 24 件");
-            await ExpectListAsync(Range(ids, 4, 1));
+            await ExpectListAsync(page, Range(ids, 4, 1));
         }
 
         [Test, Basis("EV-ORD-204"), Basis("EV-ORD-501"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-2"), Basis("画面遷移 F-4"), Basis("DEC-ORD-70"), Basis("DEC-ORD-96"),
@@ -895,7 +881,7 @@ namespace WebForms_Sample.E2ETests
             await OpenAndSearchAsync(k);
             await ClickAsync("#btnPageLast");
             await ExpectPageAsync("3 / 3 ページ", "全 41 件");
-            await ExpectListAsync(new List<int> { ids[0] });
+            await ExpectListAsync(page, new List<int> { ids[0] });
             await ClickOrderIdAsync(0);
             await Expect(Loc("#orderId")).ToHaveTextAsync(ids[0].ToString());
             TestData.DeleteOrder(ids[0]);   // 最終ページの 1 件を、他の利用者が消す
@@ -909,7 +895,7 @@ namespace WebForms_Sample.E2ETests
             await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
             await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
             await ExpectPageAsync("2 / 2 ページ", "全 40 件");
-            await ExpectListAsync(Range(ids, 21, 2));
+            await ExpectListAsync(page, Range(ids, 21, 2));
             // 保持しているページ番号も最終ページ（DEC-ORD-96）：「前へ」で 1 ページ目になる（消えた 3 のままなら 2 ページ目になる）
             await ClickAsync("#btnPagePrev");
             await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 2 ページ");
@@ -923,7 +909,7 @@ namespace WebForms_Sample.E2ETests
             int x = data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 1));
 
             await OpenAndSearchAsync(k);
-            await ExpectListAsync(new List<int> { x });
+            await ExpectListAsync(page, new List<int> { x });
             await ClickOrderIdAsync(0);
             await Expect(Loc("#orderId")).ToHaveTextAsync(x.ToString());
             TestData.DeleteOrder(x);
