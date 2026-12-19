@@ -2821,5 +2821,74 @@ namespace MVC_Sample.E2ETests
             await Expect(Loc("#subtotal")).ToHaveTextAsync("20.00");
             await Expect(Loc("#messageArea")).ToHaveTextAsync(Empty);
         }
+
+        // ================================================================ 詳細の「編集」の ERR-NOTFOUND で、保持したページが残る形（OrdTfNotFoundPage。NP-10）
+        // 仕様：docs/spec/test3-testfirst-OrdTfNotFoundPage-mvc-core-tests.md の 1.3・4.3。
+
+        /// <summary>K の受注 45 件（3 ページ）の 2 ページ目（i = 25〜6 の 20 行）を開く</summary>
+        private async Task OpenSecondPageAsync(string k, List<int> ids)
+        {
+            await ListSearchAsync(k);
+            await ClickAsync("#btnPageNext");
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 45 件");
+            await ExpectListAsync(Range(ids, 25, 6));
+        }
+
+        /// <summary>
+        /// 45 件の 2 ページ目の先頭（i = 25）が消えて、詳細の「編集」から一覧へ戻った後の確かめ（保持したページ 2 が残る）。
+        /// check＝前へ：画面が保持するページ番号（hidden）を「前へ」で見る。復帰：Session に保持したページを、先頭行から詳細へ行って戻って見る（受注は足さない）
+        /// </summary>
+        private async Task ExpectKeptPageReturnAsync(string k, List<int> ids, string check)
+        {
+            await Expect(Loc("#orderList")).ToBeVisibleAsync();
+            await Expect(Loc("#orderId")).ToHaveCountAsync(0);
+            await ExpectRowsAsync(Loc("#messageArea"), ErrorRow(MsgNotFound));
+            await Expect(Loc("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+            await Expect(Loc("#totalCount")).ToHaveTextAsync("全 44 件");
+            await ExpectListAsync(Range(ids, 24, 5));
+            await Expect(Loc("#pageNo")).ToHaveValueAsync("2");
+
+            if (check == "前へ")
+            {
+                await ClickAsync("#btnPagePrev");
+                await Expect(Loc("#pageInfo")).ToHaveTextAsync("1 / 3 ページ");
+                await Expect(Loc("#totalCount")).ToHaveTextAsync("全 44 件");
+                await ExpectListAsync(Range(ids, 45, 26));
+                await ExpectNoRowsAsync(Loc("#messageArea"));
+            }
+            else
+            {
+                ILocator link = ListCell(0, 0).Locator("a");
+                await Expect(link).ToBeVisibleAsync();
+                await link.ClickAsync();
+                await Expect(Loc("#orderId")).ToHaveTextAsync(ids[23].ToString());
+                await ClickAsync("#btnBack");
+                await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+                await Expect(Loc("#totalCount")).ToHaveTextAsync("全 44 件");
+                await ExpectListAsync(Range(ids, 24, 5));
+                await Expect(Loc("#pageNo")).ToHaveValueAsync("2");
+                await ExpectNoRowsAsync(Loc("#messageArea"));
+            }
+        }
+
+        [Test, Basis("EV-ORD-202"), Basis("ERR-NOTFOUND"), Basis("画面遷移 F-4"), Basis("画面遷移 F-2"), Basis("共通仕様 4 節（検索条件の保持）"), Basis("DEC-ORD-106"), Basis("DEC-ORD-19"), Basis("DEC-ORD-04"), Basis("EV-ORD-102"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
+        [TestCase("前へ")]
+        [TestCase("復帰")]
+        public async Task 詳細の編集_ERR_NOTFOUNDで保持したページが残っていたらそのページの一覧へ戻る(string check)
+        {
+            Ctx c = NewCtx();
+            List<int> ids = data.NewOrdersSequence(c.K, 45, Start2198, employeeId: c.E);
+            await OpenSecondPageAsync(c.K, ids);
+            await ListCell(0, 0).Locator("a").ClickAsync();
+            await Expect(Loc("#orderId")).ToHaveTextAsync(ids[24].ToString());
+            await Expect(Loc("#btnEdit")).ToBeEnabledAsync();
+            TestData.DeleteOrder(ids[24]);
+
+            await page.ClickAsync("#btnEdit");   // 編集への遷移（EditStart）が ERR-NOTFOUND
+
+            await ExpectKeptPageReturnAsync(c.K, ids, check);
+        }
     }
 }
