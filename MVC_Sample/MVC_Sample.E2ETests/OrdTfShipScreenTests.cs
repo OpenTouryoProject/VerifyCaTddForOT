@@ -17,6 +17,7 @@
 //*  2026/12/08  実装役            仕掛けの部品を HookGuard にまとめた（OrdTfCleanup）
 //*  2026/12/09  実装役            コメントの仕様の版を消した（OrdTfTidy。TESTING.md 37 行）
 //*  2026/12/20  実装役            確定・取消の ERR-NOTFOUND で保持したページが残る形を足した（OrdTfShipNotFoundKept。KP-1〜KP-4）
+//*  2026/12/21  実装役            確定・取消の成功の後の詳細の再読み込みの ERR-NOTFOUND で保持したページが残る形を足した（OrdTfShipReloadKept。RK-1・RK-2）
 //**********************************************************************************
 
 using System;
@@ -2143,6 +2144,59 @@ namespace MVC_Sample.E2ETests
             await ClickAsync("#shipMain2");   // 確認は承認。ShipCancel が ERR-NOTFOUND
 
             await ExpectKeptPageReturnAsync(page, data, d.K, d.Ids, check, true, () => AssertKeptAfter(d, true), ErrorRow(MsgNotFound));
+        }
+
+        // ================================================================ 出荷ダイアログの確定・取消の成功の後の詳細の再読み込みの ERR-NOTFOUND で、保持したページが残る形（OrdTfShipReloadKept。RK-1・RK-2）
+        // 仕様：docs/spec/test3-testfirst-OrdTfShipReloadKept-mvc-tests.md の 4 章。補助は ListPageReturn.cs（既存のものだけ。足していない）。
+
+        /// <summary>
+        /// 確定・取消が成功し（コミット済）、詳細の再読み込みの前に対象の受注が消えた後の、戻った一覧の確かめの直後の DB・確認ダイアログの確かめ（H-19'・H-20・H-21）。
+        /// 在庫は、確定 9（10 − 数量 1）・取消 11（10 + 数量 1）。消した受注は DB に無いので、コミットされたことはテストが作った商品 P の在庫で見る
+        /// </summary>
+        private void AssertKeptCommittedAfter(KeptData d, bool cancel)
+        {
+            Assert.That(TestData.GetUnitsInStock(d.P), Is.EqualTo(cancel ? 11 : 9));
+            Assert.That(TestData.CountOrdersOfCustomer(d.K), Is.EqualTo(24));
+            Assert.That(TestData.CountOrders(d.Target), Is.EqualTo(0));
+            if (cancel) Assert.That(dialogs, Is.EqualTo(new[] { MsgCancelConfirm }));
+        }
+
+        [Test, Basis("EV-ORD-402"), Basis("EV-ORD-205"), Basis("EV-ORD-201"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-91"), Basis("DEC-ORD-28"), Basis("DEC-ORD-04"), Basis("DEC-ORD-19"), Basis("DEC-ORD-55"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17"), Basis("規約：同時に当たるメッセージ")]
+        [TestCase("前へ")]
+        [TestCase("復帰")]
+        public async Task 確定_詳細の再読み込みのERR_NOTFOUNDで保持したページが残っていたら保持したページの一覧へ戻り完了の知らせも出す(string check)
+        {
+            KeptData d = NewKept(false);
+            await OpenKeptSecondPageAsync(page, d.K, d.Ids);
+            await OpenDetailFromKeptPageAsync(page, d.Ids);
+            await ClickAsync("#btnShip");
+            await Expect(Loc("#shipDialog")).ToBeVisibleAsync();
+            await FillShipAsync("2198-05-01", d.S, null);
+            await RouteDeleteAfterFirstPostAsync(page, hook, d.Target);
+
+            await ClickAsync("#shipMain1");   // 確定はコミットされ、その後の詳細の再読み込みが ERR-NOTFOUND
+
+            await ExpectKeptPageReturnAsync(page, data, d.K, d.Ids, check, true, () => AssertKeptCommittedAfter(d, false),
+                ErrorRow(MsgNotFound), InfoRow("受注 ID " + d.Target + " の出荷情報を更新しました。"));
+        }
+
+        [Test, Basis("EV-ORD-403"), Basis("EV-ORD-205"), Basis("EV-ORD-201"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-91"), Basis("DEC-ORD-28"), Basis("DEC-ORD-04"), Basis("DEC-ORD-19"), Basis("DEC-ORD-55"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17"), Basis("規約：同時に当たるメッセージ")]
+        [TestCase("前へ")]
+        [TestCase("復帰")]
+        public async Task 取消_詳細の再読み込みのERR_NOTFOUNDで保持したページが残っていたら保持したページの一覧へ戻り完了の知らせも出す(string check)
+        {
+            KeptData d = NewKept(true);
+            await OpenKeptSecondPageAsync(page, d.K, d.Ids);
+            await OpenDetailFromKeptPageAsync(page, d.Ids);
+            await ClickAsync("#btnShip");
+            await Expect(Loc("#shipDialog")).ToBeVisibleAsync();
+            await Expect(Loc("#shipMain2")).ToBeEnabledAsync();
+            await RouteDeleteAfterFirstPostAsync(page, hook, d.Target);
+
+            await ClickAsync("#shipMain2");   // 確認は承認。取消はコミットされ、その後の詳細の再読み込みが ERR-NOTFOUND
+
+            await ExpectKeptPageReturnAsync(page, data, d.K, d.Ids, check, true, () => AssertKeptCommittedAfter(d, true),
+                ErrorRow(MsgNotFound), InfoRow("受注 ID " + d.Target + " の出荷を取り消しました。"));
         }
     }
 }
