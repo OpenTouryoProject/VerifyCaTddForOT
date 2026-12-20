@@ -1756,5 +1756,131 @@ namespace MVC_Sample.E2ETests
             await ExpectDialogClosedAsync();
             await ExpectKeptPageReturnAsync(page, k, ids, check);
         }
+
+        // ================================================================ 出荷ダイアログの確定・取消の ERR-NOTFOUND で、保持したページが残る形（OrdTfShipNotFoundKept。KP-1〜KP-4）
+        // 仕様：docs/spec/test3-testfirst-OrdTfShipNotFoundKept-mvc-core-tests.md の 4 章。補助は ListPageReturn.cs の既存のもの（OpenSecondPageAsync・ExpectKeptPageReturnAsync。変えない）。
+
+        /// <summary>K の受注 45 件（3 ページ）・配送業者 S・商品 P（在庫 10）・対象 = 2 ページ目の先頭（i = 25。明細 1 行）</summary>
+        private sealed class KeptData
+        {
+            public string K;
+            public int S;
+            public int P;
+            public List<int> Ids;
+            public int Target;
+        }
+
+        private KeptData NewKept(bool shipped)
+        {
+            KeptData d = new KeptData();
+            d.K = data.NewCustomer('K');
+            d.S = data.NewShipper();
+            d.P = data.NewProduct(mark: 'P', unitsInStock: 10);
+            d.Ids = data.NewOrdersSequence(d.K, 45, Start2198);
+            d.Target = d.Ids[24];
+            data.NewDetail(d.Target, d.P, 10.00m, 1, 0f);
+            if (shipped) TestData.SetShippedDate(d.Target, Shipped0405);   // 出荷済（取消が活性になる）
+            return d;
+        }
+
+        /// <summary>2 ページ目の先頭行（i = 25）の詳細を開き、#btnShip を押してダイアログが見えるのを待つ</summary>
+        private async Task OpenDetailDialogFromSecondPageAsync(KeptData d)
+        {
+            ILocator link = ListCell(0, 0).Locator("a");
+            await Expect(link).ToBeVisibleAsync();
+            await link.ClickAsync();
+            await Expect(Loc("#orderId")).ToHaveTextAsync(d.Target.ToString());
+            await ClickAsync("#btnShip");
+            await Expect(Loc("#shipDialog")).ToBeVisibleAsync();
+        }
+
+        /// <summary>ダイアログを開いた後・確定（取消）の前に、対象の受注を消す（総件数 44・3 ページ）。一覧から開いたときは、画面はまだ「2 / 3 ページ」のまま</summary>
+        private async Task VanishTargetAsync(KeptData d, bool fromList)
+        {
+            TestData.DeleteOrder(d.Target);
+            Assert.That(TestData.CountOrdersOfCustomer(d.K), Is.EqualTo(44));
+            if (fromList) await Expect(Loc("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+        }
+
+        /// <summary>戻った一覧の確かめの後の DB・確認ダイアログの確かめ（H-19〜H-21）</summary>
+        private void AssertKeptAfter(KeptData d, bool cancel)
+        {
+            Assert.That(TestData.GetUnitsInStock(d.P), Is.EqualTo(10));
+            Assert.That(TestData.CountOrdersOfCustomer(d.K), Is.EqualTo(44));
+            Assert.That(TestData.CountOrders(d.Target), Is.EqualTo(0));
+            if (cancel) Assert.That(dialogs, Is.EqualTo(new[] { MsgCancelConfirm }));
+        }
+
+        [Test, Basis("EV-ORD-402"), Basis("EV-ORD-108"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-52"), Basis("DEC-ORD-28"), Basis("DEC-ORD-51"), Basis("DEC-ORD-04"), Basis("DEC-ORD-19"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17"), Basis("規約：同時に当たるメッセージ")]
+        [TestCase("前へ")]
+        [TestCase("復帰")]
+        public async Task 確定_一覧からERR_NOTFOUNDで保持したページが残っていたら保持したページの一覧へ戻る(string check)
+        {
+            KeptData d = NewKept(false);
+            await OpenSecondPageAsync(page, d.K, d.Ids);
+            await OpenRowDialogAsync(d.Target);
+            await FillShipAsync("2198-05-01", d.S, null);
+            await VanishTargetAsync(d, true);
+
+            await ClickAsync("#shipMain1");   // ShipSave が ERR-NOTFOUND
+
+            await ExpectDialogClosedAsync();
+            await ExpectKeptPageReturnAsync(page, d.K, d.Ids, check);
+            AssertKeptAfter(d, false);
+        }
+
+        [Test, Basis("EV-ORD-402"), Basis("EV-ORD-205"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-52"), Basis("DEC-ORD-28"), Basis("DEC-ORD-04"), Basis("DEC-ORD-19"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17"), Basis("規約：同時に当たるメッセージ")]
+        [TestCase("前へ")]
+        [TestCase("復帰")]
+        public async Task 確定_詳細からERR_NOTFOUNDで保持したページが残っていたら保持したページの一覧へ戻る(string check)
+        {
+            KeptData d = NewKept(false);
+            await OpenSecondPageAsync(page, d.K, d.Ids);
+            await OpenDetailDialogFromSecondPageAsync(d);
+            await FillShipAsync("2198-05-01", d.S, null);
+            await VanishTargetAsync(d, false);
+
+            await ClickAsync("#shipMain1");   // ShipSave が ERR-NOTFOUND
+
+            await ExpectDialogClosedAsync();
+            await ExpectKeptPageReturnAsync(page, d.K, d.Ids, check);
+            AssertKeptAfter(d, false);
+        }
+
+        [Test, Basis("EV-ORD-403"), Basis("EV-ORD-108"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-52"), Basis("DEC-ORD-28"), Basis("DEC-ORD-51"), Basis("DEC-ORD-04"), Basis("DEC-ORD-19"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17"), Basis("規約：同時に当たるメッセージ")]
+        [TestCase("前へ")]
+        [TestCase("復帰")]
+        public async Task 取消_一覧からERR_NOTFOUNDで保持したページが残っていたら保持したページの一覧へ戻る(string check)
+        {
+            KeptData d = NewKept(true);
+            await OpenSecondPageAsync(page, d.K, d.Ids);
+            await OpenRowDialogAsync(d.Target);
+            await Expect(Loc("#shipMain2")).ToBeEnabledAsync();
+            await VanishTargetAsync(d, true);
+
+            await ClickAsync("#shipMain2");   // 確認は承認。ShipCancel が ERR-NOTFOUND
+
+            await ExpectDialogClosedAsync();
+            await ExpectKeptPageReturnAsync(page, d.K, d.Ids, check);
+            AssertKeptAfter(d, true);
+        }
+
+        [Test, Basis("EV-ORD-403"), Basis("EV-ORD-205"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-52"), Basis("DEC-ORD-28"), Basis("DEC-ORD-04"), Basis("DEC-ORD-19"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17"), Basis("規約：同時に当たるメッセージ")]
+        [TestCase("前へ")]
+        [TestCase("復帰")]
+        public async Task 取消_詳細からERR_NOTFOUNDで保持したページが残っていたら保持したページの一覧へ戻る(string check)
+        {
+            KeptData d = NewKept(true);
+            await OpenSecondPageAsync(page, d.K, d.Ids);
+            await OpenDetailDialogFromSecondPageAsync(d);
+            await Expect(Loc("#shipMain2")).ToBeEnabledAsync();
+            await VanishTargetAsync(d, false);
+
+            await ClickAsync("#shipMain2");   // 確認は承認。ShipCancel が ERR-NOTFOUND
+
+            await ExpectDialogClosedAsync();
+            await ExpectKeptPageReturnAsync(page, d.K, d.Ids, check);
+            AssertKeptAfter(d, true);
+        }
     }
 }
