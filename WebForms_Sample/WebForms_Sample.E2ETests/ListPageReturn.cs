@@ -14,6 +14,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/19  実装役            新規作成（OrdTfPageReturn のケース 3 の A。5 クラスの private な写しを共通にした。
 //*                                仕様：docs/spec/test3-testfirst-OrdTfPageReturn-webforms-tests.md の A.2）
+//*  2026/12/20  実装役            保持したページが残る形の補助を足した（OrdTfShipNotFoundKept。OpenKeptSecondPageAsync・OpenDetailFromKeptPageAsync・ExpectKeptPageReturnAsync。既存は変えない）
 //**********************************************************************************
 
 using System;
@@ -163,6 +164,73 @@ namespace WebForms_Sample.E2ETests
                 await Expect(page.Locator("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
                 await Expect(page.Locator("#totalCount")).ToHaveTextAsync("全 60 件");
                 await ExpectListAsync(page, Range(ids, 41, 22));
+                await Expect(page.Locator("#pageNo")).ToHaveValueAsync("2");
+                await ExpectNoRowsAsync(page.Locator("#messageArea"));
+            }
+        }
+
+        /// <summary>K の受注 25 件（2 ページ）の 2 ページ目（i = 5〜1 の 5 行）を開く（OrdTfShipNotFoundKept）</summary>
+        public static async Task OpenKeptSecondPageAsync(IPage page, string k, List<int> ids)
+        {
+            await page.GotoAsync("/Aspx/OrdTf/OrdTf.aspx");
+            await Expect(page.Locator("#CustomerID")).ToBeVisibleAsync();
+            await page.SelectOptionAsync("#CustomerID", k);   // 一覧の顧客はポストバックしない
+            await ClickAsync(page, "#btnMain1");
+            await ClickAsync(page, "#btnPageNext");
+            await Expect(page.Locator("#pageInfo")).ToHaveTextAsync("2 / 2 ページ");
+            await Expect(page.Locator("#totalCount")).ToHaveTextAsync("全 25 件");
+            await ExpectListAsync(page, Range(ids, 5, 1));
+        }
+
+        /// <summary>2 ページ目の先頭行（i = 5）の詳細を開く（#btnShip が活性になるまで。OpenDetailFromLastPageAsync の 2 ページ目版）</summary>
+        public static async Task OpenDetailFromKeptPageAsync(IPage page, List<int> ids)
+        {
+            await ClickOrderIdLinkAsync(page, ids[4]);
+            await Expect(page.Locator("#btnShip")).ToBeEnabledAsync();
+        }
+
+        /// <summary>
+        /// 25 件の 2 ページ目の先頭（i = 5）が消えて、出荷ダイアログ（子画面）の確定・取消の ERR-NOTFOUND で一覧へ戻った後の確かめ
+        /// （保持したページ 2 が残る形。OrdTfShipNotFoundKept。H-2〜H-18）。すべて親（page）の要素を読む（子画面 dlg にも #messageArea がある。子画面を渡さない）。
+        /// 子画面が閉じた確かめ（H-1）は呼び出し側が行う。rows：共通メッセージ領域の行（無ければ領域が空であること）。
+        /// afterDisplay：戻った一覧の確かめ（H-9）の直後に行う追加の確かめ（無ければ null）。
+        /// check＝前へ：画面が保持するページ番号（ViewState）を「前へ」で見る。復帰：Session に保持したページを、受注を 20 件足して（総件数 44・3 ページ）詳細から復帰して見る
+        /// </summary>
+        public static async Task ExpectKeptPageReturnAsync(IPage page, TestData data, string k, List<int> ids, string check,
+            Action afterDisplay, params MsgRow[] rows)
+        {
+            if (check != "前へ" && check != "復帰") Assert.Fail("check は 前へ・復帰 のどちらか：" + check);
+            await Expect(page.Locator("#orderList")).ToBeVisibleAsync(Long);
+            await Expect(page.Locator("#orderId")).ToHaveCountAsync(0);
+            if (rows.Length == 0) await ExpectNoRowsAsync(page.Locator("#messageArea"));
+            else await ExpectRowsAsync(page.Locator("#messageArea"), rows);
+            await Expect(page.Locator("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(page.Locator("#pageInfo")).ToHaveTextAsync("2 / 2 ページ");
+            await Expect(page.Locator("#totalCount")).ToHaveTextAsync("全 24 件");
+            await ExpectListAsync(page, Range(ids, 4, 1));
+            await Expect(page.Locator("#pageNo")).ToHaveValueAsync("2");
+            if (afterDisplay != null) afterDisplay();
+
+            if (check == "前へ")
+            {
+                await ClickAsync(page, "#btnPagePrev");
+                await Expect(page.Locator("#pageInfo")).ToHaveTextAsync("1 / 2 ページ");
+                await Expect(page.Locator("#totalCount")).ToHaveTextAsync("全 24 件");
+                await ExpectListAsync(page, Range(ids, 25, 6));
+                await ExpectNoRowsAsync(page.Locator("#messageArea"));
+            }
+            else
+            {
+                // 受注を 20 件足して（一覧の先頭に来る。総件数 44・3 ページ）、画面は 2 ページ目のまま詳細へ（Session は書き換わらない）→ 復帰
+                for (int j = 1; j <= 20; j++) data.NewOrder(customerId: k, orderDate: new DateTime(2198, 3, 1).AddDays(j));
+                await ClickOrderIdLinkAsync(page, ids[3]);
+                // 「一覧へ戻る」は GET のリンク（POST が出ない）。PostbackAsync を通さず、押して一覧が出るのを待つ
+                await Expect(page.Locator("#btnBack")).ToBeEnabledAsync();
+                await page.ClickAsync("#btnBack");
+                await Expect(page.Locator("#orderList")).ToBeVisibleAsync(Long);   // 詳細から一覧へ戻る遷移を待つ（詳細に #orderList は無い）
+                await Expect(page.Locator("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+                await Expect(page.Locator("#totalCount")).ToHaveTextAsync("全 44 件");
+                await ExpectListAsync(page, Range(ids, 25, 6));
                 await Expect(page.Locator("#pageNo")).ToHaveValueAsync("2");
                 await ExpectNoRowsAsync(page.Locator("#messageArea"));
             }
