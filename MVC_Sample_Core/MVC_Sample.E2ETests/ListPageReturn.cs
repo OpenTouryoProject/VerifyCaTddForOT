@@ -14,6 +14,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/20  実装役            新規作成（OrdTfPageReturn の A。5 クラスの private な写しを共通にした。
 //*                                仕様：docs/spec/test3-testfirst-OrdTfPageReturn-mvc-core-tests.md の A.2）
+//*  2026/12/21  実装役            ExpectKeptPageReturnWithMessagesAsync を足した（OrdTfShipReloadKept。2 行のメッセージを取る。既存は変えない）
 //**********************************************************************************
 
 using System;
@@ -176,6 +177,49 @@ namespace MVC_Sample.E2ETests
             await Expect(page.Locator("#totalCount")).ToHaveTextAsync("全 44 件");
             await ExpectListAsync(page, Range(ids, 24, 5));
             await Expect(page.Locator("#pageNo")).ToHaveValueAsync("2");
+
+            if (check == "前へ")
+            {
+                await ClickAsync(page, "#btnPagePrev");
+                await Expect(page.Locator("#pageInfo")).ToHaveTextAsync("1 / 3 ページ");
+                await Expect(page.Locator("#totalCount")).ToHaveTextAsync("全 44 件");
+                await ExpectListAsync(page, Range(ids, 45, 26));
+                await ExpectNoRowsAsync(page.Locator("#messageArea"));
+            }
+            else
+            {
+                await ClickFirstRowLinkAsync(page);
+                await Expect(page.Locator("#orderId")).ToHaveTextAsync(ids[23].ToString());
+                await ClickAsync(page, "#btnBack");
+                await Expect(page.Locator("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+                await Expect(page.Locator("#totalCount")).ToHaveTextAsync("全 44 件");
+                await ExpectListAsync(page, Range(ids, 24, 5));
+                await Expect(page.Locator("#pageNo")).ToHaveValueAsync("2");
+                await ExpectNoRowsAsync(page.Locator("#messageArea"));
+            }
+        }
+
+        /// <summary>
+        /// 45 件の 2 ページ目の先頭（i = 25）が消えて、出荷ダイアログの確定・取消の成功の後の詳細の再読み込みの ERR-NOTFOUND で一覧へ戻った後の確かめ
+        /// （保持したページ 2 が残る。OrdTfShipReloadKept。H-2〜H-18）。ExpectKeptPageReturnAsync と同じ盤面・同じ値で、違いは
+        /// 戻った直後の #messageArea の期待を rows で取ること（無ければ空・あればその行）と、afterDisplay（H-9 の直後）を取ること。
+        /// ExpectKeptPageReturnAsync は変えない（呼び出し元に影響しない）ので、その写しとして足した。
+        /// check＝前へ：画面が保持するページ番号（hidden）を「前へ」で見る。復帰：Session に保持したページを、先頭行から詳細へ行って戻って見る（受注は足さない）
+        /// </summary>
+        public static async Task ExpectKeptPageReturnWithMessagesAsync(IPage page, string k, List<int> ids, string check,
+            Action afterDisplay, params MsgRow[] rows)
+        {
+            if (check != "前へ" && check != "復帰") Assert.Fail("check は 前へ・復帰 のどちらか：" + check);
+            await Expect(page.Locator("#orderList")).ToBeVisibleAsync();
+            await Expect(page.Locator("#orderId")).ToHaveCountAsync(0);
+            if (rows.Length == 0) await ExpectNoRowsAsync(page.Locator("#messageArea"));
+            else await ExpectRowsAsync(page.Locator("#messageArea"), rows);
+            await Expect(page.Locator("#CustomerID")).ToHaveValueAsync(k);
+            await Expect(page.Locator("#pageInfo")).ToHaveTextAsync("2 / 3 ページ");
+            await Expect(page.Locator("#totalCount")).ToHaveTextAsync("全 44 件");
+            await ExpectListAsync(page, Range(ids, 24, 5));
+            await Expect(page.Locator("#pageNo")).ToHaveValueAsync("2");
+            if (afterDisplay != null) afterDisplay();
 
             if (check == "前へ")
             {
