@@ -697,5 +697,61 @@ namespace WSClientWin_sample.E2ETests
             if (cancel) { ExpectDb(e.O, new DateTime(2198, 4, 5), 7.25m, 1); ExpectStock(e, 7, 3); }
             else { ExpectDb(e.O, null, null, 1); ExpectStock(e, 10, 5); }
         }
+
+        // ---------------------------------------------------------------- 保持したページが無くなる道（テスト仕様 OrdTfShipPageCase5。PG-7・PG-8）
+
+        [Test]
+        [Basis("EV-ORD-206"), Basis("F-2"), Basis("EV-ORD-104"), Basis("EV-ORD-402"), Basis("EV-ORD-205"), Basis("EV-ORD-201"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-91"), Basis("DEC-ORD-104"), Basis("DEC-ORD-28"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17"), Basis("規約：画面共通（同時に当たるメッセージ）")]
+        [TestCase("前へ", Category = "Prev")]
+        [TestCase("復帰", Category = "Return")]
+        public void PG7_確定_成功の後の詳細の再読み込みのERR_NOTFOUNDで保持したページが無くなっていたら最終ページ(string kind)
+        {
+            PgBoard b = this.NewPgBoard(false);
+            this.OpenLastPage(b);
+            this.OpenDetail(b.Ids[0]);
+            this.OpenShipFromDetail(b.Ids[0]);
+            this.PgFill(b);
+            int responded = this.Proxy.Responded, completed = this.Proxy.Completed;
+
+            this.Proxy.HoldMs = 3500;
+            this.PressMain("btnMain1");
+            Assert.That(() => this.Proxy.Responded, Is.EqualTo(responded + 1).After(10000, 100), "B層が要求を処理し終えない（Responded が増えない）");
+            Assert.That(this.Proxy.Completed, Is.EqualTo(completed), "（前提）応答が止まっていない");
+            TestData.DeleteOrder(b.Ids[0]);
+            this.Proxy.HoldMs = 0;
+
+            this.ExpectShipClosed(expectParent: false);   // 詳細は一覧へ切り替わる道（DEC-ORD-91）
+            this.ExpectListShown();
+            this.parent = ScrList;
+            this.ExpectLanded(b, PgRange(b, 21, 2), Msg(Err, MsgNotFound), Msg(Info, MsgUpdated(b.Ids[0])));
+            Assert.That(TestData.GetUnitsInStock(b.P), Is.EqualTo(9), "P の在庫（確定の引落）");
+            this.ExpectAfter(b, kind);
+        }
+
+        [Test]
+        [Basis("EV-ORD-206"), Basis("F-2"), Basis("EV-ORD-104"), Basis("EV-ORD-403"), Basis("EV-ORD-205"), Basis("EV-ORD-201"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-91"), Basis("DEC-ORD-104"), Basis("DEC-ORD-28"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17"), Basis("規約：画面共通（同時に当たるメッセージ）")]
+        [TestCase("前へ", Category = "Prev")]
+        [TestCase("復帰", Category = "Return")]
+        public void PG8_取消_成功の後の詳細の再読み込みのERR_NOTFOUNDで保持したページが無くなっていたら最終ページ(string kind)
+        {
+            PgBoard b = this.NewPgBoard(true);
+            this.OpenLastPage(b);
+            this.OpenDetail(b.Ids[0]);
+            this.OpenShipFromDetail(b.Ids[0]);
+            int responded = this.Proxy.Responded, completed = this.Proxy.Completed;
+
+            this.ConfirmCancel(true, () => { this.Proxy.HoldMs = 3500; });
+            Assert.That(() => this.Proxy.Responded, Is.EqualTo(responded + 1).After(10000, 100), "B層が要求を処理し終えない（Responded が増えない）");
+            Assert.That(this.Proxy.Completed, Is.EqualTo(completed), "（前提）応答が止まっていない");
+            TestData.DeleteOrder(b.Ids[0]);
+            this.Proxy.HoldMs = 0;
+
+            this.ExpectShipClosed(expectParent: false);
+            this.ExpectListShown();
+            this.parent = ScrList;
+            this.ExpectLanded(b, PgRange(b, 21, 2), Msg(Err, MsgNotFound), Msg(Info, MsgCancelled(b.Ids[0])));
+            Assert.That(TestData.GetUnitsInStock(b.P), Is.EqualTo(11), "P の在庫（取消の戻し）");
+            this.ExpectAfter(b, kind);
+        }
     }
 }

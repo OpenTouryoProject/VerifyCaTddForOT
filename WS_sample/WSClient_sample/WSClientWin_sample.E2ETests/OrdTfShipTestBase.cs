@@ -272,5 +272,81 @@ namespace WSClientWin_sample.E2ETests
         {
             return this.AccessLines(mark, screen, arrow, c => c == ctl).Count;
         }
+
+        // ---------------------------------------------------------------- 保持したページが無くなる道（テスト仕様 OrdTfShipPageCase5 の 4 章）
+
+        /// <summary>盤面：K の受注 41 件（Ids[i - 1] が i 番目。受注日 = 2198/01/01 + i 日）・商品 P・配送業者 S0。i = 1 に P の明細 1 行</summary>
+        protected sealed class PgBoard
+        {
+            public string K;
+            public List<int> Ids;
+            public int P, S0;
+        }
+
+        /// <summary>41 件（3 ページ。最後のページは i = 1 の 1 件）。shipped なら i = 1 を出荷済にする（取消が活性）</summary>
+        protected PgBoard NewPgBoard(bool shipped)
+        {
+            PgBoard b = new PgBoard();
+            b.K = this.NewCustomerK();
+            b.Ids = this.data.NewOrdersSequence(b.K, 41, new DateTime(2198, 1, 1));
+            b.S0 = this.data.NewShipper(mark: 'S');
+            b.P = this.data.NewProduct(unitsInStock: 10, mark: 'M', unitPrice: 10m);
+            this.data.NewDetail(b.Ids[0], b.P, 10.00m, 1, 0f);
+            if (shipped) TestData.SetShippedDate(b.Ids[0], new DateTime(2198, 4, 5));
+            return b;
+        }
+
+        /// <summary>i 番目の受注を新しい順（i の降順）で topI から bottomI まで</summary>
+        protected static List<int> PgRange(PgBoard b, int topI, int bottomI)
+        {
+            List<int> l = new List<int>();
+            for (int i = topI; i >= bottomI; i--) l.Add(b.Ids[i - 1]);
+            return l;
+        }
+
+        /// <summary>一覧を開いて K で検索 → 最後のページ（3 / 3・全 41 件・i = 1 の 1 行）。削除の前に、戻りの確かめと同じ要素を既存の画面で読む</summary>
+        protected void OpenLastPage(PgBoard b)
+        {
+            this.OpenList(b.K);
+            this.ExpectView(PageInfoText(1, 3), 1, null, TotalText(41));
+            this.LastPage();
+            this.ExpectView(PageInfoText(3, 3), 3, null, TotalText(41));
+            this.ExpectRows(new[] { b.Ids[0] });
+        }
+
+        /// <summary>確定の入力（出荷日 2198/05/01・配送業者 S0・送料は触らない）</summary>
+        protected void PgFill(PgBoard b) { this.Fill("2198/05/01", this.data.ShipperNames[b.S0], null); }
+
+        /// <summary>戻った一覧：最終ページ（2 / 2・txtPageNo 2・全 40 件）・検索条件の入力欄が K・行・メッセージ・ダイアログが残っていない</summary>
+        protected void ExpectLanded(PgBoard b, IEnumerable<int> rows, params string[] messages)
+        {
+            this.UseWindow(ScrList);
+            this.ExpectCustomer(b.K);
+            this.ExpectView(PageInfoText(2, 2), 2, null, TotalText(40));
+            this.ExpectRows(rows);
+            this.ExpectMessages(messages);
+            Assert.That(() => this.App.UsableWindow(ScrShip) == null && this.App.Window(ScrShip) == null, Is.True.After(10000, 100), "ダイアログが残っていない");
+        }
+
+        /// <summary>戻った一覧の後の確かめ。「前へ」：1 ページ目（保持したページ番号が最終ページ）。「復帰」：K の受注を 20 件足し、画面の先頭行（i = 21）の詳細を開いて戻る</summary>
+        protected void ExpectAfter(PgBoard b, string kind)
+        {
+            if (kind == "前へ")
+            {
+                this.PrevPage();
+                this.ExpectView(PageInfoText(1, 2), 1, null, TotalText(40));
+                this.ExpectRows(PgRange(b, 41, 22));
+                this.ExpectMessages();
+                return;
+            }
+            Assert.That(kind, Is.EqualTo("復帰"), "（前提）kind");
+            this.data.NewOrdersSequence(b.K, 20, new DateTime(2198, 3, 1));
+            this.OpenDetail(b.Ids[20]);
+            this.Back();
+            this.ExpectCustomer(b.K);
+            this.ExpectView(PageInfoText(2, 3), 2, null, TotalText(60));
+            this.ExpectRows(PgRange(b, 41, 22));
+            this.ExpectMessages();
+        }
     }
 }

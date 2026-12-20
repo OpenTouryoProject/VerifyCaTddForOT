@@ -348,5 +348,47 @@ namespace WSClientWin_sample.E2ETests
             this.ExpectMessages(Msg(Info, MsgUpdated(e.O)));
             Assert.That(() => this.Proxy.Received, Is.EqualTo(n + 2).After(10000, 100), "受信件数が n + 2（確定 1 件と一覧の再検索 1 件。どちらも中継を通る。件数は M9 で確定）");
         }
+
+        // ---------------------------------------------------------------- 保持したページが無くなる道（テスト仕様 OrdTfShipPageCase5。PG-1・PG-2）
+
+        [Test]
+        [Basis("EV-ORD-206"), Basis("F-2"), Basis("EV-ORD-104"), Basis("EV-ORD-401"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-51"), Basis("DEC-ORD-52"), Basis("DEC-ORD-111"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
+        [TestCase("前へ", Category = "Prev")]
+        [TestCase("復帰", Category = "Return")]
+        public void PG1_表示_一覧からERR_NOTFOUNDで保持したページが無くなっていたら最終ページ(string kind)
+        {
+            PgBoard b = this.NewPgBoard(false);
+            this.OpenLastPage(b);
+            Action press = this.ShipButtonPress(b.Ids[0]);
+            TestData.DeleteOrder(b.Ids[0]);
+
+            press();
+
+            this.ExpectLanded(b, PgRange(b, 21, 2), Msg(Err, MsgNotFound));
+            Assert.That(TestData.GetUnitsInStock(b.P), Is.EqualTo(10), "P の在庫");
+            this.ExpectAfter(b, kind);
+        }
+
+        [Test]
+        [Basis("EV-ORD-206"), Basis("F-2"), Basis("EV-ORD-104"), Basis("EV-ORD-401"), Basis("EV-ORD-205"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-52"), Basis("DEC-ORD-111"), Basis("DEC-ORD-28"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
+        [TestCase("前へ", Category = "Prev")]
+        [TestCase("復帰", Category = "Return")]
+        public void PG2_表示_詳細からERR_NOTFOUNDで保持したページが無くなっていたら最終ページ(string kind)
+        {
+            PgBoard b = this.NewPgBoard(false);
+            this.OpenLastPage(b);
+            this.OpenDetail(b.Ids[0]);
+            this.parent = ScrDetail;
+            Action press = this.ButtonPress("btnShip");
+            TestData.DeleteOrder(b.Ids[0]);
+
+            press();
+
+            this.ExpectListShown();
+            this.parent = ScrList;
+            this.ExpectLanded(b, PgRange(b, 21, 2), Msg(Err, MsgNotFound));
+            Assert.That(TestData.GetUnitsInStock(b.P), Is.EqualTo(10), "P の在庫");
+            this.ExpectAfter(b, kind);
+        }
     }
 }

@@ -141,5 +141,72 @@ namespace WSClientWin_sample.E2ETests
             ExpectDb(e.O, null, 7.25m, 2);
             ExpectStock(e, 10, 5);
         }
+
+        // ---------------------------------------------------------------- 保持したページが無くなる道（テスト仕様 OrdTfShipPageCase5。PG-5・PG-6・PG-10）
+
+        [Test]
+        [Basis("EV-ORD-206"), Basis("F-2"), Basis("EV-ORD-104"), Basis("EV-ORD-403"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-52"), Basis("DEC-ORD-51"), Basis("DEC-ORD-111"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
+        [TestCase("前へ", Category = "Prev")]
+        [TestCase("復帰", Category = "Return")]
+        public void PG5_取消_一覧からERR_NOTFOUNDで保持したページが無くなっていたら最終ページ(string kind)
+        {
+            PgBoard b = this.NewPgBoard(true);
+            this.OpenLastPage(b);
+            this.OpenShipFromList(b.Ids[0]);
+            TestData.DeleteOrder(b.Ids[0]);
+
+            this.ConfirmCancel(true);
+
+            this.ExpectShipClosed();
+            this.ExpectLanded(b, PgRange(b, 21, 2), Msg(Err, MsgNotFound));
+            Assert.That(TestData.GetUnitsInStock(b.P), Is.EqualTo(10), "P の在庫");
+            this.ExpectAfter(b, kind);
+        }
+
+        [Test]
+        [Basis("EV-ORD-206"), Basis("F-2"), Basis("EV-ORD-104"), Basis("EV-ORD-403"), Basis("EV-ORD-205"), Basis("ERR-NOTFOUND"), Basis("F-4"), Basis("DEC-ORD-52"), Basis("DEC-ORD-111"), Basis("DEC-ORD-28"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
+        [TestCase("前へ", Category = "Prev")]
+        [TestCase("復帰", Category = "Return")]
+        public void PG6_取消_詳細からERR_NOTFOUNDで保持したページが無くなっていたら最終ページ(string kind)
+        {
+            PgBoard b = this.NewPgBoard(true);
+            this.OpenLastPage(b);
+            this.OpenDetail(b.Ids[0]);
+            this.OpenShipFromDetail(b.Ids[0]);
+            TestData.DeleteOrder(b.Ids[0]);
+
+            this.ConfirmCancel(true);
+
+            this.ExpectShipClosed(expectParent: false);
+            this.ExpectListShown();
+            this.parent = ScrList;
+            this.ExpectLanded(b, PgRange(b, 21, 2), Msg(Err, MsgNotFound));
+            Assert.That(TestData.GetUnitsInStock(b.P), Is.EqualTo(10), "P の在庫");
+            this.ExpectAfter(b, kind);
+        }
+
+        [Test]
+        [Basis("EV-ORD-206"), Basis("F-2"), Basis("EV-ORD-104"), Basis("EV-ORD-403"), Basis("EV-ORD-108"), Basis("F-5"), Basis("DEC-ORD-51"), Basis("DEC-ORD-113"), Basis("DEC-ORD-55"), Basis("DEC-ORD-06"), Basis("DEC-CMN-08"), Basis("DEC-CMN-17")]
+        [TestCase("前へ", Category = "Prev")]
+        [TestCase("復帰", Category = "Return")]
+        public void PG10_取消_成功の後の一覧の再検索で保持したページが無くなっていたら最終ページ(string kind)
+        {
+            PgBoard b = this.NewPgBoard(true);
+            this.OpenLastPage(b);
+            this.OpenShipFromList(b.Ids[0]);
+            TestData.DeleteOrder(b.Ids[1]);   // 対象でない受注（i = 2）を消して、保持したページ（3）を無くす
+            int r0 = this.Proxy.Received;
+
+            this.ConfirmCancel(true);
+
+            this.ExpectShipClosed();
+            List<int> rows = PgRange(b, 21, 3);
+            rows.Add(b.Ids[0]);
+            this.ExpectLanded(b, rows, Msg(Info, MsgCancelled(b.Ids[0])));
+            ExpectDb(b.Ids[0], null, null, 2);
+            Assert.That(TestData.GetUnitsInStock(b.P), Is.EqualTo(11), "P の在庫");
+            this.ExpectReceived(r0 + 2, "中継の受信件数（取消の要求と再検索の要求）");
+            this.ExpectAfter(b, kind);
+        }
     }
 }
